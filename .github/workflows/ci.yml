@@ -1,0 +1,40 @@
+name: Pocket desktop CI
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n scripts/*.sh tests/*.sh
+      - run: ./tests/smoke-check.sh
+      - run: cmake -S . -B build/ci -G Ninja && cmake --build build/ci -j
+      - run: ctest --test-dir build/ci --output-on-failure
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android NDK r27c
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+      - name: Build arm64-v8a library
+        run: ./scripts/build-pocketnt-lab.sh build/android
+      - name: Check 16KB LOAD alignment
+        run: |
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          aligns=$("$readelf" -lW build/android/libpocketnt_gpu_vk.so | awk '$1 == "LOAD" { print $NF }')
+          [ -n "$aligns" ] || { echo "no LOAD segments found"; exit 1; }
+          for a in $aligns; do
+            echo "LOAD align: $a"
+            (( a >= 16384 && a % 16384 == 0 )) || { echo "FAIL: LOAD segment not aligned to 16KB: $a"; exit 1; }
+          done
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Build debug APK
+        run: ./scripts/build-apk.sh build/apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocketnt-lab-debug-apk
+          path: build/apk/pocketnt-lab-debug.apk
