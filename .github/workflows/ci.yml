@@ -6,6 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash -n scripts/*.sh tests/*.sh
+      - run: ./tests/ci-check.sh modes
       - run: ./tests/smoke-check.sh
       - run: cmake -S . -B build/ci -G Ninja && cmake --build build/ci -j
       - run: ctest --test-dir build/ci --output-on-failure
@@ -34,6 +35,8 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build debug APK
         run: ./scripts/build-apk.sh build/apk
+      - name: Check launcher icon resources in APK
+        run: ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: pocketnt-lab-debug-apk
