@@ -3,8 +3,8 @@
     package="com.pocketnt.lab"
     android:versionCode="1"
     android:versionName="0.1.0">
-  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
-  <application android:label="Pocket desktop" android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher" android:hasCode="false">
+  <uses-sdk android:minNdkVersion="29" android:targetSdkVersion="35" />
+  <application android:label="Pocket desktop" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="false">
     <activity
         android:name="android.app.NativeActivity"
         android:label="Pocket desktop"
