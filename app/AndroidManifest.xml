@@ -4,7 +4,7 @@
     android:versionCode="1"
     android:versionName="0.1.0">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
-  <application android:label="Pocket desktop" android:hasCode="false">
+  <application android:label="Pocket desktop" android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher" android:hasCode="false">
     <activity
         android:name="android.app.NativeActivity"
         android:label="Pocket desktop"

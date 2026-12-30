@@ -29,8 +29,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/lib/$ABI"
 cp "$BUILD_DIR/native/libpocketnt_app.so" "$BUILD_DIR/native/libpocketnt_gpu_vk.so" "$STAGE/lib/$ABI/"
 
+"$BT/aapt2" compile --dir app/res -o "$BUILD_DIR/res.zip"
 "$BT/aapt2" link -o "$BUILD_DIR/unsigned.apk" \
-  -I "$ANDROID_JAR" --manifest app/AndroidManifest.xml
+  -I "$ANDROID_JAR" --manifest app/AndroidManifest.xml "$BUILD_DIR/res.zip"
 (cd "$STAGE" && zip -q -0 -r "../unsigned.apk" "lib")
 "$BT/zipalign" -P 16 -f 4 "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk"
 
