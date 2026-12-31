@@ -126,6 +126,25 @@ inline std::string build_json(const PocketntVkCaps& caps,
        ",\"report\":" + quote(triangle_report ? triangle_report : "") + "}";
   j += ",\"turnip\":{\"ready\":" + std::string(bool_str(turnip_rc == 0)) +
        ",\"report\":" + quote(turnip_report ? turnip_report : "") + "}";
+  const bool vk_ready = caps.status == 0;
+  const char* req_page = caps.host_page_bytes == 4096 ? "pass" : "fail";
+  const char* req_cpu = !cpu.is_arm64
+                            ? "untested"
+                            : (std::strcmp(cpu.status, "pass") == 0 ? "pass"
+                                                                    : "fail");
+  const char* req_api =
+      (vk_ready && caps.api_major >= 1) ? "pass" : "fail";
+  const char* req_surface =
+      (vk_ready && caps.android_surface != 0) ? "pass" : "fail";
+  const char* req_bcn = (vk_ready && caps.bcn != 0) ? "pass" : "fail";
+  const char* req_mem =
+      (vk_ready && caps.extmem_fd != 0 && caps.gpl != 0) ? "pass" : "fail";
+  j += ",\"requirements\":{\"page_size_4k\":" + quote(req_page) +
+       ",\"cpu_gate\":" + quote(req_cpu) +
+       ",\"vulkan_api\":" + quote(req_api) +
+       ",\"android_surface\":" + quote(req_surface) +
+       ",\"bcn\":" + quote(req_bcn) +
+       ",\"memory_features\":" + quote(req_mem) + "}";
   j += "}";
   return j;
 }

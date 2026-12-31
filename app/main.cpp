@@ -80,7 +80,7 @@ void stop_surface(State* st) {
 
 bool start_surface(android_app* app, State* st) {
   if (st->surface) return true;
-  char report[192] = {};
+  char report[384] = {};
   st->surface = pocketnt_vk_surface_create(app->window, report,
                                            sizeof(report));
   __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
@@ -253,19 +253,29 @@ void handle_cmd(android_app* app, int32_t cmd) {
              cmd == APP_CMD_GAINED_FOCUS || cmd == APP_CMD_RESUME) {
     if (!st) return;
     if (st->surface) {
-      char report[192] = {};
+      char report[384] = {};
       int rc = pocketnt_vk_surface_render(st->surface, report,
                                           sizeof(report));
       if (rc == 0) {
         st->drawn = true;
-      } else if (rc == -2) {
-        __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s", report);
-        stop_surface(st);
-        if (!(app->window && st->caps.status == 0 && start_surface(app, st))) {
-          st->drawn = render_status(app);
+        if (strstr(report, "recreated=") != nullptr) {
+          __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
+                              report);
         }
       } else {
-        __android_log_print(ANDROID_LOG_WARN, "PocketNT", "surface: %s", report);
+        if (rc == -2) {
+          __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
+                              report);
+        } else {
+          __android_log_print(ANDROID_LOG_WARN, "PocketNT", "surface: %s",
+                              report);
+        }
+        stop_surface(st);
+        if (app->window && st->caps.status == 0 && start_surface(app, st)) {
+          st->drawn = true;
+        } else {
+          st->drawn = render_status(app);
+        }
       }
     } else {
       st->drawn = render_status(app);

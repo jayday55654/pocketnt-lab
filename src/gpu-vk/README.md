@@ -89,8 +89,14 @@ with its `ANativeWindow`. The renderer:
   images=N frame=N` to logcat, or `surface: FAIL <reasons>` and records the
   candidate reasons. Failed candidates are skipped; if every candidate fails,
   the app falls back to the CPU status screen;
-- recreates the swapchain when a present returns `VK_ERROR_OUT_OF_DATE_KHR`
-  (window resize) and destroys it on `APP_CMD_TERM_WINDOW`.
+- recreates the swapchain on window resize/rotation and when acquire or
+  present returns `VK_ERROR_OUT_OF_DATE_KHR` or `VK_SUBOPTIMAL_KHR`. A PASS
+  after a recreate adds `recreated=VK_NAME(n)` with the exact `VkResult`;
+- records the exact `VkResult` as `VK_NAME(n)` in every surface or swapchain
+  failure report, including instance and `vkCreateAndroidSurfaceKHR` failures;
+- destroys the surface and swapchain on `APP_CMD_TERM_WINDOW`. If rendering
+  fails, the app tries one fresh surface, then falls back to the CPU status
+  screen.
 
 Host builds have no Android surface: `pocketnt_vk_surface_create()` returns
 null with `no Vulkan surface in host build`.

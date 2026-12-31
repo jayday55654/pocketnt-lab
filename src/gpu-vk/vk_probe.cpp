@@ -403,7 +403,11 @@ int core_create_instance(Core* core, const char* const* instance_exts,
   }
   if (res != VK_SUCCESS || core->instance == VK_NULL_HANDLE) {
     core->instance = VK_NULL_HANDLE;
-    return fail(-4, "instance create failed");
+    char rb[64];
+    format_vk_result(rb, sizeof(rb), res);
+    char text[128];
+    std::snprintf(text, sizeof(text), "instance create failed: %s", rb);
+    return fail(-4, text);
   }
   core->destroy_instance = load_proc<PFN_vkDestroyInstance>(
       core->gipa, core->instance, "vkDestroyInstance");

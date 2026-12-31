@@ -130,9 +130,11 @@ This device has not been tested. Use this list for the first real-device run.
    - Replace it with a corrupt ZIP and confirm a clean fallback with
      `fallback_reason` recorded and the triangle still passing.
 
-8. Rotate or resize the window and confirm the screen redraws (the app
-   recreates the swapchain on `VK_ERROR_OUT_OF_DATE_KHR`). Leave the app in the
-   foreground for at least 10 s and confirm there is no crash or ANR.
+8. Rotate or resize the window and confirm the screen redraws. The app
+   recreates the swapchain on resize, `VK_ERROR_OUT_OF_DATE_KHR`, or
+   `VK_SUBOPTIMAL_KHR`, and logs `recreated=VK_NAME(n)` with the exact
+   `VkResult`. Leave the app in the foreground for at least 10 s and confirm
+   there is no crash or ANR.
 
 9. Record the results in `build/s26plus-report.json`: driver and device
    strings, vendor and device IDs, API version, page size,

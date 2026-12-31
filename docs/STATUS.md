@@ -383,8 +383,11 @@ No arm64 16 KB run has tested it yet; Milestone 3 stays blocked.
 ## Device report JSON
 
 `pocketnt_probe` prints one `PocketNT report: {...}` line (schema version 1)
-with `arch`, `page`, `elf`, `cpu`, `vulkan`, `triangle`, and `turnip` fields.
-`tests/device_report_schema.py` and ctest `device_report_check` validate five
+with `arch`, `page`, `elf`, `cpu`, `vulkan`, `triangle`, `turnip`, and
+`requirements` fields. `requirements` holds live verdicts (`pass`, `fail`, or
+`untested`) for `page_size_4k`, `cpu_gate`, `vulkan_api`, `android_surface`,
+`bcn`, and `memory_features`. `tests/device_report_schema.py` and ctest
+`device_report_check` validate five
 sample reports. `./scripts/pull-device-report.sh [out.json]` pushes the probe
 and `libpocketnt_gpu_vk.so`, runs it over adb, validates JSON, and writes
 `build/device-report.json` plus a raw probe log.

@@ -38,8 +38,10 @@ int pocketnt_vk_triangle_run(char* report, int cap);
 
 /* On-screen Vulkan triangle rendered to an Android Surface swapchain.
  * create() sets up a swapchain for the native window and presents one frame.
- * render() presents another frame on the same swapchain (returns -2 when the
- * swapchain is out of date and must be recreated). */
+ * render() presents another frame and recreates the swapchain on resize,
+ * VK_ERROR_OUT_OF_DATE_KHR, or VK_SUBOPTIMAL_KHR. Returns 0 on success, -2
+ * when the app must destroy and recreate the surface (and fall back to the
+ * status screen if that fails), or -1 on another error. */
 typedef struct PocketntVkSurface PocketntVkSurface;
 PocketntVkSurface* pocketnt_vk_surface_create(void* native_window, char* report,
                                               int cap);

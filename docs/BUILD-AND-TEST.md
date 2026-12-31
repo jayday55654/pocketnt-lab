@@ -43,8 +43,11 @@ Tests:
 - `device_report_check`: builds five JSON device reports with the shared report
   builder (arm64 Adreno, x86_64 SwiftShader, blocked CPU gate, 4 KB pages,
   escaped strings) and validates each with `tests/device_report_schema.py`. It
-  also checks that the schema rejects a broken report and an inconsistent one
-  (`single_process` mismatch).
+  also checks that the schema rejects a broken report, an inconsistent one
+  (`single_process` mismatch), and a wrong `requirements` verdict. The report
+  includes a `requirements` verdict object (`pass`, `fail`, or `untested`) for
+  `page_size_4k`, `cpu_gate`, `vulkan_api`, `android_surface`, `bcn`, and
+  `memory_features`, computed from the live fields.
 
 ## Native builds and APKs
 

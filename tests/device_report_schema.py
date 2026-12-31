@@ -78,7 +78,8 @@ def validate(report):
         return True
 
     if not check_keys(report, ["schema", "arch", "page", "elf", "cpu",
-                               "vulkan", "triangle", "turnip"], "report"):
+                               "vulkan", "triangle", "turnip",
+                               "requirements"], "report"):
         return errors
     if not is_int(report.get("schema")) or report["schema"] != 1:
         err("report.schema: expected 1")
@@ -201,6 +202,44 @@ def validate(report):
     if check_keys(turnip, ["ready", "report"], "turnip"):
         need_bool(turnip, "ready", "turnip")
         need_str(turnip, "report", "turnip", allow_empty=True)
+
+    req_keys = ["page_size_4k", "cpu_gate", "vulkan_api",
+                "android_surface", "bcn", "memory_features"]
+    req = report.get("requirements")
+    if check_keys(req, req_keys, "requirements"):
+        for key in req_keys:
+            if req.get(key) not in ("pass", "fail", "untested"):
+                err(f"requirements.{key}: expected pass, fail, or untested")
+
+        if isinstance(page, dict) and is_int(page.get("size_bytes")):
+            want = "pass" if page["size_bytes"] == 4096 else "fail"
+            if req.get("page_size_4k") != want:
+                err(f"requirements.page_size_4k: expected {want}")
+
+        if isinstance(cpu, dict) and isinstance(cpu.get("arm64"), bool):
+            if not cpu["arm64"]:
+                want = "untested"
+            else:
+                want = "pass" if cpu.get("gate") == "pass" else "fail"
+            if req.get("cpu_gate") != want:
+                err(f"requirements.cpu_gate: expected {want}")
+
+        if isinstance(vulkan, dict) and is_int(vulkan.get("status")):
+            ready = vulkan["status"] == 0
+            api_ok = (is_int(vulkan.get("api_major")) and
+                      vulkan["api_major"] >= 1)
+            checks = {
+                "vulkan_api": ready and api_ok,
+                "android_surface": ready and vulkan.get("android_surface") is True,
+                "bcn": ready and vulkan.get("bcn") is True,
+                "memory_features": (ready and
+                                    vulkan.get("external_memory_fd") is True and
+                                    vulkan.get("gpl") is True),
+            }
+            for key, ok in checks.items():
+                want = "pass" if ok else "fail"
+                if req.get(key) != want:
+                    err(f"requirements.{key}: expected {want}")
 
     return errors
 
