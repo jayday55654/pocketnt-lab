@@ -1,14 +1,12 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
 
-#include <algorithm>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <string>
+#include <stdint.h>
 
 #include "page_guard.hpp"
 
@@ -71,22 +69,22 @@ struct State {
   long page = 0;
   bool shim = false;
   int vk = -1;
-  std::string driver;
+  char driver[PROP_VALUE_MAX] = {};
   bool ready = false;
 };
 
-int probe_vulkan(std::string& driver) {
-  char value[PROP_VALUE_MAX] = {};
-  __system_property_get("ro.hardware.vulkan", value);
-  driver = value;
-  if (driver.empty()) return pocketnt_vk_can_load_icd("");
+int probe_vulkan(char* driver, size_t cap) {
+  __system_property_get("ro.hardware.vulkan", driver);
+  driver[cap - 1] = '\0';
+  if (driver[0] == '\0') return pocketnt_vk_can_load_icd("");
 
   const char* dirs[] = {"/vendor/lib64/hw/", "/system/lib64/hw/"};
   int rc = -2;
   for (const char* dir : dirs) {
-    std::string path = std::string(dir) + "vulkan." + driver + ".so";
-    if (access(path.c_str(), R_OK) != 0) continue;
-    rc = pocketnt_vk_can_load_icd(path.c_str());
+    char path[256];
+    snprintf(path, sizeof(path), "%svulkan.%s.so", dir, driver);
+    if (access(path, R_OK) != 0) continue;
+    rc = pocketnt_vk_can_load_icd(path);
     if (rc == 0 || rc == -3) break;
   }
   return rc;
@@ -128,35 +126,40 @@ void render_status(android_app* app) {
   char lines[5][48];
   uint32_t colors[5];
   int count = 0;
-  colors[count++] = pack_color(0x7FD1FF, b.format);
-  std::snprintf(lines[count - 1], 48, "POCKETNT LAB");
-  colors[count++] = pack_color(0xEAF2FF, b.format);
-  std::snprintf(lines[count - 1], 48, "PAGE SIZE: %ld BYTES", st->page);
-  colors[count++] = pack_color(0xEAF2FF, b.format);
-  std::snprintf(lines[count - 1], 48, "16 KB SHIM NEEDED: %s",
-                st->shim ? "YES" : "NO");
-  colors[count++] = pack_color(st->vk == 0 ? 0x7CE38B : 0xFFB454, b.format);
+  colors[count] = pack_color(0x7FD1FF, b.format);
+  snprintf(lines[count++], 48, "POCKETNT LAB");
+  colors[count] = pack_color(0xEAF2FF, b.format);
+  snprintf(lines[count++], 48, "PAGE SIZE: %ld BYTES", st->page);
+  colors[count] = pack_color(0xEAF2FF, b.format);
+  snprintf(lines[count++], 48, "16 KB SHIM NEEDED: %s",
+           st->shim ? "YES" : "NO");
+  colors[count] = pack_color(st->vk == 0 ? 0x7CE38B : 0xFFB454, b.format);
   if (st->vk < -3) {
-    std::snprintf(lines[count - 1], 48, "VULKAN PROBE: ERROR %d", st->vk);
+    snprintf(lines[count++], 48, "VULKAN PROBE: ERROR %d", st->vk);
   } else {
-    std::snprintf(lines[count - 1], 48, "VULKAN PROBE: %s", vk_text(st->vk));
+    snprintf(lines[count++], 48, "VULKAN PROBE: %s", vk_text(st->vk));
   }
-  if (!st->driver.empty()) {
-    colors[count++] = pack_color(0xEAF2FF, b.format);
-    std::snprintf(lines[count - 1], 48, "VULKAN DRIVER: %s",
-                  st->driver.c_str());
+  if (st->driver[0] != '\0') {
+    colors[count] = pack_color(0xEAF2FF, b.format);
+    snprintf(lines[count++], 48, "VULKAN DRIVER: %s", st->driver);
   }
 
-  int margin = std::max(12, w / 24);
+  int margin = w / 24;
+  if (margin < 12) margin = 12;
   size_t max_len = 0;
   for (int i = 0; i < count; ++i) {
-    max_len = std::max(max_len, std::strlen(lines[i]));
+    size_t len = strlen(lines[i]);
+    if (len > max_len) max_len = len;
   }
-  int scale = std::min((w - 2 * margin) / static_cast<int>(max_len * 6),
-                       (h - 2 * margin) / (count * 10 - 3));
-  scale = std::max(1, std::min(scale, 10));
+  int scale_w = (w - 2 * margin) / static_cast<int>(max_len * 6);
+  int scale_h = (h - 2 * margin) / (count * 10 - 3);
+  int scale = scale_w < scale_h ? scale_w : scale_h;
+  if (scale > 10) scale = 10;
+  if (scale < 1) scale = 1;
 
-  int y = std::max(margin, (h - (count * 10 - 3) * scale) / 2);
+  int text_h = (count * 10 - 3) * scale;
+  int y = (h - text_h) / 2;
+  if (y < margin) y = margin;
   for (int i = 0; i < count; ++i) {
     draw_text(px, w, h, stride, margin, y, scale, lines[i], colors[i]);
     y += 10 * scale;
@@ -171,7 +174,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
       auto page = pocketnt::shim::query_page_info();
       st->page = page.host_page_bytes;
       st->shim = page.requires_16k_translation;
-      st->vk = probe_vulkan(st->driver);
+      st->vk = probe_vulkan(st->driver, sizeof(st->driver));
       st->ready = true;
       __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                           "host_page=%ld requires_16k_shim=%d vk_probe=%d",
