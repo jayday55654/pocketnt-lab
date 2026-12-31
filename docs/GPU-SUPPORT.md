@@ -23,7 +23,7 @@ the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 
 | Capability | Current behavior |
 | --- | --- |
-| `VK_KHR_surface` + `VK_KHR_android_surface` | Reported as `android_surface`. `single_process` requires this plus a graphics queue. On-screen GPU rendering is not built yet; the app currently draws its status screen with the Android window API. |
+| `VK_KHR_surface` + `VK_KHR_android_surface` | Reported as `android_surface`. When Vulkan is ready, the app renders a triangle on screen with a `VK_KHR_swapchain` swapchain and logs `surface: PASS ...`. If the swapchain fails, it falls back to the CPU status screen. `single_process` requires `android_surface` plus a graphics queue with present support. |
 | `VK_KHR_external_memory_fd` | Reported as `extmem_fd`. Required only for cross-process sharing. |
 | `VK_EXT_external_memory_dma_buf` | Reported as `dmabuf`. `cross_process` requires fd + dma_buf. Not required for single-process rendering. |
 | `VK_EXT_graphics_pipeline_library` | Reported as `gpl`, including the feature bit. Not enabled in any pipeline yet (Milestone 4). |
@@ -31,19 +31,21 @@ the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 | Persistent shader cache | Not implemented yet (Milestone 4). |
 | RAM/VRAM cap heuristic | Not implemented yet (Milestone 4). |
 | 16 KB ELF check | Every custom ICD and Turnip driver must be ELF64 with all `PT_LOAD` aligned to 16 KB. Vendor HALs must meet the host page size. |
-| Runtime CPU feature gate | `src/cpu-gate/`: on `arm64-v8a`, reads `AT_HWCAP` and checks FEAT_FP (`HWCAP_FP`) and FEAT_CRC32 (`HWCAP_CRC32`) for the ARMv8.0-A translator baseline. Reports `pass`, `blocked`, or `n/a` (non-arm64). App shows `CPU: ... GATE: PASS|BLOCKED|N/A` and logs `PocketNT cpu:`. Host-tested with synthetic HWCAP values; independent of FEX. |
+| Runtime CPU feature gate | `src/cpu-gate/`: on `arm64-v8a`, reads `AT_HWCAP` and checks FEAT_FP (`HWCAP_FP`) and FEAT_CRC32 (`HWCAP_CRC32`) for the ARMv8.0-A translator baseline. Reports `pass`, `blocked`, or `n/a` (non-arm64). App shows `CPU: ... GATE: PASS|BLOCKED|N/A` and logs `PocketNT cpu:`. Host-tested with synthetic HWCAP values; independent of the translator. |
 | Shared storage block | `/sdcard`, `/storage`, `/mnt`, `/media`, `/data/media`, `..` traversal, and symlinks to blocked paths are rejected before `dlopen`. |
 
 ## What is tested where
 
 - Host tests (CI `verify`): provider order for each GPU family, PanVK opt-in
   only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
-  corrupt file and corrupt Turnip ZIP rejection, and CPU gate decisions
-  (pass, missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`).
+  corrupt file and corrupt Turnip ZIP rejection, CPU gate decisions (pass,
+  missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`), and the
+  JSON device report schema.
 - Emulator CI (`emulator`, `emulator-16k`): SwiftShader software Vulkan on
-  Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, screen
-  pixels, 10 s alive check, offscreen 256x256 triangle, and five negative
-  fallback cases.
+  Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, the
+  on-screen `VK_KHR_android_surface` swapchain triangle (logcat line and screen
+  pixels), 10 s alive check, offscreen 256x256 triangle, JSON report line, and
+  five negative fallback cases.
 - Real phones: everything in the "Needs a real phone" list in
   [STATUS.md](STATUS.md). No real phone run is recorded yet.
 
@@ -71,23 +73,39 @@ This device has not been tested. Use this list for the first real-device run.
    - `host_page=16384 requires_16k_shim=1 vk_probe=0` on a 16 KB page build, or
      `host_page=4096 requires_16k_shim=0 vk_probe=0` on a 4 KB page build.
    - `cpu: abi=ARM64 gate=pass hwcap=0x... fp=1 crc32=1 missing=""`. The gate
-     must be `pass`. If it is `blocked`, record `missing` and stop the FEX
-     check; FEX-Emu needs FEAT_FP and FEAT_CRC32.
+     must be `pass`. If it is `blocked`, record `missing` and stop the
+     translator check; the current baseline needs FEAT_FP and FEAT_CRC32.
+     Re-check this against ARM64EC and the chosen translator.
    - `caps: ... provider=system ... vendor=qualcomm vendor_id=0x5143 ...
      gpu_family=adreno ... page=... shim=... fallback_reason="none"` when the
      stock Adreno driver works.
    - `android_surface=1 single_process=1`.
+   - `surface: PASS provider=... device="Adreno (TM) 840" size=... format=...
+     present=... images=... frame=...` from the on-screen Vulkan swapchain. If
+     it says `surface: FAIL ...`, the app fell back to the status screen;
+     record the reason.
    - Record `driver`, `device`, `device_id`, `driver_id`, `api`, `bcn`,
      `extmem_fd`, `dmabuf`, `gpl`, `cross_process`, `software`.
 
-4. Check the screen:
-   - Page size line matches the logcat value.
-   - `VULKAN PROBE: OK`, with driver, vendor, GPU, API, provider, and GPU family.
-   - `SINGLE-PROCESS: YES` (expected on the stock driver).
-   - `SOFTWARE FALLBACK MODE` must not show.
-   - `CPU: ARM64 64-BIT  GATE: PASS` (on a compliant ARMv8.0-A device).
+4. Check the screen: the app must show the Vulkan triangle (red top vertex,
+   green bottom-right, blue-cyan bottom-left on a dark background). If the screen
+   shows text instead (`NO USABLE VULKAN GPU` or the status lines), the
+   swapchain path failed; record the `surface: FAIL` line.
 
-5. Check the native probe on the device:
+5. Pull the JSON device report from the phone:
+
+   ```sh
+   ./scripts/pull-device-report.sh build/s26plus-report.json
+   ```
+
+   The script pushes the probe and library, runs them over adb, validates the
+   JSON schema, and saves `build/s26plus-report.json` plus
+   `build/s26plus-report.log`. Check `cpu.gate=pass`, `vulkan.status=0`,
+   `vulkan.android_surface=true`, `vulkan.bcn`, `vulkan.external_memory_fd`,
+   `vulkan.dma_buf`, `vulkan.gpl`, `triangle.status=pass`, and the driver and
+   device strings.
+
+6. Check the native probe output directly (optional):
 
    ```sh
    adb push build/apk/pocketnt_probe /data/local/tmp/pocketnt_probe
@@ -98,24 +116,28 @@ This device has not been tested. Use this list for the first real-device run.
 
    Expect `PocketNT arch: abi=ARM64 bits=64 ... elf16k=yes`,
    `PocketNT cpu: abi=ARM64 gate=pass hwcap=0x... fp=1 crc32=1 missing=""`,
-   `PocketNT vk: status=0 provider=system ...`, and
-   `PocketNT triangle: PASS system 256x256 colored=...` from the hardware GPU.
+   `PocketNT vk: status=0 provider=system ...`,
+   `PocketNT triangle: PASS system 256x256 colored=...`, and
+   `PocketNT report: {...}` from the hardware GPU.
 
-6. Optional Turnip test (Adreno only):
+7. Optional Turnip test (Adreno only):
    - Put a Turnip ZIP (`libvulkan_freedreno.so` with 16 KB alignment and
      `meta.json`) at `<app external files dir>/turnip.zip`, or pass
      `POCKETNT_TURNIP_ZIP` for a probe run.
-   - Relaunch and check `caps: ... provider=turnip ... turnip=1` and the
-     `PocketNT turnip: READY` probe line.
+   - Relaunch and check `caps: ... provider=turnip ... turnip=1`, the
+     `PocketNT turnip: READY` probe line, and the on-screen `surface: PASS
+     provider=turnip ...` line.
    - Replace it with a corrupt ZIP and confirm a clean fallback with
      `fallback_reason` recorded and the triangle still passing.
 
-7. Rotate or resize the window and confirm the screen redraws. Leave the app in
-   the foreground for at least 10 s and confirm there is no crash or ANR.
+8. Rotate or resize the window and confirm the screen redraws (the app
+   recreates the swapchain on `VK_ERROR_OUT_OF_DATE_KHR`). Leave the app in the
+   foreground for at least 10 s and confirm there is no crash or ANR.
 
-8. Record the results: driver and device strings, vendor and device IDs, API
-   version, page size, `bcn`/`extmem_fd`/`dmabuf`/`gpl` flags, fallback reason,
-   and the triangle line. If a run fails, save `adb logcat -d` and run
+9. Record the results in `build/s26plus-report.json`: driver and device
+   strings, vendor and device IDs, API version, page size,
+   `bcn`/`external_memory_fd`/`dma_buf`/`gpl` flags, fallback reason, and the
+   triangle lines. If a run fails, save `adb logcat -d` and run
    `scripts/parse-game-crash.sh <log>`.
 
 Software BCn fallback, GPL pipeline use, persistent shader cache, RAM/VRAM cap,

@@ -8,17 +8,20 @@ default branch `main`.
 | Milestone | Scope | Status | Evidence |
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` |
-| 2 | Universal Vulkan ICD loader and fallback tests | Done | CI run `52925007661` on commit `00b7a6a3`: `verify`, `android`, `emulator`, `emulator-16k` all green |
-| 3 | CPU and runtime boundary (FEX-Emu) | Blocked | FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) fails Android CMake configure at `CMakeLists.txt:94`. Runtime CPU feature gate added and host-tested (`cpu_gate_check`). 2026-12-31 build spike links `Bin/FEX` with local shims in ignored `build/`; it was not run and 16 KB page, RWX JIT, and bionic blockers remain. No FEX code, console test, or 16 KB arm64 run yet. No stubs. |
+| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | CI green on `main` |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs | Blocked | Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build, no PE translator DLL, no x86_64 Windows `.exe` run yet. Runtime CPU feature gate added and host-tested (`cpu_gate_check`). Contract below. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
-Milestone 3 is blocked by upstream FEX-Emu (see "Milestone 3 blocker" below).
-`src/translator/` holds notes only and `drivers/` and `patches/` do not exist
-yet. Milestones 4 and 5 are not started. Nothing in this repo claims
-Milestones 3 to 5 are complete, and there are no FEX-Emu stubs or
-placeholders. The runtime CPU feature gate in `src/cpu-gate/` is independent
-of FEX and does not make Milestone 3 complete.
+Milestone 3 is **Blocked**. Its scope changed from a standalone Bionic
+Linux-host `Bin/FEX` to Wine (ARM64EC + new WoW64) with Windows PE translator
+DLLs. The old standalone Bin/FEX spike (commit `287b5b89`) is Superseded; see
+"Milestone 3 architecture contract" and "Superseded: standalone Bionic Bin/FEX
+spike" below. `src/translator/` holds notes only, and `drivers/` and `patches/`
+do not exist yet. Milestones 4 and 5 are not started. Nothing in this repo
+claims Milestones 3 to 5 are complete, and there are no translator, Wine, or
+DXVK stubs or placeholders. The runtime CPU feature gate in `src/cpu-gate/` is
+independent of the translator and does not make Milestone 3 complete.
 
 ## What Milestone 2 does
 
@@ -39,10 +42,17 @@ of FEX and does not make Milestone 3 complete.
   error records a `fallback_reason` and continues to the next driver.
 - Reports driver, vendor, API version, page size, ABI, BCn, external memory fd,
   dma_buf, GPL, `VK_KHR_android_surface`, single-process/cross-process flags,
-  and fallback reason in the app UI and logcat.
-- Single-process rendering is gated on `VK_KHR_surface`,
-  `VK_KHR_android_surface`, and a graphics queue. External memory fd and
-  dma_buf are required only for cross-process sharing.
+  and fallback reason in logcat. `pocketnt_probe` also prints the same values
+  as one `PocketNT report: {...}` JSON object (schema version 1).
+- When a Vulkan driver is ready, the app renders a real triangle to the window
+  through `VK_KHR_android_surface` and a `VK_KHR_swapchain` swapchain (clear
+  color `(0.03, 0.06, 0.10)`, red/green/blue-cyan vertex colors) and logs
+  `surface: PASS provider=... device="..." size=WxH format=... present=...
+  images=N frame=N`. If the swapchain path fails, or no Vulkan driver is
+  usable, the app falls back to the CPU-drawn status screen.
+- Single-process rendering needs `VK_KHR_surface`, `VK_KHR_android_surface`,
+  `VK_KHR_swapchain`, and a graphics queue with present support. External
+  memory fd and dma_buf are required only for cross-process sharing.
 
 ## Pinned upstream versions
 
@@ -50,26 +60,139 @@ of FEX and does not make Milestone 3 complete.
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Tried for Milestone 3. Blocked: stock Android configure fails at `CMakeLists.txt:94`; 2026-12-31 spike links `Bin/FEX` with local shims only (not run). Not integrated. |
+| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for Milestone 3: standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is closed. Not integrated; no FEX code in the repo. |
+| Wine (ARM64EC + new WoW64) | Not pinned yet | Planned Milestone 3 base. No Wine source, PE translator DLL, or guest binary is integrated. |
 | DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned for Milestone 4. Not integrated. |
 
 Known upstream constraints to check at the start of Milestone 3 and 4:
 
-- FEX-Emu: the pinned build rejects Android as a CMake system name before it
-  compiles any code, and FEX assumes 4 KB host pages. The 2026-12-31 spike
-  builds `Bin/FEX` with local shims but finds 16 KB page, RWX JIT, and bionic
-  blockers. Milestone 3 is blocked; see "Milestone 3 blocker" below. No fake
-  stubs are added.
+- FEX-Emu: upstream issue #3496 says FEX supports only 4 KB host pages (153
+  hardcoded 4096 sites in 43 files). The standalone Bionic `Bin/FEX` spike is
+  Superseded (see below). No FEX code is in this repo.
+- Wine: the ARM64EC + new WoW64 path is not built for Android/bionic yet.
+  Wine's Unix layer needs a bionic port. Check the ARM64EC and new WoW64 build
+  requirements before code work.
+- Windows PE translator DLL: not chosen and not built. A candidate must show
+  real 16 KB host-page support on Android arm64 and must not rely on local
+  shims.
 - DXVK: newest upstream release is `v3.2.1` (2026-12-08). The planned `v2.7.1`
   pin matches the Vulkan 1.3 / Wine 8.14+ target. Re-check at Milestone 4.
 
-## Milestone 3 blocker
+## Milestone 3 architecture contract (Wine ARM64EC + new WoW64)
 
-Status: blocked. No FEX-Emu code or x86_64 console binary test is in this
-repo. The runtime CPU feature gate is present (see below), but no FEX run uses
-it yet. No fake stubs are added. A build-only spike ran in the ignored
-`build/` folder (see "Android feasibility spike" below) and added no FEX code
-to the repo.
+Status: **Blocked**. This contract replaces the Superseded standalone Bionic
+`Bin/FEX` spike (commit `287b5b892bf1d4a8c0f6ce62aaeafbae86ccb5fa`). No Wine,
+translator, or Windows guest code is in this repo. No fake stubs are added.
+
+**Goal.** Run real x86_64 Windows `.exe` files and Windows PE DLLs on Android
+`arm64-v8a` inside Wine:
+
+- Wine is built for Android with an **ARM64EC** PE side. ARM64EC is
+  Microsoft's ARM64 ABI that can call and be called by x64 code.
+- Wine uses the **new WoW64** layer: WoW64 support lives in PE modules (for
+  example `wow64.dll`, `wow64win.dll`, `wow64cpu.dll`) loaded in a 64-bit
+  process. No 32-bit Unix libraries.
+- The x86_64 CPU backend is one or more **Windows PE translator DLLs** loaded
+  by new WoW64. It is not a Linux ELF process and needs no `FEXServer` or
+  Linux rootfs.
+- Windows `.exe` files and DXVK Windows PE DLLs load as Windows PE modules.
+  DXVK itself is Milestone 4.
+
+**Components and boundaries.**
+
+| Layer | Module | Runs as | Contract |
+| --- | --- | --- | --- |
+| Android app | PocketNT app and `libpocketnt_gpu_vk.so` (`VK_KHR_android_surface` + `VK_KHR_swapchain` triangle) | Android ELF `.so`, `arm64-v8a`, 16 KB LOAD alignment | Owns the window, the Vulkan instance/device, and the on-screen swapchain. Proved on the emulator with the triangle. |
+| Wine Unix layer | Wine's Unix-side libraries, ported to Android bionic | Android ELF `.so`, 16 KB LOAD alignment | The only layer that calls bionic/NDK APIs (threads, memory, window surface via `ANativeWindow`, file I/O). Does not exist yet. |
+| Wine PE side | Wine builtin PE modules (ARM64EC) | Windows PE, ARM64EC | Real upstream Wine source built for ARM64EC. No copied Microsoft DLLs. |
+| New WoW64 | WoW64 PE modules (for example `wow64.dll`, `wow64win.dll`, `wow64cpu.dll`) | Windows PE, ARM64EC | Runs x86_64 Windows code inside an ARM64EC Wine process without 32-bit Unix libraries. |
+| Translator | Windows PE translator DLL(s): x86_64 CPU backend | Windows PE | Real translator built from public source. Source is not chosen or built yet. No stub. |
+| Vulkan bridge | Wine's Vulkan bridge (PE module and Unix library) | Windows PE + Android ELF | Forwards Vulkan calls from Windows PE modules (DXVK in Milestone 4) to the app's Vulkan loader and the Android surface. |
+| DXVK (`dxgi.dll`, `d3d11.dll`) | Windows PE DLLs | Windows PE | Milestone 4 only. Not part of Milestone 3. |
+
+**Hard rules.**
+
+1. No fake stubs. Every Wine, WoW64, translator, or DXVK module is real
+   upstream source built in CI or it is absent. No placeholder exports and no
+   fake PE DLLs.
+2. No committed vendor binaries. No APKs, prebuilt Windows DLLs (Microsoft,
+   DXVK releases), driver blobs, or rootfs images in git. Build outputs stay
+   in ignored `build/`.
+3. No secrets in files, logs, or commits.
+4. 16 KB rule. Every Android ELF `.so` (app, Vulkan layer, Wine Unix
+   libraries) must keep 16 KB LOAD alignment. PE DLLs are loaded by Wine, not
+   by the Android linker.
+5. 16 KB host pages. The translator runs on a 16 KB Android kernel. Upstream
+   FEX issue #3496 says FEX supports only 4 KB host pages (153 hardcoded 4096
+   sites in 43 files). Any translator candidate must show real 16 KB host-page
+   support, not a shim.
+6. Runtime CPU gate stays. `src/cpu-gate/` checks ARMv8.0-A + FEAT_FP +
+   FEAT_CRC32 at runtime. It is a preflight check only. Re-check the CPU
+   requirements against ARM64EC and the chosen translator.
+7. Load paths. Wine, translator, and PE DLLs load from app-private storage
+   only. Shared storage (`/sdcard`, `/storage`, `/mnt`, `/media`,
+   `/data/media`) stays blocked for loadable code, as for ICDs.
+8. Surface path. DXVK needs a working `VK_KHR_android_surface` +
+   `VK_KHR_swapchain` path. The app's on-screen Vulkan triangle is the
+   existing proof of that path; Milestone 3 keeps it green.
+9. Truthful status. Milestone 3 stays **Blocked** until the acceptance gates
+   below pass with real code. No partial claim.
+
+**Acceptance gates for Milestone 3.** A gate passes only with real code and
+real runs:
+
+- G1 Build. Wine ARM64EC PE modules, new WoW64 PE modules, and the Wine Unix
+  libraries build for Android `arm64-v8a` from a pinned upstream commit with
+  NDK r27c, with all `.so` files at 16 KB LOAD alignment.
+- G2 Guest `.exe`. A real x86_64 Windows console `.exe`, built from source in
+  CI (never committed), runs under Wine with the PE translator DLL, prints its
+  expected line, and returns its exit code.
+- G3 PE DLL load. A real Windows PE test DLL, built from source in CI, loads
+  in the same process (`LoadLibrary`/`GetProcAddress`) and returns expected
+  results. This is the path DXVK will use.
+- G4 16 KB host pages and memory rules. The guest run passes on the 16 KB
+  page emulator image and on a 16 KB arm64 device, with no RWX JIT mapping
+  that Android blocks, and reports the CPU gate.
+- G5 Repo rules. No stubs, no vendor binaries, no rootfs images, no secrets
+  in the tree; 16 KB alignment and script-mode checks stay green.
+
+After Milestone 3, Milestone 4 adds DXVK PE DLLs and a D3D11 triangle on the
+Android surface using the same PE load and surface path.
+
+**Open blockers (facts, not solved):**
+
+- No Wine ARM64EC Android/bionic build exists yet. Wine's Unix layer must be
+  ported to bionic and the Android app sandbox.
+- No translator PE DLL is chosen or built. FEX-Emu's Windows/WoW64 build is
+  one possible candidate, but upstream FEX issue #3496 supports only 4 KB host
+  pages, and the standalone Bionic spike showed compile and runtime blockers
+  (below).
+- No x86_64 Windows `.exe` or PE test DLL exists yet. Both will be built from
+  source in CI, not committed.
+- DXVK (Milestone 4) is not integrated.
+- `src/translator/` has notes only. There is no translator code.
+
+**Why the pivot.** Facts from the closed spike:
+
+- Standalone Bionic `Bin/FEX` (Superseded, commit `287b5b89`) requires
+  `FEXServer` and a Linux x86_64 rootfs at run time.
+- It runs Linux x86_64 ELF guests only. It cannot host Windows `.exe` files
+  and cannot load DXVK Windows PE DLLs.
+- Upstream FEX issue #3496 says FEX supports only 4 KB host pages (153
+  hardcoded 4096 sites in 43 files). 16 KB page devices are a project
+  requirement.
+- The spike built `Bin/FEX` only with local shims in ignored `build/` and never
+  ran it. All spike files stay in ignored `build/` (including
+  `build/m3-logs/`). No shim or patch is committed.
+
+## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)
+
+Status: **Superseded** by the Wine ARM64EC + new WoW64 contract above.
+Closed. No FEX code, shim, or patch is committed. All spike files stay in the
+ignored `build/` folder (including `build/m3-logs/`).
+
+A build-only spike ran in the ignored `build/` folder and added no FEX code to
+the repo. It was not run on a device.
 
 - Pin: FEX-Emu `FEX-2612.1`, commit
   `89de358992ff7d14a789010f320d067866d9697d` (upstream HEAD on 2026-12-31).
@@ -115,9 +238,6 @@ The configure log was in the ignored `build/m3-logs/` directory and is not
 committed. The error text above is copied from that log.
 
 ### Android feasibility spike (2026-12-31)
-
-Status: Milestone 3 stays blocked. This spike added no FEX code to the repo and
-did not run FEX. All spike files are in the ignored `build/` folder.
 
 Setup: pinned source (`89de358992ff7d14a789010f320d067866d9697d`) in
 `build/fex-src` with submodules; NDK r27c (`arm64-v8a`, `android-29`, Clang
@@ -212,13 +332,17 @@ Other runtime blockers (not page-size related; not run):
 
 Conclusion: FEX-Emu has no Android or bionic support in this pin. Local shims
 make it link, but the 4 KB host page model, RWX JIT, `FEXServer`, thunks, and
-rootfs are still open. Milestone 3 stays blocked.
+rootfs are still open. That is why the standalone Bin/FEX path is closed as
+Superseded and Milestone 3 pivots to Wine (ARM64EC + new WoW64) with Windows
+PE translator DLLs.
 
-### Runtime CPU feature gate (independent of FEX)
+### Runtime CPU feature gate (independent of the translator)
 
 `src/cpu-gate/cpu_gate.{h,cpp}` is a real runtime check for the translator CPU
-requirements in FEX-Emu `Readme.md`: ARMv8.0-A with FEAT_FP and FEAT_CRC32.
-It does not build or run FEX and does not unblock Milestone 3.
+requirements listed in FEX-Emu `Readme.md`: ARMv8.0-A with FEAT_FP and
+FEAT_CRC32. It does not build or run a translator and does not unblock
+Milestone 3. Re-check the requirements against ARM64EC and the chosen
+translator before Milestone 3 work starts.
 
 - On `arm64-v8a`, `pocketnt_cpu_gate_query()` reads `AT_HWCAP` with
   `getauxval` and checks `HWCAP_FP` (bit 0) and `HWCAP_CRC32` (bit 7). The
@@ -236,6 +360,26 @@ It does not build or run FEX and does not unblock Milestone 3.
   `PocketNT cpu:` line. No arm64 16 KB run has tested the gate yet, so
   Milestone 3 stays blocked.
 
+## Device report JSON
+
+`pocketnt_probe` prints one `PocketNT report: {...}` line with schema version 1.
+Fields: `arch` (ABI, bits), `page` (host page size, 16 KB shim need), `elf`
+(load alignment, 16 KB check), `cpu` (arm64, gate, hwcap, FEAT_FP, FEAT_CRC32,
+missing features), `vulkan` (status, provider, path, driver, device, vendor,
+IDs, API version, `android_surface`, `bcn`, `external_memory_fd`, `dma_buf`,
+`gpl`, queue flags, `single_process`, `cross_process`, `software`, GPU family,
+Turnip state, fallback reason), `triangle` (status and report), and `turnip`
+(ready and report).
+
+- Host schema test: `tests/device_report_schema.py` validates the JSON. Host
+  ctest `device_report_check` validates five sample reports and rejects broken
+  and inconsistent ones. The emulator run validates the probe's report line.
+- Phone pull script: `./scripts/pull-device-report.sh [out.json]` pushes
+  `build/apk/pocketnt_probe` and `build/apk/native/libpocketnt_gpu_vk.so`,
+  runs the probe over adb, validates the JSON, and writes
+  `build/device-report.json` (or the given path) plus a raw probe log next to
+  it.
+
 ## Environment variables
 
 | Variable | Use |
@@ -252,20 +396,30 @@ It does not build or run FEX and does not unblock Milestone 3.
 CI runs on GitHub-hosted `ubuntu-latest` with Android 35 `x86_64` emulator
 images. It uses SwiftShader (CPU Vulkan), not a phone GPU.
 
+The first run with the on-screen swapchain check (`1070b23a`, run
+`52993194356`) logged `surface: PASS ...` on both emulator images (`verify` and
+`android` passed), but its screen check used the wrong triangle colors; the
+check was fixed in the next commit.
+
 CI-verified:
 
 - Host `ctest`: `vk_host_check` (ELF alignment, blocked paths, corrupt file),
   `icd_loader_check` (provider order per GPU family, Turnip ZIP rejection,
-  host fallback), and `cpu_gate_check` (CPU gate pass, blocked, and non-arm64
-  cases).
+  host fallback), `cpu_gate_check` (CPU gate pass, blocked, and non-arm64
+  cases), and `device_report_check` (JSON device report schema for arm64
+  Adreno, x86_64 SwiftShader, blocked gate, 4 KB pages, and escaped strings;
+  rejects broken and inconsistent reports).
 - `arm64-v8a` build with NDK r27c; every `.so` has 16 KB LOAD alignment; the
   Turnip hooks `libmain_hook.so` and `libhook_impl.so` are packaged in the APK.
-- App library size (74,728 B on `arm64-v8a`, limit 102,400 B) and no libc++
-  dependency; APK icon resources.
+- App library size (under the 102,400 B limit; 89,384 B in the local NDK r27c
+  build) and no libc++ dependency; APK icon resources.
 - Emulator runs on 4 KB and 16 KB page images: status line, `PocketNT cpu:`
-  gate line, `screen.png` pixel check, 10 s alive check, SwiftShader triangle
-  (`colored=13778`), and five negative fallback cases (corrupt ICD, failed ICD
-  negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP).
+  gate line, on-screen `VK_KHR_android_surface` swapchain triangle
+  (`surface: PASS ...` logcat line and `screen.png` pixel check of the red,
+  green, and blue triangle on the clear color), 10 s alive check, SwiftShader
+  offscreen triangle in the probe, five negative fallback cases (corrupt ICD,
+  failed ICD negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP), and the
+  probe's `PocketNT report:` JSON line validated against the schema.
 
 Needs a real phone:
 
@@ -273,9 +427,11 @@ Needs a real phone:
   libadrenotools/liblinkernsbypass (KGSL mapping and hooks).
 - Mali, Xclipse, and PowerVR system Vulkan drivers, and PanVK opt-in.
 - Real hardware capability values: driver/vendor strings, vendor ID, device ID,
-  API version, `android_surface=1` on a hardware driver (SwiftShader reports 0),
-  external memory fd, dma_buf, GPL, hardware BCn.
+  API version, external memory fd, dma_buf, GPL, hardware BCn.
+- On-screen `VK_KHR_android_surface` swapchain triangle on a real GPU, and the
+  JSON device report pulled from the phone with `scripts/pull-device-report.sh`.
 - On-screen app look and touch behavior on a real panel.
 - Thermal, suspend/resume, and long-run stability.
-- Milestones 3 to 5 features (FEX-Emu, DXVK, BCn fallback, Oboe audio, input).
-  Milestone 3 is blocked on upstream FEX-Emu Android support.
+- Milestones 3 to 5 features (Wine ARM64EC + new WoW64 runtime, Windows PE
+  translator DLLs, x86_64 Windows `.exe`, DXVK, BCn fallback, Oboe audio,
+  input). Milestone 3 is blocked; no Wine or translator code is in this repo.

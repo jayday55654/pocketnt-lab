@@ -182,21 +182,22 @@ def sample(x, y):
 
 
 # The app renders a Vulkan triangle on a dark clear color:
-# orange (1.0, 0.5, 0.2), green (0.2, 1.0, 0.6), cyan (0.5, 0.9, 1.0).
-orange = green = cyan = background = 0
+# red (1.0, 0.25, 0.2) top, green (0.2, 1.0, 0.7) bottom-right,
+# blue-cyan (0.25, 0.9, 1.0) bottom-left.
+red = green = blue = background = 0
 if fmt == 4:
     for i in range(0, len(px), 2):
         v = px[i] | (px[i + 1] << 8)
         r = ((v >> 11) & 0x1F) * 255 // 31
         g = ((v >> 5) & 0x3F) * 255 // 63
         b = (v & 0x1F) * 255 // 31
-        if r > 170 and 70 <= g <= 200 and b < 130:
-            orange += 1
-        elif g > 160 and r < 160 and 70 <= b <= 230:
+        if r > 170 and g < 140 and b < 130:
+            red += 1
+        elif g > 170 and r < 140 and b < 190:
             green += 1
-        elif b > 170 and g > 130 and r < 200:
-            cyan += 1
-        elif r < 70 and g < 70 and b < 90:
+        elif b > 170 and r < 140 and g < 190:
+            blue += 1
+        elif max(r, g, b) < 70:
             background += 1
 else:
     for i in range(0, len(px), 4):
@@ -204,13 +205,13 @@ else:
             b, g, r = px[i], px[i + 1], px[i + 2]
         else:
             r, g, b = px[i], px[i + 1], px[i + 2]
-        if r > 170 and 70 <= g <= 200 and b < 130:
-            orange += 1
-        elif g > 160 and r < 160 and 70 <= b <= 230:
+        if r > 170 and g < 140 and b < 130:
+            red += 1
+        elif g > 170 and r < 140 and b < 190:
             green += 1
-        elif b > 170 and g > 130 and r < 200:
-            cyan += 1
-        elif r < 70 and g < 70 and b < 90:
+        elif b > 170 and r < 140 and g < 190:
+            blue += 1
+        elif max(r, g, b) < 70:
             background += 1
 
 total = w * h
@@ -219,7 +220,7 @@ failures = []
 
 
 def is_clear(r, g, b):
-    return max(r, g, b) < 90
+    return max(r, g, b) < 70
 
 
 def check_point(name, u, v, pred, detail):
@@ -235,30 +236,32 @@ check_point("corner", 0.1, 0.9, is_clear, "is not clear color")
 check_point("corner", 0.9, 0.9, is_clear, "is not clear color")
 check_point("above triangle", 0.5, 0.08, is_clear, "is not clear color")
 check_point("left of triangle", 0.08, 0.5, is_clear, "is not clear color")
+check_point("right of triangle", 0.92, 0.5, is_clear, "is not clear color")
+check_point("below triangle", 0.5, 0.92, is_clear, "is not clear color")
 if background < total // 4:
     failures.append(f"clear color pixels too few: {background} of {total}")
-check_point("triangle apex", 0.5, 0.20,
-            lambda r, g, b: r > 170 and 70 <= g <= 200 and b < 130,
-            "is not orange")
-check_point("triangle lower-left", 0.25, 0.80,
-            lambda r, g, b: g > 170 and r < 160 and 70 <= b <= 230,
+check_point("triangle top", 0.5, 0.20,
+            lambda r, g, b: r > 170 and g < 140 and b < 130,
+            "is not red")
+check_point("triangle bottom-left", 0.25, 0.80,
+            lambda r, g, b: b > 170 and r < 140 and g < 190,
+            "is not blue")
+check_point("triangle bottom-right", 0.75, 0.80,
+            lambda r, g, b: g > 170 and r < 140 and b < 190,
             "is not green")
-check_point("triangle lower-right", 0.75, 0.80,
-            lambda r, g, b: b > 180 and g > 150 and r < 220,
-            "is not cyan")
 check_point("triangle center", 0.5, 0.55,
             lambda r, g, b: max(r, g, b) > 100, "is not colored")
-if orange < min_px:
-    failures.append(f"triangle orange pixels too few: {orange} (need {min_px})")
+if red < min_px:
+    failures.append(f"triangle red pixels too few: {red} (need {min_px})")
 if green < min_px:
     failures.append(f"triangle green pixels too few: {green} (need {min_px})")
-if cyan < min_px:
-    failures.append(f"triangle cyan pixels too few: {cyan} (need {min_px})")
+if blue < min_px:
+    failures.append(f"triangle blue pixels too few: {blue} (need {min_px})")
 if failures:
     sys.exit("FAIL: screen output check: " + "; ".join(failures))
 print(f"screen output check ok: {w}x{h} format={fmt} "
-      f"vulkan_triangle bg={background} orange={orange} "
-      f"green={green} cyan={cyan}")
+      f"vulkan_triangle bg={background} red={red} "
+      f"green={green} blue={blue}")
 PY
 }
 

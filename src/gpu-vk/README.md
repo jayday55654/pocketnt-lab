@@ -72,6 +72,29 @@ in the driver namespace. Turnip loading is built for `arm64-v8a` only; on
 - All Android targets link with `-Wl,-z,max-page-size=16384` and
   `-Wl,-z,common-page-size=16384`; CI checks every `.so`.
 
+## On-screen Vulkan swapchain
+
+When a Vulkan driver is ready, the app calls `pocketnt_vk_surface_create()`
+with its `ANativeWindow`. The renderer:
+
+- creates an instance with `VK_KHR_surface` + `VK_KHR_android_surface` and a
+  `VkSurfaceKHR` via `vkCreateAndroidSurfaceKHR`;
+- picks a physical device with a graphics queue that supports presenting to
+  that surface, enables `VK_KHR_swapchain`, and picks a `B8G8R8A8_UNORM` or
+  `R8G8B8A8_UNORM` swapchain format with FIFO present mode;
+- clears to `(0.03, 0.06, 0.10)` and draws the three-vertex triangle from the
+  compiled shaders (`vk_shaders.hpp`, no vertex buffer), then presents one
+  frame;
+- logs `surface: PASS provider=... device="..." size=WxH format=... present=...
+  images=N frame=N` to logcat, or `surface: FAIL <reasons>` and records the
+  candidate reasons. Failed candidates are skipped; if every candidate fails,
+  the app falls back to the CPU status screen;
+- recreates the swapchain when a present returns `VK_ERROR_OUT_OF_DATE_KHR`
+  (window resize) and destroys it on `APP_CMD_TERM_WINDOW`.
+
+Host builds have no Android surface: `pocketnt_vk_surface_create()` returns
+null with `no Vulkan surface in host build`.
+
 ## Capability report
 
 `pocketnt_vk_probe_caps()` reports:
@@ -91,30 +114,38 @@ in the driver namespace. Turnip loading is built for `arm64-v8a` only; on
 - `software` (CPU device such as SwiftShader)
 - `fallback_reason` (for example `custom=bad 16K ELF alignment`)
 
-When no usable Vulkan device exists, the app shows a clean
-`NO USABLE VULKAN GPU / SOFTWARE FALLBACK MODE` screen. When SwiftShader
-is the active device it shows `SOFTWARE VULKAN ACTIVE`.
+When no usable Vulkan device exists, or the on-screen swapchain fails, the app
+falls back to a CPU-drawn status screen that shows
+`NO USABLE VULKAN GPU / SOFTWARE FALLBACK MODE` or the driver details. When
+SwiftShader is the active device, its Vulkan triangle is shown on screen as
+usual.
 
 ## CPU feature gate
 
 `src/cpu-gate/` is independent of the Vulkan layer. The app and
 `pocketnt_probe` call `pocketnt_cpu_gate_query()` and report
 `PocketNT cpu: abi=... gate=pass|blocked|n/a hwcap=... fp=... crc32=... missing="..."`.
-The app also shows `CPU: <ABI> <bits>-BIT  GATE: PASS|BLOCKED|N/A` on screen and
-logs a `cpu:` line. On `arm64-v8a` the gate reads `AT_HWCAP` and checks
+The app also logs a `cpu:` line (and shows the gate on the fallback status
+screen). On `arm64-v8a` the gate reads `AT_HWCAP` and checks
 FEAT_FP and FEAT_CRC32 for the ARMv8.0-A translator baseline; non-arm64 builds
-report `n/a` and never pass. Milestone 3 stays blocked (no FEX code or
-x86_64 console test yet).
+report `n/a` and never pass. Milestone 3 stays blocked (Wine ARM64EC + new
+WoW64 with Windows PE translator DLLs; no Wine or translator code yet).
 
 ## Tests
 
 - Host `ctest`: provider ordering per GPU family, path blocking, ELF
-  alignment rejection (4 KB vs 16 KB), corrupt Turnip ZIP rejection, and CPU
-  gate decisions (`cpu_gate_check`).
-- Emulator CI: native probe, offscreen 256x256 triangle, SwiftShader
-  fallback, plus negative ICD cases (corrupt file, 16 KB ELF with failed
-  interface negotiation, 4 KB ELF, `/sdcard` path, corrupt Turnip ZIP).
-  Each negative case must log `fallback_reason=...` and still pass the
-  triangle through system SwiftShader without crashing.
+  alignment rejection (4 KB vs 16 KB), corrupt Turnip ZIP rejection, CPU gate
+  decisions (`cpu_gate_check`), and the JSON device report schema
+  (`device_report_check` with `tests/device_report_schema.py`).
+- Emulator CI: the app presents a Vulkan triangle through a
+  `VK_KHR_android_surface` swapchain on SwiftShader (`surface: PASS ...` line
+  and triangle pixels in `screen.png`), then the native probe, offscreen
+  256x256 triangle, JSON report, SwiftShader fallback, plus negative ICD cases
+  (corrupt file, 16 KB ELF with failed interface negotiation, 4 KB ELF,
+  `/sdcard` path, corrupt Turnip ZIP). Each negative case must log
+  `fallback_reason=...` and still pass the triangle through system SwiftShader
+  without crashing.
 - `pocketnt_probe` prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`,
-  `PocketNT vk`, and `PocketNT triangle` lines.
+  `PocketNT vk`, `PocketNT triangle`, and `PocketNT report: {...}` lines.
+  `scripts/pull-device-report.sh` pulls and validates the JSON report from a
+  connected phone.

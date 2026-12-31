@@ -40,6 +40,11 @@ Tests:
   (FEAT_FP + FEAT_CRC32), missing FEAT_FP, missing FEAT_CRC32, both missing,
   and non-arm64 (`n/a`, never pass). It also checks that the runtime query on
   a non-arm64 host reports `n/a`.
+- `device_report_check`: builds five JSON device reports with the shared report
+  builder (arm64 Adreno, x86_64 SwiftShader, blocked CPU gate, 4 KB pages,
+  escaped strings) and validates each with `tests/device_report_schema.py`. It
+  also checks that the schema rejects a broken report and an inconsistent one
+  (`single_process` mismatch).
 
 ## Native builds and APKs
 
@@ -95,10 +100,15 @@ Before the run, place these files in `build/apk-emu` (from
 
 The script installs and starts the app, checks the logcat status line and the
 `PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`),
-checks the raw screen capture pixels (`tests/ci-check.sh screen`), waits 10 s
-and checks that the app is still alive and focused, then pushes and runs
-`pocketnt_probe` and checks its `PocketNT cpu:` line. When the probe passes, it
-runs five negative cases:
+waits for the on-screen Vulkan swapchain line (`surface: PASS provider=...
+device="..." size=... format=... present=... images=... frame=...`), checks the
+raw screen capture pixels for the rendered Vulkan triangle
+(`tests/ci-check.sh screen`: dark clear-color corners, clear color outside the
+triangle, and red, green, and blue triangle pixels), waits 10 s and checks that
+the app is still alive and focused, then pushes and runs `pocketnt_probe`,
+checks its `PocketNT cpu:` line, and validates its `PocketNT report:` JSON
+line with `tests/device_report_schema.py`. When the probe passes, it runs five
+negative cases:
 
 | Case | Input | Expected `fallback_reason` |
 | --- | --- | --- |
@@ -140,8 +150,26 @@ adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe"
 ```
 
 `build/apk/native/libpocketnt_gpu_vk.so` is the `arm64-v8a` library. The probe
-prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`, `PocketNT vk`, and
-`PocketNT triangle` lines. The `PocketNT cpu:` line reports the runtime CPU
-feature gate: `abi=ARM64 gate=pass|blocked hwcap=0x... fp=0|1 crc32=0|1
-missing="..."` on an arm64 device, or `gate=n/a` on `x86_64`. The gate checks
-ARMv8.0-A with FEAT_FP and FEAT_CRC32 from `AT_HWCAP`.
+prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`, `PocketNT vk`,
+`PocketNT triangle`, and `PocketNT report: {...}` lines. The `PocketNT cpu:`
+line reports the runtime CPU feature gate: `abi=ARM64 gate=pass|blocked
+hwcap=0x... fp=0|1 crc32=0|1 missing="..."` on an arm64 device, or `gate=n/a`
+on `x86_64`. The gate checks ARMv8.0-A with FEAT_FP and FEAT_CRC32 from
+`AT_HWCAP`.
+
+## Pulling the JSON device report from a phone
+
+With a phone connected over adb and the `arm64-v8a` build present in
+`build/apk`, run:
+
+```sh
+./scripts/pull-device-report.sh                 # writes build/device-report.json
+./scripts/pull-device-report.sh build/s26plus.json
+```
+
+The script pushes `build/apk/pocketnt_probe` and
+`build/apk/native/libpocketnt_gpu_vk.so` to `/data/local/tmp`, runs the probe,
+extracts the `PocketNT report:` JSON line, validates it with
+`tests/device_report_schema.py`, and writes the JSON file plus a raw probe log
+(`<out>.log`). `ANDROID_SERIAL` selects one device when several are attached.
+The schema fields are listed in [STATUS.md](STATUS.md#device-report-json).
