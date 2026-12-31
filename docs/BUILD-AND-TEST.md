@@ -107,7 +107,11 @@ raw screen capture pixels for the rendered Vulkan triangle
 triangle, and red, green, and blue triangle pixels), waits 10 s and checks that
 the app is still alive and focused, then pushes and runs `pocketnt_probe`,
 checks its `PocketNT cpu:` line, and validates its `PocketNT report:` JSON
-line with `tests/device_report_schema.py`. When the probe passes, it runs five
+line with `tests/device_report_schema.py`. If the app process is gone with no
+app crash record in the crash buffer (emulator framework restart or memory
+pressure), the script relaunches the app once and repeats the surface, screen,
+and 10 s alive checks. An app crash, or a second failure, fails the job. When
+the probe passes, it runs five
 negative cases:
 
 | Case | Input | Expected `fallback_reason` |

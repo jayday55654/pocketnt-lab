@@ -114,6 +114,7 @@ run_negative_case() {
   return 0
 }
 
+ss_pid="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' | awk '{print $1}' || true)"
 adb install -r "$APK"
 adb shell svc power stayon true || true
 adb shell input keyevent 224 || true
@@ -214,6 +215,68 @@ for attempt in 1 2 3; do
   fi
   sleep 2
 done
+if [ "$alive_result" != "PASS" ]; then
+  ss_now="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' | awk '{print $1}' || true)"
+  crash_buf="$(adb logcat -d -b crash -t 200 2>/dev/null || true)"
+  app_crash=0
+  if grep -qE 'Cmdline: (com\.pocketnt\.lab|pocketnt)' <<<"$crash_buf"; then
+    app_crash=1
+  fi
+  if [ "$app_crash" -eq 0 ]; then
+    if [ -n "$ss_pid" ] && [ -n "$ss_now" ] && [ "$ss_pid" != "$ss_now" ]; then
+      echo "emulator framework restarted (system_server pid '$ss_pid' -> '$ss_now'); relaunching app and re-checking"
+    else
+      echo "app process gone without an app crash (emulator memory pressure or system restart); relaunching app and re-checking"
+    fi
+    for i in $(seq 1 30); do
+      adb shell pm path com.pocketnt.lab > /dev/null 2>&1 && break
+      sleep 2
+    done
+    adb shell svc power stayon true || true
+    adb shell wm dismiss-keyguard || true
+    adb logcat -c || true
+    adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity || true
+    surface_line=""
+    for i in $(seq 1 30); do
+      surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
+      case "$surface_line" in
+        *"surface: PASS"*|*"surface: FAIL"*) break ;;
+      esac
+      sleep 1
+    done
+    adb logcat -d -s PocketNT:I > "$LOGCAT" || true
+    if ! grep -qE 'surface: PASS provider=[a-z0-9_]+ device="[^"]*" size=[0-9]+x[0-9]+ format=[0-9]+ present=[a-z]+ images=[0-9]+ frame=[0-9]+' "$LOGCAT"; then
+      capture_artifacts
+      echo "FAIL: missing on-screen Vulkan swapchain line after relaunch" >&2
+      exit 1
+    fi
+    echo "surface line after restart: $(grep -E 'surface: PASS' "$LOGCAT" | tail -n 1)"
+    screen_ok=0
+    for attempt in $(seq 1 15); do
+      sleep 2
+      adb exec-out screencap > "$SCREEN"
+      if ./tests/ci-check.sh screen "$SCREEN" > "$CHECK_LOG" 2>&1; then
+        screen_ok=1
+        break
+      fi
+      echo "screen not ready after relaunch (attempt $attempt)"
+    done
+    cat "$CHECK_LOG"
+    if [ "$screen_ok" -ne 1 ]; then
+      capture_artifacts
+      echo "FAIL: app screen not visible after relaunch" >&2
+      exit 1
+    fi
+    sleep "$ALIVE_WAIT"
+    pid="$(adb shell pidof com.pocketnt.lab | tr -d '\r' || true)"
+    focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
+    if [ -n "$pid" ] && echo "$focus" | grep -q "com.pocketnt.lab" &&
+       ! echo "$focus" | grep -q "Application Not Responding"; then
+      alive_result="PASS"
+      echo "app alive after ${ALIVE_WAIT}s following relaunch: pid=$pid"
+    fi
+  fi
+fi
 if [ "$alive_result" != "PASS" ]; then
   capture_artifacts
   echo "FAIL: app not alive after ${ALIVE_WAIT}s: pid='$pid' focus='$focus'" >&2

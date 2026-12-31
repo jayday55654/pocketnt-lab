@@ -416,7 +416,12 @@ Run `52997012507` on commit `3aa11247`: `verify`, `android`, `emulator`, and
   and `emulator`; `emulator-16k` passed the triangle and screen check, then
   the emulator's own `system_server` crashed (`SIGSEGV` in
   `UserManager$4.recompute`) and the Android framework restarted, killing the
-  app before the 10 s alive check. The app did not crash.
+  app before the 10 s alive check. The app did not crash. Run `52998039154` on
+  `1ca6b1fe` failed `emulator-16k` again: the triangle and screen check passed,
+  then system mem-pressure killed the app (no app crash record in the crash
+  buffer). `tests/run-emulator.sh` now relaunches the app once when the
+  process is gone with no app crash record and repeats the surface, screen, and
+  10 s alive checks; an app crash or a second failure still fails the job.
 
 CI-verified:
 
