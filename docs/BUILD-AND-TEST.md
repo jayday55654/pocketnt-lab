@@ -173,7 +173,8 @@ files in the runner temp directory (never committed), then runs them headless
 under Wine with `HODLL64=box64ec.dll` and `HODLL=wowbox64.dll`. It asserts
 exact stdout (`POCKETNT_M3_OK_X64`, `POCKETNT_M3_OK_I386`), exit code 0, and
 Wine `+loaddll` evidence for the DLL, then uploads logs only (`m3-wine-smoke`).
-This is a glibc Linux host test, not an Android/Bionic or device test.
+Run `53027783920` passed with exit code 0 and exact stdout for both `.exe`
+files. This is a glibc Linux host test, not an Android/Bionic or device test.
 
 ## Real-device probe (manual)
 

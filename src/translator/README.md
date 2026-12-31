@@ -68,6 +68,15 @@ under Wine ARM64EC on an Android device.
   `HODLL=wowbox64.dll`. The job checks exact stdout, exit code 0, and the
   Wine `+loaddll` log line for the loaded DLL.
 
+Run `53027783920` (2026-12-31) passed: `hello_x64.exe` exit 0 with stdout
+`POCKETNT_M3_OK_X64`, `hello_i386.exe` exit 0 with stdout
+`POCKETNT_M3_OK_I386`, and Wine `+loaddll` loaded `box64ec.dll` and
+`wowbox64.dll`. The run used Box64 DLLs with sha256
+`440ba4a79f9973ed25ad3a662e9c3490bb6b102e8041fcfe5092d60f875bddf6`
+(`box64ec.dll`) and
+`ab49a2724990e7a8a69fa4aa150312be583bb5b4be8a62f61eae9e9d409cbe28`
+(`wowbox64.dll`).
+
 This is a glibc Linux host proof only. It does not prove Android/Bionic,
 Android Vulkan, or 16 KB page behavior, and it does not unblock Milestone 3.
 
@@ -150,8 +159,9 @@ rootfs):
 - Hard rules: no fake stubs, no committed vendor binaries (no APKs, Windows
   DLLs, driver blobs, or rootfs images), no secrets, and 16 KB alignment for
   every Android `.so` and APK zip entry.
-- Status: **Blocked**. No Wine, translator, or guest code is in this repo
-  yet. This folder holds notes only.
+- Status: **Blocked**. No Wine or translator code is in this repo yet;
+  `tests/m3-smoke/` holds only two console `.c` sources for CI. This folder
+  holds notes only.
 
 `src/cpu-gate/` is the runtime ARMv8.0-A + FEAT_FP + FEAT_CRC32 check. It is
 independent of the translator and does not unblock Milestone 3. Re-check the

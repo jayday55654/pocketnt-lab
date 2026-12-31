@@ -9,7 +9,7 @@ default branch `main`.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green (run `52997012507`, commit `3aa11247`) |
 | 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52997012507` (commit `3aa11247`): all four jobs green (see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` (`workflow_dispatch`) runs real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine on `ubuntu-22.04-arm`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract and spike below. Bionic candidate pinned for evaluation: GameNative `proton-wine` `ad1a826e`. No stubs. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract and spike below. Bionic candidate pinned for evaluation: GameNative `proton-wine` `ad1a826e`. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
@@ -208,8 +208,9 @@ Android surface using the same PE load and surface path.
 - Box64 v0.4.6 PE DLLs set `box64_pagesize = 4096` and delegate memory
   mapping/protection to Wine (`Nt*VirtualMemory`); the non-4K workarounds are
   in the Linux Box64 executable path. Real 16 KB behavior is unproven.
-- No x86_64 or i386 Windows `.exe` or PE test DLL exists yet; both will be
-  built from source in CI, not committed.
+- No Windows `.exe` or PE test DLL is committed. CI builds the two smoke
+  `.exe` files from `tests/m3-smoke/` sources (run `53027783920` passed on
+  Linux ARM64); the G3 PE test DLL is still absent.
 - DXVK (Milestone 4) is not integrated. `src/translator/` has notes only.
 
 ## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)
