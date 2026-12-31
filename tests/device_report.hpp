@@ -39,6 +39,25 @@ inline std::string quote(const char* text) {
 
 inline const char* bool_str(bool value) { return value ? "true" : "false"; }
 
+/* Returns the exact VkResult name followed by '(' in a surface report, or
+ * "none" when no Vulkan call returned an error. */
+inline std::string surface_vk_result_name(const char* report) {
+  if (!report) return "none";
+  const char* p = report;
+  while ((p = std::strstr(p, "VK_")) != nullptr) {
+    const char* q = p + 3;
+    while ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') ||
+           *q == '_') {
+      ++q;
+    }
+    if (q > p + 3 && *q == '(') {
+      return std::string(p, static_cast<size_t>(q - p));
+    }
+    ++p;
+  }
+  return "none";
+}
+
 inline std::string missing_array(const char* missing) {
   std::string out = "[";
   if (missing && missing[0]) {
@@ -66,7 +85,9 @@ inline std::string build_json(const PocketntVkCaps& caps,
                               const PocketntCpuGate& cpu, int abi_bits,
                               unsigned long elf_load_align, int elf16k,
                               const char* triangle_report, int triangle_rc,
-                              const char* turnip_report, int turnip_rc) {
+                              const char* turnip_report, int turnip_rc,
+                              const char* surface_report = nullptr,
+                              int surface_rc = -1) {
   const char* tri_status = "fail";
   if (triangle_rc == 0) {
     tri_status = "pass";
@@ -126,6 +147,22 @@ inline std::string build_json(const PocketntVkCaps& caps,
        ",\"report\":" + quote(triangle_report ? triangle_report : "") + "}";
   j += ",\"turnip\":{\"ready\":" + std::string(bool_str(turnip_rc == 0)) +
        ",\"report\":" + quote(turnip_report ? turnip_report : "") + "}";
+  const char* surface_status = "untested";
+  std::string surface_vk = "none";
+  std::string surface_text;
+  if (surface_report && surface_report[0]) {
+    surface_text = surface_report;
+    if (surface_rc == 0 && std::strncmp(surface_report, "PASS", 4) == 0) {
+      surface_status = "pass";
+      surface_vk = "VK_SUCCESS";
+    } else {
+      surface_status = "fail";
+      surface_vk = surface_vk_result_name(surface_report);
+    }
+  }
+  j += ",\"surface\":{\"status\":" + quote(surface_status) +
+       ",\"report\":" + quote(surface_text.c_str()) +
+       ",\"vk_result\":" + quote(surface_vk.c_str()) + "}";
   const bool vk_ready = caps.status == 0;
   const char* req_page = caps.host_page_bytes == 4096 ? "pass" : "fail";
   const char* req_cpu = !cpu.is_arm64
@@ -134,8 +171,7 @@ inline std::string build_json(const PocketntVkCaps& caps,
                                                                     : "fail");
   const char* req_api =
       (vk_ready && caps.api_major >= 1) ? "pass" : "fail";
-  const char* req_surface =
-      (vk_ready && caps.android_surface != 0) ? "pass" : "fail";
+  const char* req_surface = surface_status;
   const char* req_bcn = (vk_ready && caps.bcn != 0) ? "pass" : "fail";
   const char* req_mem =
       (vk_ready && caps.extmem_fd != 0 && caps.gpl != 0) ? "pass" : "fail";

@@ -16,8 +16,9 @@ add_library(pocketnt_gpu_vk SHARED
   src/gpu-vk/vk_surface.cpp
   src/gpu-vk/vk_icd_loader.cpp
   src/gpu-vk/elf_check.cpp
-  src/gpu-vk/turnip_zip.cpp)
-target_include_directories(pocketnt_gpu_vk PUBLIC src/gpu-vk)
+  src/gpu-vk/turnip_zip.cpp
+  src/gpu-vk/vk_report.cpp)
+target_include_directories(pocketnt_gpu_vk PUBLIC src/gpu-vk PRIVATE src/cpu-gate)
 target_link_libraries(pocketnt_gpu_vk PRIVATE pocketnt_kernel_shim)
 if(ANDROID)
   target_compile_definitions(pocketnt_gpu_vk PRIVATE POCKETNT_HAVE_VULKAN=1)

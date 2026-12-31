@@ -67,6 +67,8 @@ struct State {
   PocketntVkCaps caps{};
   PocketntCpuGate cpu{};
   PocketntVkSurface* surface = nullptr;
+  char surface_report[384] = {};
+  int surface_rc = -1;
   bool ready = false;
   bool drawn = false;
 };
@@ -78,14 +80,38 @@ void stop_surface(State* st) {
   }
 }
 
+void store_surface_result(State* st, const char* report, int rc) {
+  const char* text =
+      report && report[0] ? report : (rc == 0 ? "PASS" : "FAIL no report");
+  snprintf(st->surface_report, sizeof(st->surface_report), "%s", text);
+  st->surface_rc = rc;
+}
+
+void log_device_report(State* st) {
+  if (!st || !st->ready) return;
+  char json[2048] = {};
+  int len = pocketnt_report_json(
+      json, sizeof(json), &st->caps, &st->cpu, pocketnt_vk_abi_bits(), 16384,
+      1, "SKIP app does not run offscreen triangle", -1, "not checked by app",
+      -1, st->surface_report, st->surface_rc);
+  if (len < 0) {
+    __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                        "report JSON failed: %d", len);
+    return;
+  }
+  __android_log_print(ANDROID_LOG_INFO, "PocketNT", "PocketNT report: %s",
+                      json);
+}
+
 bool start_surface(android_app* app, State* st) {
   if (st->surface) return true;
   char report[384] = {};
   st->surface = pocketnt_vk_surface_create(app->window, report,
                                            sizeof(report));
-  __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
-                      report[0] ? report
-                                : (st->surface ? "PASS" : "FAIL no report"));
+  const char* text =
+      report[0] ? report : (st->surface ? "PASS" : "FAIL no report");
+  store_surface_result(st, text, st->surface ? 0 : -1);
+  __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s", text);
   if (st->surface) st->drawn = true;
   return st->surface != nullptr;
 }
@@ -241,6 +267,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
       if (!(st->caps.status == 0 && start_surface(app, st))) {
         st->drawn = render_status(app);
       }
+      log_device_report(st);
     }
   } else if (cmd == APP_CMD_TERM_WINDOW) {
     if (st) {
@@ -257,12 +284,15 @@ void handle_cmd(android_app* app, int32_t cmd) {
       int rc = pocketnt_vk_surface_render(st->surface, report,
                                           sizeof(report));
       if (rc == 0) {
+        store_surface_result(st, report, 0);
         st->drawn = true;
         if (strstr(report, "recreated=") != nullptr) {
           __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
                               report);
+          log_device_report(st);
         }
       } else {
+        store_surface_result(st, report, rc);
         if (rc == -2) {
           __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s",
                               report);
@@ -276,6 +306,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
         } else {
           st->drawn = render_status(app);
         }
+        log_device_report(st);
       }
     } else {
       st->drawn = render_status(app);

@@ -36,6 +36,17 @@ typedef struct PocketntVkCaps {
 int pocketnt_vk_probe_caps(PocketntVkCaps* out);
 int pocketnt_vk_triangle_run(char* report, int cap);
 
+struct PocketntCpuGate;
+
+/* Builds the shared device report JSON into out. Returns the JSON length,
+ * or a negative value when out is too small or a pointer is null. */
+int pocketnt_report_json(char* out, int cap, const PocketntVkCaps* caps,
+                         const struct PocketntCpuGate* cpu, int abi_bits,
+                         unsigned long elf_load_align, int elf16k,
+                         const char* triangle_report, int triangle_rc,
+                         const char* turnip_report, int turnip_rc,
+                         const char* surface_report, int surface_rc);
+
 /* On-screen Vulkan triangle rendered to an Android Surface swapchain.
  * create() sets up a swapchain for the native window and presents one frame.
  * render() presents another frame and recreates the swapchain on resize,

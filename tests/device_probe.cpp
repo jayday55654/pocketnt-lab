@@ -76,7 +76,7 @@ int main() {
     std::printf("PocketNT triangle: SKIP no Vulkan backend\n");
     std::string json = pocketnt_report::build_json(
         caps, cpu, pocketnt_vk_abi_bits(), align, elf16k ? 1 : 0,
-        "SKIP no Vulkan backend", -1, treport, trc);
+        "SKIP no Vulkan backend", -1, treport, trc, nullptr, -1);
     std::printf("PocketNT report: %s\n", json.c_str());
     std::fflush(stdout);
     return elf16k ? 2 : 1;
@@ -102,7 +102,7 @@ int main() {
   std::printf("PocketNT triangle: %s\n", tri_text);
   std::string json = pocketnt_report::build_json(
       caps, cpu, pocketnt_vk_abi_bits(), align, elf16k ? 1 : 0, tri_text, tr,
-      treport, trc);
+      treport, trc, nullptr, -1);
   std::printf("PocketNT report: %s\n", json.c_str());
   std::fflush(stdout);
   if (!elf16k) return 1;

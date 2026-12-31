@@ -4,8 +4,8 @@
 #include <cstdlib>
 #include <string>
 
-/* Emits one synthetic device report (index 0..3) built with the same JSON
- * builder that tests/device_probe.cpp uses on a device. */
+/* Emits one synthetic device report (index 0..5) built with the same JSON
+ * builder that tests/device_probe.cpp and the app use on a device. */
 
 namespace {
 
@@ -42,7 +42,10 @@ std::string report_adreno_pass() {
   std::snprintf(caps.fallback_reason, sizeof(caps.fallback_reason), "none");
   return pocketnt_report::build_json(
       caps, cpu, 64, 16384, 1, "PASS system 256x256 colored=13778", 0,
-      "no Turnip ZIP installed", -1);
+      "no Turnip ZIP installed", -1,
+      "PASS provider=system device=\"Adreno (TM) 840\" size=1080x2400 "
+      "format=37 present=fifo images=3 frame=1",
+      0);
 }
 
 std::string report_swiftshader() {
@@ -72,7 +75,7 @@ std::string report_swiftshader() {
                 "swiftshader=dlopen failed");
   return pocketnt_report::build_json(
       caps, cpu, 64, 16384, 1, "PASS system 256x256 colored=13778", 0,
-      "no Turnip ZIP installed", -1);
+      "no Turnip ZIP installed", -1, nullptr, -1);
 }
 
 std::string report_arm64_blocked_no_vulkan() {
@@ -87,7 +90,7 @@ std::string report_arm64_blocked_no_vulkan() {
                 "no usable Vulkan driver");
   return pocketnt_report::build_json(caps, cpu, 64, 16384, 1,
                                      "SKIP no Vulkan backend", -1,
-                                     "no Turnip ZIP installed", -1);
+                                     "no Turnip ZIP installed", -1, nullptr, -1);
 }
 
 std::string report_arm64_four_k_pages_no_vulkan() {
@@ -102,7 +105,7 @@ std::string report_arm64_four_k_pages_no_vulkan() {
                 "no usable Vulkan driver");
   return pocketnt_report::build_json(caps, cpu, 64, 4096, 0,
                                      "SKIP no Vulkan backend", -1,
-                                     "no Turnip ZIP installed", -1);
+                                     "no Turnip ZIP installed", -1, nullptr, -1);
 }
 
 std::string report_escaped_strings() {
@@ -127,14 +130,48 @@ std::string report_escaped_strings() {
   std::snprintf(caps.fallback_reason, sizeof(caps.fallback_reason), "none");
   return pocketnt_report::build_json(
       caps, cpu, 64, 16384, 1, "FAIL custom 256x256 colored=0", -1,
-      "turnip: bad zip \"x\"", -1);
+      "turnip: bad zip \"x\"", -1,
+      "FAIL vkCreateSwapchainKHR failed: VK_ERROR_OUT_OF_DATE_KHR(-1000001004)",
+      -4);
+}
+
+std::string report_app_surface_skip() {
+  PocketntCpuGate cpu{};
+  pocketnt_cpu_gate_eval(0, 0, &cpu);
+  PocketntVkCaps caps{};
+  caps.status = 0;
+  std::snprintf(caps.provider, sizeof(caps.provider), "system");
+  std::snprintf(caps.path, sizeof(caps.path), "libvulkan.so");
+  std::snprintf(caps.driver, sizeof(caps.driver), "SwiftShader driver");
+  std::snprintf(caps.device, sizeof(caps.device),
+                "SwiftShader Device (Subzero)");
+  std::snprintf(caps.vendor, sizeof(caps.vendor), "google");
+  std::snprintf(caps.gpu_family, sizeof(caps.gpu_family), "swiftshader");
+  caps.vendor_id = 0x1AE0;
+  caps.api_major = 1;
+  caps.api_minor = 3;
+  caps.api_patch = 0;
+  caps.bcn = 1;
+  caps.graphics_queue = 1;
+  caps.android_surface = 1;
+  caps.single_process = 1;
+  caps.software = 1;
+  caps.host_page_bytes = 16384;
+  caps.requires_16k_shim = 1;
+  std::snprintf(caps.fallback_reason, sizeof(caps.fallback_reason), "none");
+  return pocketnt_report::build_json(
+      caps, cpu, 64, 16384, 1, "SKIP app does not run offscreen triangle", -1,
+      "not checked by app", -1,
+      "PASS provider=system device=\"SwiftShader Device (Subzero)\" "
+      "size=1080x2400 format=37 present=fifo images=4 frame=1",
+      0);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
   if (argc != 2) {
-    std::fprintf(stderr, "usage: %s <0|1|2|3|4>\n", argv[0]);
+    std::fprintf(stderr, "usage: %s <0|1|2|3|4|5>\n", argv[0]);
     return 2;
   }
   const int index = std::atoi(argv[1]);
@@ -145,6 +182,7 @@ int main(int argc, char** argv) {
     case 2: report = report_arm64_blocked_no_vulkan(); break;
     case 3: report = report_arm64_four_k_pages_no_vulkan(); break;
     case 4: report = report_escaped_strings(); break;
+    case 5: report = report_app_surface_skip(); break;
     default:
       std::fprintf(stderr, "invalid report index: %d\n", index);
       return 2;

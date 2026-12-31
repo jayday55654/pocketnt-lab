@@ -5,6 +5,7 @@ Usage: device_report_schema.py <report.json | ->
 Exit code 0 when the report matches the schema, 1 otherwise.
 """
 import json
+import re
 import sys
 
 ABIS = {"ARM64", "X86_64", "OTHER"}
@@ -78,7 +79,7 @@ def validate(report):
         return True
 
     if not check_keys(report, ["schema", "arch", "page", "elf", "cpu",
-                               "vulkan", "triangle", "turnip",
+                               "vulkan", "triangle", "turnip", "surface",
                                "requirements"], "report"):
         return errors
     if not is_int(report.get("schema")) or report["schema"] != 1:
@@ -182,6 +183,42 @@ def validate(report):
             if vulkan.get("api_version") != "0.0.0":
                 err("vulkan.api_version: must be 0.0.0 when status != 0")
 
+    surface = report.get("surface")
+    surface_status = None
+    if check_keys(surface, ["status", "report", "vk_result"], "surface"):
+        surface_status = surface.get("status")
+        if surface_status not in ("pass", "fail", "untested"):
+            err(f"surface.status: unexpected value {surface_status!r}")
+        if need_str(surface, "vk_result", "surface"):
+            vk_result = surface["vk_result"]
+            if vk_result != "none" and not re.fullmatch(
+                    r"VK_[A-Z0-9_]+", vk_result):
+                err(f"surface.vk_result: unexpected value {vk_result!r}")
+            if need_str(surface, "report", "surface", allow_empty=True):
+                text = surface["report"]
+                if surface_status == "pass":
+                    if not text.startswith("PASS"):
+                        err("surface.report: pass must start with PASS")
+                    if vk_result != "VK_SUCCESS":
+                        err("surface.vk_result: pass must be VK_SUCCESS")
+                elif surface_status == "fail":
+                    if not text.startswith("FAIL"):
+                        err("surface.report: fail must start with FAIL")
+                    match = re.search(r"(VK_[A-Z0-9_]+)\(-?\d+\)", text)
+                    want = match.group(1) if match else "none"
+                    if vk_result != want:
+                        err(f"surface.vk_result: expected {want}")
+                elif surface_status == "untested":
+                    if text:
+                        err("surface.report: untested must be empty")
+                    if vk_result != "none":
+                        err("surface.vk_result: untested must be none")
+        if surface_status == "pass" and isinstance(vulkan, dict):
+            if vulkan.get("status") != 0:
+                err("surface.status: pass requires vulkan.status=0")
+            if vulkan.get("android_surface") is not True:
+                err("surface.status: pass requires vulkan.android_surface=true")
+
     triangle = report.get("triangle")
     if check_keys(triangle, ["status", "report"], "triangle"):
         status = triangle.get("status")
@@ -193,7 +230,8 @@ def validate(report):
             if status == "skip" and not triangle["report"].startswith("SKIP"):
                 err("triangle.report: skip must start with SKIP")
         if isinstance(vulkan, dict):
-            if vulkan.get("status") == 0 and status == "skip":
+            if (vulkan.get("status") == 0 and status == "skip" and
+                    surface_status == "untested"):
                 err("triangle.status: usable driver must not skip the triangle")
             if vulkan.get("status") != 0 and status != "skip":
                 err("triangle.status: no usable driver must report skip")
@@ -230,7 +268,6 @@ def validate(report):
                       vulkan["api_major"] >= 1)
             checks = {
                 "vulkan_api": ready and api_ok,
-                "android_surface": ready and vulkan.get("android_surface") is True,
                 "bcn": ready and vulkan.get("bcn") is True,
                 "memory_features": (ready and
                                     vulkan.get("external_memory_fd") is True and
@@ -240,6 +277,12 @@ def validate(report):
                 want = "pass" if ok else "fail"
                 if req.get(key) != want:
                     err(f"requirements.{key}: expected {want}")
+
+        if isinstance(surface, dict) and surface.get("status") in (
+                "pass", "fail", "untested"):
+            want = surface["status"]
+            if req.get("android_surface") != want:
+                err(f"requirements.android_surface: expected {want}")
 
     return errors
 

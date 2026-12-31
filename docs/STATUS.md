@@ -36,7 +36,7 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Spike built nothing (missing LLVM-MinGW). Clone in ignored `build/box64-src`; no Box64 code in the repo. |
+| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm` and uploads artifacts only. No Box64 code or DLL is committed. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Not pinned yet | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). No Wine, translator DLL, or guest binary integrated. |
 | DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned for Milestone 4. Not integrated. |
@@ -383,11 +383,16 @@ No arm64 16 KB run has tested it yet; Milestone 3 stays blocked.
 ## Device report JSON
 
 `pocketnt_probe` prints one `PocketNT report: {...}` line (schema version 1)
-with `arch`, `page`, `elf`, `cpu`, `vulkan`, `triangle`, `turnip`, and
-`requirements` fields. `requirements` holds live verdicts (`pass`, `fail`, or
-`untested`) for `page_size_4k`, `cpu_gate`, `vulkan_api`, `android_surface`,
-`bcn`, and `memory_features`. `tests/device_report_schema.py` and ctest
-`device_report_check` validate five
+with `arch`, `page`, `elf`, `cpu`, `vulkan`, `triangle`, `turnip`, `surface`,
+and `requirements` fields. `surface` holds the real on-screen swapchain
+result: `status` (`pass`, `fail`, or `untested`), `report`, and `vk_result`
+(the exact `VkResult` name on a Vulkan-call failure, `VK_SUCCESS` on pass, or
+`none`). The standalone probe has no `ANativeWindow`, so it reports
+`surface.status=untested` and `requirements.android_surface=untested`. The app
+logs the same JSON line with its real surface result. `requirements` holds
+live verdicts (`pass`, `fail`, or `untested`) for `page_size_4k`, `cpu_gate`,
+`vulkan_api`, `android_surface`, `bcn`, and `memory_features`.
+`tests/device_report_schema.py` and ctest `device_report_check` validate six
 sample reports. `./scripts/pull-device-report.sh [out.json]` pushes the probe
 and `libpocketnt_gpu_vk.so`, runs it over adb, validates JSON, and writes
 `build/device-report.json` plus a raw probe log.

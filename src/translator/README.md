@@ -19,6 +19,32 @@ Do not continue it. The facts:
   folder, and it was never run. All spike files (`build/fex-src`,
   `build/m3-logs/`, shims, patches) stay ignored and are not committed.
 
+## Missing piece: Android/Bionic Wine ARM64EC/WoW64 host
+
+The real missing piece is an **Android/Bionic Wine ARM64EC + new WoW64 host**.
+That host must run inside the Android app, own the native Android Vulkan
+surface, and load the translator PE DLLs: `box64ec.dll` (x64 via ARM64EC) and
+`wowbox64.dll` (i386 via WoW64), plus `libarm64ecfex.dll` (x64 via HODLL64)
+and `libwow64fex.dll` (i386 via HODLL) on 4 KB kernels. No such Wine build
+exists in this repo yet.
+
+The exact verified gap in Box64 v0.4.6: the PE DLL builds hardcode
+`box64_pagesize = 4096` at `wine/box64ec/box64ec_init.c:20` and
+`wine/wow64/wowbox64.c:35`. The `wine/` tree has no `sysconf` call and no
+Android/Bionic code. So 16 KB host-page handling depends on either:
+
+- Wine's Bionic Unix layer (not built yet), which must map 4 KB Windows guest
+  pages on a 16 KB Android host; or
+- the NDK-built Linux `box64` executable (`-DANDROID=1`, uses
+  `sysconf(_SC_PAGESIZE)`), which is not a PE DLL and cannot be loaded by
+  Wine.
+
+The manual workflow `.github/workflows/m3-box64-pe.yml` builds the Box64 PE
+DLLs on `ubuntu-22.04-arm` and uploads them as artifacts only. A green DLL
+build does not unblock Milestone 3: without the Wine Bionic ARM64EC/WoW64
+host, no real x86_64 or i386 `.exe` can run. Milestone 3 stays **Blocked**
+until a real x86_64/i386 `.exe` prints stdout under Wine ARM64EC.
+
 ## Milestone 3 contract (short form)
 
 The full contract, spike findings, and host inventory are in

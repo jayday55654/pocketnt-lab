@@ -40,14 +40,18 @@ Tests:
   (FEAT_FP + FEAT_CRC32), missing FEAT_FP, missing FEAT_CRC32, both missing,
   and non-arm64 (`n/a`, never pass). It also checks that the runtime query on
   a non-arm64 host reports `n/a`.
-- `device_report_check`: builds five JSON device reports with the shared report
-  builder (arm64 Adreno, x86_64 SwiftShader, blocked CPU gate, 4 KB pages,
-  escaped strings) and validates each with `tests/device_report_schema.py`. It
-  also checks that the schema rejects a broken report, an inconsistent one
-  (`single_process` mismatch), and a wrong `requirements` verdict. The report
-  includes a `requirements` verdict object (`pass`, `fail`, or `untested`) for
-  `page_size_4k`, `cpu_gate`, `vulkan_api`, `android_surface`, `bcn`, and
-  `memory_features`, computed from the live fields.
+- `device_report_check`: builds six JSON device reports with the shared report
+  builder (arm64 Adreno with a passing surface, x86_64 SwiftShader probe with
+  no surface window, blocked CPU gate, 4 KB pages, escaped strings with a
+  failed surface and `VkResult`, app report with a skipped offscreen triangle)
+  and validates each with `tests/device_report_schema.py`. It also checks that
+  the schema rejects a broken report, an inconsistent one (`single_process`
+  mismatch), a wrong `requirements` verdict, a false `android_surface` fail on
+  an untested probe report, and a surface `vk_result` that does not match its
+  report. The report includes a `surface` object (`status`, `report`,
+  `vk_result`) and a `requirements` verdict object (`pass`, `fail`, or
+  `untested`) for `page_size_4k`, `cpu_gate`, `vulkan_api`,
+  `android_surface`, `bcn`, and `memory_features`.
 
 ## Native builds and APKs
 
@@ -146,6 +150,14 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 Both emulator artifacts include `screen.png` and the probe logs. CI caches NDK
 r27c under `~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build
 trees are not uploaded.
+
+`.github/workflows/m3-box64-pe.yml` is a manual `workflow_dispatch` workflow
+only; normal push and PR CI does not run it. It runs on `ubuntu-22.04-arm`,
+installs the pinned `llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64` toolchain,
+builds Box64 `585183f5d39a8d19a62ca65f8f7ac8d5acda6703` targets `box64ec` and
+`wowbox64` with Release flags, prints file and SHA-256 metadata, and uploads
+the DLLs as the `box64-v0.4.6-pe-dlls` artifact only. None of these binaries
+are committed.
 
 ## Real-device probe (manual)
 

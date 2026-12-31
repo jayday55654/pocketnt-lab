@@ -1,0 +1,71 @@
+name: M3 Box64 PE DLLs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  box64-pe:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl gcc git libc6-dev libzydis-dev \
+            ninja-build python3 xz-utils
+      - name: Install pinned LLVM-MinGW AArch64
+        run: |
+          toolchain_dir="$RUNNER_TEMP/box64ec-toolchain"
+          toolchain_name=llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64
+          archive="$toolchain_dir/$toolchain_name.tar.xz"
+          mkdir -p "$toolchain_dir"
+          curl --fail --location --output "$archive" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/$toolchain_name.tar.xz"
+          printf '%s  %s\n' \
+            e7e5d135d93d3f2a3beaaea633a5b0e66ac75391a53feae654391913dd76102b \
+            "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$toolchain_dir"
+          echo "$toolchain_dir/$toolchain_name/bin" >> "$GITHUB_PATH"
+      - name: Clone Box64 v0.4.6
+        run: |
+          git clone https://github.com/ptitSeb/box64.git "$RUNNER_TEMP/box64-src"
+          git -C "$RUNNER_TEMP/box64-src" fetch --depth=1 origin \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          git -C "$RUNNER_TEMP/box64-src" checkout --detach \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          test "$(git -C "$RUNNER_TEMP/box64-src" rev-parse HEAD)" = \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+      - name: Configure Box64 PE DLLs
+        run: |
+          cmake -S "$RUNNER_TEMP/box64-src" -B "$RUNNER_TEMP/box64-build" \
+            -G Ninja \
+            -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON \
+            -DARM64EC=ON -DWOW64=ON \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build box64ec and wowbox64
+        run: |
+          cmake --build "$RUNNER_TEMP/box64-build" \
+            --target box64ec wowbox64 -j"$(nproc)"
+      - name: Verify PE DLLs and print metadata
+        run: |
+          box64ec="$RUNNER_TEMP/box64-build/box64ec-prefix/src/box64ec-build/box64ec.dll"
+          wowbox64="$RUNNER_TEMP/box64-build/wowbox64-prefix/src/wowbox64-build/wowbox64.dll"
+          test -f "$box64ec"
+          test -f "$wowbox64"
+          out="$RUNNER_TEMP/box64-pe-artifacts"
+          mkdir -p "$out"
+          cp "$box64ec" "$out/box64ec.dll"
+          cp "$wowbox64" "$out/wowbox64.dll"
+          file "$out/box64ec.dll" "$out/wowbox64.dll"
+          sha256sum "$out/box64ec.dll" "$out/wowbox64.dll" | tee "$out/sha256.txt"
+          ls -l "$out/box64ec.dll" "$out/wowbox64.dll"
+      - name: Upload PE DLL artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: box64-v0.4.6-pe-dlls
+          path: ${{ runner.temp }}/box64-pe-artifacts
+          if-no-files-found: error

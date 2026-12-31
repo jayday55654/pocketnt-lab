@@ -161,6 +161,35 @@ fi
 surface_result="PASS"
 echo "surface line: $(grep -E 'surface: PASS' "$LOGCAT" | tail -n 1)"
 
+app_report=""
+for i in $(seq 1 10); do
+  adb logcat -d -s PocketNT:I > "$LOGCAT" || true
+  app_report="$(grep -m 1 'PocketNT report: ' "$LOGCAT" | sed -E 's/^.*PocketNT report: //' || true)"
+  [ -n "$app_report" ] && break
+  sleep 1
+done
+if [ -z "$app_report" ]; then
+  echo "FAIL: missing app PocketNT report JSON line in logcat" >&2
+  capture_artifacts
+  exit 1
+fi
+if ! printf '%s\n' "$app_report" | python3 tests/device_report_schema.py -; then
+  echo "FAIL: app report JSON failed schema validation" >&2
+  capture_artifacts
+  exit 1
+fi
+if ! printf '%s\n' "$app_report" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["surface"]["status"] == "pass", r["surface"]
+assert r["surface"]["vk_result"] == "VK_SUCCESS", r["surface"]
+assert r["requirements"]["android_surface"] == "pass", r["requirements"]
+'; then
+  echo "FAIL: app report does not show the passed on-screen surface" >&2
+  capture_artifacts
+  exit 1
+fi
+
 screen_ok=0
 for attempt in $(seq 1 15); do
   focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
