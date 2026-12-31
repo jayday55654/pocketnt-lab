@@ -176,6 +176,74 @@ Wine `+loaddll` evidence for the DLL, then uploads logs only (`m3-wine-smoke`).
 Run `53027783920` passed with exit code 0 and exact stdout for both `.exe`
 files. This is a glibc Linux host test, not an Android/Bionic or device test.
 
+`.github/workflows/m3-bionic-bundle.yml` is a manual `workflow_dispatch`
+workflow (`contents: read`, `ubuntu-22.04-arm`) that builds a lightweight
+Android smoke-test bundle without rebuilding Wine. It downloads the published
+GameNative/proton-wine release asset `proton-11.0-3-arm64ec.wcp` from
+`proton-11.0-3-20261229`, verifies its SHA-256
+`2c4ac9a76fea23798b531db64ba3bfab97496afbc8e83af296a56847b5c2b9bc`, checks
+that it is Zstandard-compressed tar (magic `28b52ffd`, not ZIP), and extracts
+it to the runner temp directory. It builds Box64 v0.4.6
+(`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) `box64ec.dll` and `wowbox64.dll`
+with the pinned `llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64` toolchain and
+the same Release flags as `m3-box64-pe.yml`, cross-compiles
+`tests/m3-smoke/hello_x64.c` and `hello_i386.c` in the temp directory, and
+generates `m3-box64-wow64.reg` with both registry values and no `HODLL64`:
+
+```reg
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Wow64\amd64]
+@="box64ec.dll"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Wow64\x86]
+@="wowbox64.dll"
+```
+
+It audits 16 KB ELF LOAD alignment of every ELF in the extracted `.wcp` with
+`llvm-readelf` (every `PT_LOAD` `p_align` must be at least 16384 and a
+multiple of 16384). Failures are printed and recorded in full; no ELF is
+filtered out. The current `.wcp` has 35 ELFs: 34 pass with `0x4000`, and
+`lib/wine/aarch64-unix/wine-preloader` fails with `0x1000`. The workflow
+stages one clean bundle directory (`proton-11.0-3-arm64ec.wcp`, the two DLLs,
+the two `.exe` files, `m3-box64-wow64.reg`, `sha256.txt`, `wcp-layout.txt`,
+`wcp-elf-align.txt`, `README-RUN.txt`), uploads it as artifact
+`m3-bionic-smoke-bundle` with `retention-days: 14`, and then fails the run at
+its alignment gate while the artifact remains available.
+
+Run the manual workflow from the repository root:
+
+```sh
+gh workflow run m3-bionic-bundle.yml --ref main
+```
+
+Or use GitHub Actions → **M3 Bionic Smoke Bundle** → **Run workflow**. After
+it finishes, download and unzip the `m3-bionic-smoke-bundle` artifact, then run
+the device smoke script from the repository root:
+
+```sh
+ANDROID_SERIAL=<serial> ./scripts/run-m3-device-smoke.sh <path-to-m3-bionic-smoke-bundle>
+```
+
+`scripts/run-m3-device-smoke.sh` (mode 100755) needs `bash`, `adb`, `python3`,
+`sha256sum`, `tar`, `xz`, and `zstd` on the host. It verifies `sha256.txt`,
+prints device ground truth first (`uname -a`, `getconf PAGE_SIZE`,
+`getprop ro.product.model`, Android SDK and release), checks the `.wcp`
+RUNPATH `/data/data/com.termux/files/usr/lib` and missing Termux libraries
+up front (`libandroid-sysvshm.so`, `libX11.so`, `libXext.so`, `libasound.so`,
+`libpulse.so`, FFmpeg/GStreamer, `libc++_shared.so`), and preserves the exact
+linker/dlopen stderr instead of ignoring it. It extracts the `.wcp` and
+`prefixPack.txz` on the host, copies common ARM64X/i386 PE files into the
+prefix, fixes `dosdevices` (`c:`, `z:`), pushes only to
+`/data/local/tmp/pocketnt-m3` (never `/sdcard`), imports
+`m3-box64-wow64.reg`, and runs `hello_x64.exe` and `hello_i386.exe` headless
+with `WINEDEBUG=+loaddll`, normalizing CRLF. It strictly asserts exit code 0
+plus an exact line `POCKETNT_M3_OK_X64` or `POCKETNT_M3_OK_I386`. The x64 run
+uses only the `Wow64\amd64` registry value; `HODLL64` is never set. For i386,
+the primary run uses the `Wow64\x86` registry value and retries with the
+i386-only `HODLL=wowbox64.dll` fallback only if needed. Full logs are saved
+under `build/m3-device-logs/<UTC timestamp>/`. Milestone 3 remains **Blocked**
+until a real on-device run produces both markers; no on-device run has been
+performed yet.
+
 ## Real-device probe (manual)
 
 ```sh
@@ -209,3 +277,200 @@ extracts the `PocketNT report:` JSON line, validates it with
 `tests/device_report_schema.py`, and writes the JSON file plus a raw probe log
 (`<out>.log`). `ANDROID_SERIAL` selects one device when several are attached.
 The schema fields are listed in [STATUS.md](STATUS.md#device-report-json).
+
+## Milestone 3 spike evidence (historical)
+
+## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)
+
+Status: **Superseded** by the Wine ARM64EC + new WoW64 contract in [STATUS.md](STATUS.md). Closed.
+No FEX code, shim, or patch is committed. All spike files stay in ignored
+`build/` (including `build/m3-logs/`, `build/fex-src`, shims, patches).
+
+A build-only spike ran in ignored `build/`; it added no FEX code to the repo
+and was never run on a device.
+
+- Pin: FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`).
+- NDK r27c (`arm64-v8a`, `android-29`, Clang 18.0.3) configure exited 1:
+  `CMakeLists.txt:94`: `Unsupported system type Android` (FEX accepts only
+  `WIN32` or `Linux`).
+- With local ignored shims, `Bin/FEX` linked as an `arm64-v8a` PIE executable
+  (4,926,240 bytes) but was never run. Local blockers: bionic header gaps,
+  `std::atomic_ref` missing in NDK r27c libc++, glibc allocator hooks, and
+  `-Wl,-z,max-page-size=16384` needed for 16 KB LOAD alignment.
+- 4 KB host pages: `FEXCore/include/FEXCore/Utils/TypeDefines.h:9` has
+  `FEX_PAGE_SIZE = 4096` ("FEX assumes an operating page size of 4096").
+  `GuestMmap`/`GuestMprotect`, JIT guard page, call-ret stacks, fault page,
+  alt stack, SBRK guard, and VDSO use 4 KB units. `FEXServer` + x86_64 rootfs
+  are required at run time. Old details are in git history and ignored
+  `build/m3-logs/`.
+
+## Milestone 3 spike: Box64 v0.4.6 and FEX PE DLLs (2026-12-31)
+
+Time-boxed spike in ignored `build/`. No vendor binary, DLL, shim, or patch
+was committed. No translator DLL was built, because the required toolchains
+are absent. Nothing here claims execution succeeded.
+
+### Host inventory
+
+- Host: Linux `x86_64`, Ubuntu 24.04.5 LTS, kernel `7.0.0-38-generic`.
+- LLVM/clang: none (`clang`, `clang++`, `llvm-config` absent; no
+  clang/llvm/mingw deb packages).
+- MinGW: no `arm64ec-w64-mingw32-*`, `aarch64-w64-mingw32-*`,
+  `x86_64-w64-mingw32-*`, `i686-w64-mingw32-*`, or LLVM-MinGW.
+- NDK r27c at `build/m3-tools/android-ndk-r27c` (`Pkg.Revision =
+  27.2.12479018`), clang 18.0.3, host target `x86_64-unknown-linux-gnu`.
+- Tools: CMake 4.5.2, Ninja 1.13.2 in `build/m3-tools/venv/bin` (not default
+  `PATH`); no `meson`; GCC 13.3.0, Python 3.12.3, Git 2.43.0; 27 GB free.
+
+### Box64 v0.4.6 pin and PE DLL build
+
+- Tag `v0.4.6` (`https://github.com/ptitSeb/box64`) resolves to commit
+  `585183f5d39a8d19a62ca65f8f7ac8d5acda6703` (lightweight tag, message
+  "Bumped to v0.4.6", 2026-12-30; `git ls-remote ... refs/tags/v0.4.6` matches).
+  Clone: ignored `build/box64-src`.
+- Upstream Wine-on-Linux build (`docs/COMPILE.md:37-43`):
+  `cmake -S . -B build-wine -G Ninja -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON -DARM64EC=ON -DWOW64=ON -DCMAKE_BUILD_TYPE=Release`
+  then `cmake --build build-wine --target box64ec wowbox64`.
+  `-DWOW64=ON` builds `.../wowbox64-build/wowbox64.dll` (i386);
+  `-DARM64EC=ON` builds `.../box64ec-build/box64ec.dll` (x64)
+  (`docs/COMPILE.md:43`).
+- CMake: `CMakeLists.txt:53-55` options `WOW64`, `ARM64EC`, `WOA`;
+  `:1760-1766` `WOA` requires `ARM64EC`/`WOW64`, `WOW64` requires
+  `ARM_DYNAREC`; `:1769-1786` ExternalProject `wowbox64` with
+  `wine/toolchain_mingw.cmake`; `:1788-1803` ExternalProject `box64ec` with
+  `wine/toolchain_mingw_arm64ec.cmake`.
+- Toolchains: WoWBox64 (`wine/toolchain_mingw.cmake:6-7`) needs
+  `aarch64-w64-mingw32-clang` (C) and `aarch64-w64-mingw32-as` (ASM). Box64EC
+  (`wine/toolchain_mingw_arm64ec.cmake:9-14`) needs
+  `arm64ec-w64-mingw32-clang`, `-clang++`, `-windres`, `-ar`, `-ranlib`; ASM is
+  `arm64ec-w64-mingw32-clang`.
+- Upstream CI: WOW64/ARM64EC on `ubuntu-22.04-arm`
+  (`.github/workflows/release.yml:91-105`) with LLVM-MinGW
+  `llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64` (`release.yml:201-208`);
+  `docs/COMPILE.md:57-65` uses the same AArch64-hosted tarball; `:70-91` gives
+  `-DWOA=ON` (PE machine: Box64EC `IMAGE_FILE_MACHINE_ARM64EC`, WOWBox64
+  `IMAGE_FILE_MACHINE_ARM64`).
+- Flags: WoWBox64 (`wine/wow64/CMakeLists.txt`): `project(wowbox64 C ASM)`
+  (`:2`); dynarec ASM `-mcpu=cortex-a76` (`:57`); ntdll + wow64 import libs
+  via `aarch64-w64-mingw32-dlltool` (`:143-167`); defines
+  `DYNAREC ARM64 WOW64` (`:170`); `-Wno-inconsistent-dllimport` (`:172`); link
+  `-nostdlib -nodefaultlibs -lclang_rt.builtins-aarch64 -Wl,/ignore:4217`
+  (`:173-176`); `-Wl,--image-base,0x004c0000` (`:177-179`); output
+  `wowbox64.dll` (`:180-184`); post-build `override_wine_builtin.py`
+  (`:186-191`). Box64EC (`wine/box64ec/CMakeLists.txt`): defines
+  `ARM64 BOX64EC` (+ `DYNAREC`) (`:115`); `-Wno-inconsistent-dllimport`,
+  `-Xclang -target-feature -Xclang -sve2` / `-sve` (`:121-124`); ntdll import
+  lib via `arm64ec-w64-mingw32-dlltool` (`:128-141`); link
+  `-nostdlib -nodefaultlibs -lclang_rt.builtins-aarch64 -Wl,/ignore:4217`
+  (`:142-143`); output `box64ec.dll` (`:145-149`); post-build
+  `override_wine_builtin.py` (`:151-159`).
+- Host attempt (logs in ignored `build/m3-logs/`): configure exited 0 (CMake
+  4.5.2/Ninja, CMP0225 warnings only). Build target `box64ec wowbox64` exited
+  1: Box64EC cannot find `arm64ec-w64-mingw32-clang` (C/ASM); WoWBox64 cannot
+  find `aarch64-w64-mingw32-clang` (C) and `aarch64-w64-mingw32-as` (ASM).
+  Missing: LLVM-MinGW for both triples, host clang/LLVM, ARM64 host or
+  AArch64-hosted LLVM-MinGW. No DLL built or run.
+
+### Box64 v0.4.6 page-size handling (source evidence)
+
+- Linux executable: `box64_pagesize = sysconf(_SC_PAGESIZE)` at
+  `src/core.c:849-852` (fallback 4096; same at `libbox64/src/libbox64.c:115-117`).
+  `src/include/debug.h:16-21` defines `X86_PAGE_SIZE 4096ULL` and
+  `ALIGN`/`ALIGN_DOWN` from `box64_pagesize`.
+- v0.4.6 non-4K work (`docs/CHANGELOG.md:7,18,23`): "Big improvements to
+  non-4K pagesize handing, allowing Steam & many other games to run as-is on
+  16k pagesize for example"; "ELF: Improved non-4k pagesize handling"; "CORE:
+  Improved the non-4k pagesize memory tracking".
+  - `src/custommem.c:85-88`: guest 4 KB permission trees for hosts with larger
+    pages (`memprot_guest`, `memprot_guest_dyn`).
+  - `src/custommem.c:2275,2283` return when `box64_pagesize <= X86_PAGE_SIZE`;
+    `:2325,2337` use direct `mprotect` when `box64_pagesize == X86_PAGE_SIZE`;
+    `:2360,2386` handle multi-guest-page host protection for larger pages.
+    Other branches: `src/dynarec/dynarec_native.c:478,696,735-736`;
+    `src/custommem.c:3668,3728`; `src/wrapped/wrappedlibc.c:4710,4784`.
+  - Release blog (https://box86.org/2026/12/new-box64-v0-4-6-release/):
+    "not a proper 4k pagesize emulation ... a series of workaround". Release
+    notes say "many other games", not all. Do not claim 100% of 4 KB games
+    work on 16 KB.
+- PE DLL builds: `wine/box64ec/box64ec_init.c:20` and
+  `wine/wow64/wowbox64.c:35` define `uintptr_t box64_pagesize = 4096;`. No
+  `sysconf` call exists in `wine/`. `box64_pagesize` stays 4096, so the
+  `box64_pagesize > X86_PAGE_SIZE` branches in `src/custommem.c` do not run.
+  - `wine/common/wrt.c:205-210,231-243`: `GetSystemInfo` takes `dwPageSize`
+    and `dwAllocationGranularity` from Wine's `NtQuerySystemInformation`
+    (`basic_info->PageSize`), not host `sysconf`.
+  - Memory calls use Wine's PE API: `src/os/os_wine.c:227-243` (`mprotect` ->
+    `NtProtectVirtualMemory`), `:245-277` (`mmap` -> `NtAllocateVirtualMemory`),
+    `:361-381` (WoWBox64 `InternalMmap` via `GetSystemInfo` +
+    `NtAllocateVirtualMemoryEx`), `:279-300` (Box64EC dynarec
+    `NtAllocateVirtualMemoryEx`, `PAGE_EXECUTE_READWRITE`,
+    `MEM_EXTENDED_PARAMETER_EC_CODE`, `STATUS_DYNAMIC_CODE_BLOCKED`).
+    `wine/box64ec/box64ec_memory.c:47-50` uses `NtQueryVirtualMemory`.
+  - `wine/box64ec/box64ec_callret.c:25-27`: 64 KB guard (`0x10000`) and 64 KB
+    commit step because "on 16K or 64K host pages a 4K guard would share a
+    host page with the stack"; `:35-36` uses `NtAllocateVirtualMemory`.
+- Consequence: Box64EC/WoWBox64 PE DLLs hard-code 4 KB Windows pages and
+  delegate host paging to Wine's PE/unix layer. Box64's 16 KB guest-page
+  workarounds are active in the Linux `box64` executable path, not the PE DLL
+  path. No Wine Android build exists here to prove 16 KB behavior; untested.
+
+### Box64 Android/Bionic findings
+
+- `wine/` in v0.4.6 has no `ANDROID`, `bionic`, or `sysconf` references (grep:
+  zero matches). PE DLL code links against Wine's `ntdll` (and `wow64` for
+  WoWBox64) import libraries; it does not call bionic libc.
+- Box64's Android build path is for the Linux `box64` executable only:
+  `.github/workflows/release.yml:185-189` uses NDK r26b
+  `aarch64-linux-android31-clang` and `-DANDROID=1 -DARM_DYNAREC=1
+  -DBAD_SIGNAL=1`; `CMakeLists.txt:35,306-307`; `docs/COMPILE.md:26` says add
+  `-DBAD_SIGNAL=ON` on a mixed Android kernel. WOW64/ARM64EC jobs use
+  `ubuntu-22.04-arm` + LLVM-MinGW (`release.yml:91-105,201-208`), not NDK.
+- Open gaps: no Wine ARM64EC/Android build to load these DLLs; Wine's bionic
+  Unix layer must handle 4 KB Windows pages and protection changes on a 16 KB
+  host; Box64EC dynarec allocates JIT memory as `PAGE_EXECUTE_READWRITE`
+  (`src/os/os_wine.c:280-299`) and Android SELinux/W^X is unverified; the PE
+  DLLs have no runtime `sysconf(_SC_PAGESIZE)` gate (gate belongs in the
+  app/Wine Unix layer).
+
+### FEX PE DLL toolchain check
+
+- Pin `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`), ignored
+  `build/fex-src`. FEX assumes 4 KB host pages:
+  `FEXCore/include/FEXCore/Utils/TypeDefines.h:6-9` ("FEX assumes an operating
+  page size of 4096"; `FEX_PAGE_SIZE = 4096`). Issue #3496 stands. FEX PE DLLs
+  are the 4 KB-kernel backend only; 16 KB kernels route to Box64EC/WoWBox64.
+- Windows targets build only with `MINGW` (`Source/CMakeLists.txt:9-11`).
+  `Source/Windows/CMakeLists.txt:31-35` selects ARM64EC or WOW64 by
+  `ARCHITECTURE_arm64ec` / `ARCHITECTURE_arm64`.
+  - `Source/Windows/ARM64EC/CMakeLists.txt:1-26` builds `libarm64ecfex.dll`
+    (`Module.cpp`, `Module.S`, `libarm64ecfex.def`, FEXCore); links `ntdll_ex`
+    and common libs; flags `-static -nostdlib -nostartfiles -nodefaultlibs
+    -lc++ -lc++abi -lunwind`.
+  - `Source/Windows/WOW64/CMakeLists.txt:1-26` builds `libwow64fex.dll`
+    (`Module.cpp`, `libwow64fex.def`, FEXCore); links `wow64_ex` + `ntdll_ex`;
+    same flags.
+  - `Source/Windows/CMakeLists.txt:14-19` post-build `patch_library_wine`
+    writes `wine_builtin.bin` (32 bytes at offset 64) into both DLLs;
+    `Source/Windows/UnixLib/CMakeLists.txt:6-14` builds host-compiled
+    `libwow64fex.so` and `libarm64ecfex.so`.
+- Toolchain: `Data/CMake/toolchain_mingw.cmake:1-23` sets Windows system and
+  `${MINGW_TRIPLE}-clang`, `-clang++`, `-ar`, `-windres`, `-dlltool`.
+  `.github/workflows/wine_build/action.yml:17-27`: `target=wow64` uses
+  `MINGW_TRIPLE=aarch64-w64-mingw32`; `target=arm64ec` uses
+  `MINGW_TRIPLE=arm64ec-w64-mingw32`; both use
+  `-DMINGW_TRIPLE=${_cc}-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja -DENABLE_LTO=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF`.
+  Outputs: `install/usr/lib/wine/aarch64-windows/lib*.dll` and
+  `install/usr/lib/wine/aarch64-unix/lib*.so`
+  (`.github/workflows/wine_dll_artifacts.yml:16,37-52`).
+- CI runners are self-hosted ARM64 (`wine_dll_artifacts.yml:16`;
+  `mingw_build.yml:19`). FEX rejects GCC and MSVC (`CMakeLists.txt:102-105`);
+  x86_64 Linux hosts need `ENABLE_X86_HOST_DEBUG=ON`, CI-only (`:119-126`).
+- `HODLL`/`HODLL64`: no references in this FEX tree pin (grep: zero matches);
+  HODLL64/HODLL loading is on the Wine side, not this repo.
+- Host configure (logs in ignored `build/m3-logs/`): both exited 1. ARM64EC
+  (`-DMINGW_TRIPLE=arm64ec-w64-mingw32`): missing `arm64ec-w64-mingw32-clang`,
+  `arm64ec-w64-mingw32-clang++`, ASM compiler. WOW64
+  (`-DMINGW_TRIPLE=aarch64-w64-mingw32`): missing `aarch64-w64-mingw32-clang`,
+  `aarch64-w64-mingw32-clang++`, ASM compiler. Missing: LLVM-MinGW for both
+  triples on an ARM64 host (host is x86_64, no clang/LLVM-MinGW). Nothing
+  built or run.
