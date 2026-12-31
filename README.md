@@ -22,8 +22,8 @@ complete. See
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main`. |
-| 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. CI green on `main`. |
+| 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green (run `52995725180`, commit `82e79b19`). |
+| 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. Run `52995725180` (commit `82e79b19`): `verify`, `android`, `emulator` green; `emulator-16k` passed the triangle, then the emulator framework crashed. |
 | 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate added and host-tested. No stubs. |
 | 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Not started. |
 | 5 | Oboe audio, controller/touch input | Not started. |

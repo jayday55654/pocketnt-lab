@@ -7,8 +7,8 @@ default branch `main`.
 
 | Milestone | Scope | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` |
-| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | CI green on `main` |
+| 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green (run `52995725180`, commit `82e79b19`) |
+| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52995725180` (commit `82e79b19`): `verify`, `android`, `emulator` green; `emulator-16k` passed the triangle and screen check, then the emulator framework crashed (see CI section). |
 | 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs | Blocked | Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build, no PE translator DLL, no x86_64 Windows `.exe` run yet. Runtime CPU feature gate added and host-tested (`cpu_gate_check`). Contract below. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
@@ -396,10 +396,20 @@ Turnip state, fallback reason), `triangle` (status and report), and `turnip`
 CI runs on GitHub-hosted `ubuntu-latest` with Android 35 `x86_64` emulator
 images. It uses SwiftShader (CPU Vulkan), not a phone GPU.
 
-The first run with the on-screen swapchain check (`1070b23a`, run
-`52993194356`) logged `surface: PASS ...` on both emulator images (`verify` and
-`android` passed), but its screen check used the wrong triangle colors; the
-check was fixed in the next commit.
+Run `52995725180` on commit `82e79b19`:
+
+- `verify`, `android`, and `emulator` passed. The `emulator` job logged
+  `surface: PASS provider=system device="SwiftShader Device (Subzero)"
+  size=1080x2400 format=37 present=fifo images=4 frame=1` and the screen check
+  passed (`vulkan_triangle bg=2041612 red=97917 green=145709 blue=111092`).
+- `emulator-16k` logged the same `surface: PASS ...` line and passed the screen
+  check (`vulkan_triangle bg=2043182 red=97917 green=145709 blue=111092`). Then
+  the emulator's own `system_server` crashed (`SIGSEGV` in
+  `UserManager$4.recompute`, crash buffer) and the Android framework restarted,
+  which killed the app before the 10 s alive check. The app did not crash.
+- The earlier run `52993194356` on commit `1070b23a` logged `surface: PASS ...`
+  on both emulator images (`verify` and `android` passed), but its screen check
+  used the wrong triangle colors; that check was fixed in `82e79b19`.
 
 CI-verified:
 
