@@ -87,24 +87,212 @@ committed. Versions below are pinned to exact commits.
 
 | Candidate | Repo, pin, license | ARM64EC + WoW64 | Android Vulkan | 16 KB host pages |
 | --- | --- | --- | --- | --- |
-| GameNative `proton-wine` | https://github.com/GameNative/proton-wine, branch `proton_11.0-3`, tag `proton-11.0-3-20261229` = `ad1a826e2c9932c0a4478450ffecf8ba79245e52` (release 2026-12-29, `.wcp` arm64ec + x86_64), LGPL-2.1-or-later (Wine license) | Yes: `android/patches/arm64ec/` stack, ARM64EC PE build; CPU DLL is selected by registry (`HKLM\Software\Microsoft\Wow64\amd64` / `...\x86`), default `libarm64ecfex.dll` + `libwow64fex.dll`; no `HODLL` env in this tree | Yes: `dlls/wineandroid.drv/`, win32u Vulkan patches, Bionic `android_sysvshm`; GameNative ships Turnip drivers | Wine Unix layer sets `host_page_size = sysconf(_SC_PAGESIZE)` (`dlls/ntdll/unix/virtual.c:3920`); not checked on a 16 KB device |
+| GameNative `proton-wine` | https://github.com/GameNative/proton-wine, branch `proton_11.0-3`, tag `proton-11.0-3-20261229` = `ad1a826e2c9932c0a4478450ffecf8ba79245e52` (release 2026-12-29; verified assets `proton-11.0-3-arm64ec.wcp` 119,112,401 B and `proton-wine-11.0-3-arm64ec.wcp.xz` 107,476,800 B), LGPL-2.1-or-later (Wine `LICENSE`, `COPYING.LIB`) | Yes: `android/patches/arm64ec/` stack; ARM64X hybrid PE DLLs in `aarch64-windows`. x64/ARM64EC CPU module from registry `HKLM\Software\Microsoft\Wow64\amd64` default value (default `libarm64ecfex.dll`; no `HODLL64` in tree). i386 CPU DLL from env `HODLL` (active `test-bylaws/dlls_wow64_syscall_c.patch:41`) or registry `...\Wow64\x86` default value (default `libwow64fex.dll`); both load from `C:\windows\system32` | Partial: Android build sets `--enable-wineandroid_drv=no` (`build-step-arm64ec.sh:158`); releases ship `winex11.drv` + `winevulkan` + `libandroid-sysvshm.so` and depend on GameNative's X11/Vulkan runtime; no `wineandroid.drv` in release | Host-page-aware, not 4 KB sub-page emulation: `host_page_size = sysconf(_SC_PAGESIZE)` (`dlls/ntdll/unix/virtual.c:3920`) and per-4 KB protection table merged by OR per host page (`virtual.c:1269-1285, 2049-2071`); release ELF LOAD align 0x4000; not run on a 16 KB device |
 | Winlator Cmod Bionic | https://github.com/coffincolors/winlator, branch `cmod_bionic` = `49bfb90fce932107cf6a7c1af62f910e7a1a2bfd` (2025-12-09), latest release `winlator_cmod_update_december_2025`, MIT (app repo; Wine is LGPL-2.1 and prebuilt, not pinned in repo) | Yes: `proton-9.0-arm64ec_container_pattern.tzst`; `BionicProgramLauncherComponent` sets `HODLL` to `wowbox64.dll` or `libwow64fex.dll` | Yes: native `/system/lib64/libvulkan.so` (`app/src/main/cpp/winlator/vulkan.cpp`), `dxvk-2.3.1-arm64ec-gplasync.tzst` | No 16 KB handling found; branch is stale (no commit since 2025-12-09) |
 | Hangover | https://github.com/AndreRH/hangover, tag `hangover-12.0-rc3` = `27d73d7c99b2976c422078c8f78a5fbd08f5f47f` (2026-12-20), Wine submodule `AndreRH/wine` `4ddf1ba125d126a583e064172e1c114a3f0e6de0`, LGPL-2.1 | Yes: x64 via ARM64EC (FEX default; `HODLL64` selects the CPU DLL), i386 via new WoW64 (`HODLL` selects `wowbox64.dll` or `libwow64fex.dll`) | No: glibc Linux X11/Wayland host, not Android/Bionic; no Android surface | Wine Unix layer is host-page-size aware, but Hangover is not an Android build and 16 KB is unproven here |
 
 **Recommended Bionic base candidate: GameNative `proton-wine` at
 `ad1a826e2c9932c0a4478450ffecf8ba79245e52`** (`proton-11.0-3-20261229`,
 LGPL-2.1-or-later). It is the only active Android/Bionic Wine tree checked
-(2026-12-31) with an ARM64EC patch set, a real `wineandroid.drv`, Vulkan
-patches, and runtime `sysconf(_SC_PAGESIZE)` host-page handling. Trade-offs:
-it carries a large out-of-tree Android patch stack, releases are GameNative
-`.wcp` containers rather than a plain Wine tarball, its ARM64EC CPU DLL is
-chosen by registry (not `HODLL64`), and the 16 KB path is not verified on a
-16 KB Android device. Winlator Cmod Bionic is simpler (MIT app, ARM64EC
-container pattern, native Vulkan) but stale since 2025-12-09 with no 16 KB
-evidence. Hangover stays the glibc Linux ARM64 CI reference host (smoke test
-above), not an Android base. Milestone 3 stays **Blocked** until an Android
-host actually runs a real `.exe` on a device. Any patch reuse needs license
-review; do not copy GPL-3.0 app code from GameNative or PocketNT.
+(2026-12-31) with an ARM64X/ARM64EC hybrid PE build, Bionic `android_sysvshm`,
+Vulkan-enabled `winex11.drv`/`winevulkan`, and runtime `sysconf(_SC_PAGESIZE)`
+host-page handling. Trade-offs: it carries a large out-of-tree Android patch
+stack; releases are GameNative `.wcp` containers and ship no CPU translator
+DLLs; its display path is `winex11.drv` over X11 (the in-tree
+`wineandroid.drv` is disabled at configure time), not a native Android
+surface; its x64/ARM64EC CPU DLL is chosen by registry only (no `HODLL64`),
+while i386 uses `HODLL` or the `Wow64\x86` registry value; 16 KB handling
+merges 4 KB guest protections per 16 KB host page and is not full sub-page
+emulation; it is not verified on a 16 KB Android device. Winlator Cmod
+Bionic is simpler (MIT app, ARM64EC container pattern, native Vulkan) but
+stale since 2025-12-09 with no 16 KB evidence. Hangover stays the glibc Linux
+ARM64 CI reference host (smoke test above), not an Android base. Milestone 3
+stays **Blocked** until an Android host actually runs a real `.exe` on a
+device. Any patch reuse needs license review; do not copy GPL-3.0 app code
+from GameNative or PocketNT.
+
+## GameNative/proton-wine `ad1a826e` audit (2026-12-31)
+
+Shallow clone of tag `proton-11.0-3-20261229` at
+`ad1a826e2c9932c0a4478450ffecf8ba79245e52` in ignored
+`build/proton-wine-src` (not committed). Release asset examined in ignored
+`build/proton-wine-artifacts` (not committed). License: Wine LGPL-2.1-or-later
+(`LICENSE`, `COPYING.LIB`); GitHub reports NOASSERTION because it is a fork.
+
+### 16 KB host-page handling (source evidence)
+
+- Host page size is read at run time: `dlls/ntdll/unix/virtual.c:303-304`
+declares `host_page_size`/`host_page_mask` under `__aarch64__`;
+`virtual.c:3920-3922` sets `host_page_size = sysconf(_SC_PAGESIZE)`.
+- Windows page size stays 4096: `dlls/ntdll/unix/unix_private.h:153`
+`page_size = 0x1000`; `virtual.c:298-299` `page_shift = 12`,
+`page_mask = 0xfff`; `virtual_get_system_info` reports `PageSize = page_size`
+(`virtual.c:4023`); WoW64 sets `NativeSystemPageSize = 0x1000`
+(`dlls/wow64/syscall.c:840`).
+- Protections are tracked per 4 KB guest page (`pages_vprot`,
+`virtual.c:352-355`, `get_page_vprot` `:1250-1258`), but host `mprotect` runs
+per host page using the **union of the four 4 KB vprot bytes**:
+`get_host_page_vprot` ORs `host_page_size / page_size` bytes
+(`virtual.c:1269-1285`); `get_unix_prot` maps that byte to `PROT_*`
+(`:1525-1541`); `mprotect_range` aligns to `host_page_mask` and calls
+`mprotect_exec` per host page (`:2049-2071`).
+- `NtProtectVirtualMemory` rounds to 4 KB (`page_mask`), calls
+`set_protection` -> `set_vprot` -> `set_page_vprot` + `mprotect_range`
+(`virtual.c:5867-5890, 2079-2118`). `virtual_handle_fault` also looks up the
+union via `get_host_page_vprot` (`virtual.c:4906-4915, 4954`). There is no
+sub-page trap, split mapping, or per-4 KB protection emulation.
+- Consequences on a 16 KB host:
+  - Sub-page protections can be permissive: a `PAGE_NOACCESS` or
+    `PAGE_READONLY` 4 KB page that shares a 16 KB host page with an
+    accessible page does not fault, because host `mprotect` uses the OR
+    union. A write-watch bit on one sub-page clears `PROT_WRITE` for the whole
+    host page, and a fault clears `VPROT_WRITEWATCH` for all four pages
+    (`virtual.c:4948-4950`).
+  - Android disables kernel write-watch: `kernel_writewatch_init` sets
+    `use_kernel_writewatch = 0` under `__ANDROID__`
+    (`android/patches/arm64ec/dlls_ntdll_unix_virtual_c.patch:36-50`), so
+    write-watch relies on that mprotect path.
+  - `decommit_pages` unmaps only complete interior host pages (rounds start up
+    and end down to 16 KB) and clears `VPROT_COMMITTED` for the requested
+    4 KB range (`virtual.c:2713-2725`); a 4 KB decommit inside a still-used
+    host page does not discard the data or zero it on recommit.
+  - Partial frees must be host-page aligned in the checked cases; otherwise
+    they log `unaligned partial free` and return `STATUS_CONFLICTING_ADDRESSES`
+    (`virtual.c:2822-2852`). `create_view` asserts a host-page-aligned base
+    (`:1921`); `map_fixed_area` rejects non-host-aligned explicit bases
+    (`:2420`); `NtMapViewOfSection` rejects a 4 KB placeholder address that is
+    not host-page aligned (`:6783`, `:6857`). Allocations round host mapping
+    size up with `ROUND_SIZE(..., host_page_mask)` (`:2561`).
+  - `map_file_into_view` only calls `mmap` when the view offset and size are
+    host-page aligned (`:2624`); otherwise it falls back to `pread`/copy for
+    read-only data, and rejects unaligned writable shared mappings (`:2654`).
+    On Android all PE images are forced through the anonymous copy path for
+    strict W^X (`dlls_ntdll_unix_virtual_c.patch:159-163`).
+  - Some paths are explicitly host-page aware: thread-stack guard uses
+    `2 * host_page_size` (`virtual.c:4730-4748`); build flags include
+    `-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES` and `-Wl,-z,max-page-size=16384`
+    (`build-scripts/build-step-arm64ec.sh:48,52`). Checked release ELFs
+    (`ntdll.so`, `wineserver`, `winex11.so`, `winevulkan.so`) have LOAD
+    alignment `0x4000`.
+- Verdict: **host-page-aware, not genuine 4 KB sub-page emulation.** It rounds
+  allocations/mappings to 16 KB host pages and merges the four 4 KB
+  protection bytes with bitwise OR for `mprotect`. It does not split mappings
+  or emulate sub-page protection/guard/write-watch granularity.
+
+### Interaction with Box64 v0.4.6 PE DLLs
+
+- Box64 v0.4.6 hardcodes `box64_pagesize = 4096`
+  (`build/box64-src/wine/box64ec/box64ec_init.c:20`,
+  `wine/wow64/wowbox64.c:35`). `GetSystemInfo` takes `dwPageSize` from Wine's
+  `NtQuerySystemInformation(SystemBasicInformation)` (`wine/common/wrt.c:210,
+  231-240`), which Wine reports as 4096 (`virtual.c:4023`).
+- Box64's non-4K `custommem` paths are gated on `box64_pagesize` and stay
+  inactive at 4096 (`src/custommem.c:2275,2283,2325,2337,3668`).
+- Box64's `mprotect`/`mmap` call Wine's `NtProtectVirtualMemory` /
+  `NtAllocateVirtualMemory` at 4 KB granularity (`src/os/os_wine.c:227-243,
+  245-278`); Box64EC dynarec memory uses `NtAllocateVirtualMemoryEx` with
+  `PAGE_EXECUTE_READWRITE` and `MEM_EXTENDED_PARAMETER_EC_CODE`
+  (`os_wine.c:280-303`; Wine `virtual.c:2128-2138, 5547`).
+- So Box64 sees standard 4 KB Windows VM APIs and relies on Wine for 16 KB
+  host-paging. The union/sub-page limits above apply to Box64's memory too.
+  Box64EC does not enable its own 16 KB workarounds inside these PE DLLs, and
+  this Wine tree has not loaded `box64ec.dll`/`wowbox64.dll` on an Android
+  device.
+
+### Android/Bionic build path and prebuilt artifacts
+
+- Build workflow: `.github/workflows/build-proton.yml` on `ubuntu-24.04`
+  x86_64 (`:15`), manual `workflow_dispatch` (`:11`), matrix x86_64 + aarch64.
+  It downloads Termux sysroot `termuxfs-aarch64.tar` from
+  `GameNative/termux-on-gha` release `build-20260218` (`:76-82`), Android NDK
+  **r27d 27.3.13750724** (`android-ndk-r27d-linux.zip`, `:84-98`), and
+  LLVM-MinGW **bylaws fork 20250920**
+  (`llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz`, `:100-113`); checks
+  out `GameNative/ntsync-android` tag `v0.2.0` (`:119-124`) and Rust targets
+  `aarch64-linux-android`, `x86_64-linux-android` (`:126-130`).
+- Build steps from the repo root (same as workflow): `bash autogen.sh`;
+  `bash build-scripts/build-step0.sh` (host wine-tools);
+  `bash build-scripts/build-step-arm64ec.sh --build-sysvshm`; `--build-ffmpeg`
+  (downloads FFmpeg 7.1.1 and cross-compiles with NDK);
+  `NTSYNC_ANDROID_DIR=$PWD/ntsync-android bash build-scripts/build-step-arm64ec.sh --build-ntsync-android`;
+  then `--configure`, `--build`, `--install`.
+- `build-step-arm64ec.sh` sets `TARGET=aarch64-linux-android28` (`:14`),
+  NDK compiler path `.../ndk/27.3.13750724/...` (`:12`), LLVM-MinGW path
+  (`:13`), and `--enable-archs=arm64ec,aarch64,i386 --host=$TARGET
+  --with-mingw=clang --enable-win64 --enable-wineandroid_drv=no
+  --with-vulkan` (`:146-193`). It applies about 90 patches with bare
+  `git apply` (`:421`; patch list `:207-420`) and needs the external Termux
+  prefix at `$HOME/termuxfs/aarch64/data/data/com.termux/files/usr` for
+  headers, libraries and `libandroid-sysvshm.so`. It downloads
+  `prefixPack-arm64ec-11.txz` from `GameNative/bionic-prefix-files` `main`
+  (`:452-456`, unpinned) and ICU 6.8.2 from a pinned Valve Proton commit with
+  sha256 (`:535-541`).
+- `wineandroid.drv` is disabled (`:158`). The release ships `winex11.drv` and
+  `winevulkan` plus `libandroid-sysvshm.so`; `winevulkan` C sources have no
+  `ANativeWindow`/`VK_KHR_android_surface` path (grep: zero), and
+  `wineandroid.drv` (which contains the `ANativeWindow` code) is not in the
+  release. Vulkan and windowing depend on GameNative's app-side X11 server,
+  Termux libraries, `ANDROID_SYSVSHM_SERVER`, and Android's
+  `libvulkan`/Turnip; this repo does not document that app-side setup or a
+  standalone local build.
+- Published release verified: `proton-11.0-3-20261229` (published
+  2026-12-29T23:51:08Z) points to build commit `ad1a826e...` and has 4 assets:
+  `proton-11.0-3-arm64ec.wcp` (119,112,401 B, HTTP 200),
+  `proton-wine-11.0-3-arm64ec.wcp.xz` (107,476,800 B, HTTP 200), and two
+  x86_64 packages. The downloaded `arm64ec.wcp` (`profile.json`
+  `versionName: 11.0-3-arm64ec`) contains `lib/wine/aarch64-windows` (773
+  ARM64X hybrid PE files such as `ntdll.dll`, `winex11.drv`, `winevulkan.dll`
+  with `.a64xrm`/`.hexpthk` sections, plus x86_64 `xtajit64.dll` and ICU),
+  `lib/wine/i386-windows`, `lib/wine/aarch64-unix`, `bin/`, `share/`. It
+  contains **no** `libarm64ecfex.dll`, `libwow64fex.dll`, `box64ec.dll`, or
+  `wowbox64.dll`, and no `wineandroid.drv`. `wineserver` and `ntdll.so` are
+  Bionic ELF (`/system/bin/linker64`, RUNPATH
+  `/data/data/com.termux/files/usr/lib`), LOAD align `0x4000`.
+- Reuse via a manual `workflow_dispatch`: the release is usable only as a
+  `.wcp` for the GameNative app runtime and still needs translator DLLs added
+  and registry values set. Its build requires external unpinned inputs
+  (termuxfs, prefixPack, FFmpeg tarball) and about 90 build-time patches, so
+  it is not a simple CI build. A manual job could download the `.wcp` and
+  inspect alignment/layout, but no current pocketnt-lab runner is a Bionic
+  Android device. Do not add a full Wine build to PR CI.
+
+### Translator DLL loading contract (`ad1a826e`)
+
+- x64/ARM64EC: `dlls/ntdll/loader.c:4468-4500` reads registry key
+  `\Registry\Machine\Software\Microsoft\Wow64\amd64` default value
+  (`:4472`, `NtOpenKey`/`NtQueryValueKey` `:4480-4491`), default
+  `C:\windows\system32\libarm64ecfex.dll` (`:4473`); it loads that module
+  (`:4494`) and calls `arm64ec_process_init(wm->ldr.DllBase)` (`:4495`), which
+  resolves `ExitToX64`, `DispatchJump`, `RetToEntryThunk`, `BTCpu64*`,
+  `ProcessInit`, `ThreadInit` and related exports via
+  `RtlFindExportedRoutineByName` (`dlls/ntdll/signal_arm64ec.c:194-238`; called
+  at `loader.c:4708`). Wine `wine.inf.in:417` default is `libarm64ecfex.dll`.
+  **No `HODLL64` exists anywhere in this tree** (grep: zero). To use Box64EC,
+  set `HKLM\Software\Microsoft\Wow64\amd64` default value to `box64ec.dll`;
+  `box64ec.def:3-21` exports matching `ProcessInit` and `BTCpu64*`/dispatch
+  names (untested).
+- i386: `dlls/wow64/syscall.c:721-737` `load_64bit_module` builds
+  `get_machine_wow64_dir(IMAGE_FILE_MACHINE_TARGET_HOST)` + `\` + name
+  (`:727-731`); that dir is `\??\C:\windows\system32`
+  (`dlls/wow64/wow64_private.h:64-73`, `dlls/ntdll/unix/loader.c:1872-1887`).
+  `get_cpu_dll_name` (`dlls/wow64/syscall.c:743-783`) reads registry
+  `\Registry\Machine\Software\Microsoft\Wow64\x86` default value (`:756`),
+  default `libwow64fex.dll` on ARM64 (`:757`), and `wine.inf.in:419` sets that
+  default. `get_cpu_dll_name` is called at `:850`; Wine resolves
+  `BTCpuGetBopCode`, `BTCpuGetContext`, `BTCpuProcessInit`, `BTCpuSimulate`
+  and the other `BTCpu*` exports (`:851-872`) and calls `pBTCpuProcessInit()`
+  (`:878`). The active build patch
+  `android/patches/test-bylaws/dlls_wow64_syscall_c.patch:35-44` adds an
+  **`HODLL` env var** override before the registry lookup (`:41`);
+  `arm64ec/dlls_wow64_syscall_c.patch` is commented out
+  (`build-step-arm64ec.sh:272-273`) and the `test-bylaws` one is applied
+  (`:378`). So i386 accepts `HODLL=wowbox64.dll` or registry
+  `HKLM\Software\Microsoft\Wow64\x86` = `wowbox64.dll`. `wowbox64.def:3-21`
+  exports the core `BTCpu*` names; its export list differs from Wine's optional
+  notify/term lookups, so this pair is untested.
+- Both CPU DLLs load from `C:\windows\system32` (the `.wcp` layout maps
+  builtins from `lib/wine/aarch64-windows`). No `HODLL64` variable exists for
+  the x64/ARM64EC path.
 
 ## Milestone 3 contract (short form)
 
