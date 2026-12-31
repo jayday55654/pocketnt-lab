@@ -285,8 +285,8 @@ bool find_hook_dir(char* out, size_t cap) {
 
 }  // namespace
 
-int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) {
-  *core = Core{};
+int core_open_loader(const Candidate& candidate, Core* core, char* why,
+                     int why_cap) {
   core->system_loader = candidate.system_loader;
   auto fail = [&](int rc, const char* text) {
     if (why && why_cap > 0) std::snprintf(why, why_cap, "%s", text);
@@ -370,13 +370,18 @@ int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) 
     }
   }
 
+  return 0;
+}
+
+int core_create_instance(Core* core, const char* const* instance_exts,
+                         int ext_count, char* why, int why_cap) {
+  auto fail = [&](int rc, const char* text) {
+    if (why && why_cap > 0) std::snprintf(why, why_cap, "%s", text);
+    return rc;
+  };
   auto create_instance = reinterpret_cast<PFN_vkCreateInstance>(
       core->gipa(VK_NULL_HANDLE, "vkCreateInstance"));
-  if (!create_instance) {
-    dlclose(core->lib);
-    *core = Core{};
-    return fail(-3, "missing ICD entry point");
-  }
+  if (!create_instance) return fail(-3, "missing ICD entry point");
   VkApplicationInfo app{};
   app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
   app.pApplicationName = "PocketNT";
@@ -386,6 +391,8 @@ int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) 
   VkInstanceCreateInfo ci{};
   ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
   ci.pApplicationInfo = &app;
+  ci.enabledExtensionCount = static_cast<uint32_t>(ext_count);
+  ci.ppEnabledExtensionNames = instance_exts;
 
   VkResult res = VK_ERROR_INCOMPATIBLE_DRIVER;
   const uint32_t versions[] = {VK_API_VERSION_1_1, VK_API_VERSION_1_0};
@@ -395,13 +402,20 @@ int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) 
     if (res == VK_SUCCESS) break;
   }
   if (res != VK_SUCCESS || core->instance == VK_NULL_HANDLE) {
-    dlclose(core->lib);
-    *core = Core{};
+    core->instance = VK_NULL_HANDLE;
     return fail(-4, "instance create failed");
   }
-
   core->destroy_instance = load_proc<PFN_vkDestroyInstance>(
       core->gipa, core->instance, "vkDestroyInstance");
+  return 0;
+}
+
+int core_select_device(Core* core, VkSurfaceKHR surface, char* why,
+                       int why_cap) {
+  auto fail = [&](int rc, const char* text) {
+    if (why && why_cap > 0) std::snprintf(why, why_cap, "%s", text);
+    return rc;
+  };
   auto enum_phys = load_proc<PFN_vkEnumeratePhysicalDevices>(
       core->gipa, core->instance, "vkEnumeratePhysicalDevices");
   auto get_queue_props = load_proc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
@@ -409,21 +423,25 @@ int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) 
   auto get_props = load_proc<PFN_vkGetPhysicalDeviceProperties>(
       core->gipa, core->instance, "vkGetPhysicalDeviceProperties");
   if (!core->destroy_instance || !enum_phys || !get_queue_props || !get_props) {
-    if (core->destroy_instance) core->destroy_instance(core->instance, nullptr);
-    dlclose(core->lib);
-    *core = Core{};
     return fail(-4, "missing Vulkan entry points");
+  }
+  auto present_support =
+      surface != VK_NULL_HANDLE
+          ? load_proc<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(
+                core->gipa, core->instance,
+                "vkGetPhysicalDeviceSurfaceSupportKHR")
+          : nullptr;
+  if (surface != VK_NULL_HANDLE && !present_support) {
+    return fail(-4, "missing surface support query");
   }
 
   uint32_t count = 0;
   if (enum_phys(core->instance, &count, nullptr) != VK_SUCCESS || count == 0) {
-    core_destroy(core);
     return fail(-4, "no Vulkan device");
   }
   VkPhysicalDevice devices[8];
   if (count > 8) count = 8;
   if (enum_phys(core->instance, &count, devices) != VK_SUCCESS) {
-    core_destroy(core);
     return fail(-4, "no Vulkan device");
   }
   for (uint32_t i = 0; i < count; ++i) {
@@ -434,18 +452,44 @@ int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) 
     if (qcount > 16) qcount = 16;
     get_queue_props(devices[i], &qcount, families);
     for (uint32_t q = 0; q < qcount; ++q) {
-      if (families[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-        core->phys = devices[i];
-        core->queue_family = q;
-        get_props(devices[i], &core->props);
-        break;
+      if (!(families[q].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+      if (surface != VK_NULL_HANDLE) {
+        VkBool32 present = VK_FALSE;
+        if (present_support(devices[i], q, surface, &present) != VK_SUCCESS ||
+            !present) {
+          continue;
+        }
       }
+      core->phys = devices[i];
+      core->queue_family = q;
+      get_props(devices[i], &core->props);
+      break;
     }
     if (core->phys != VK_NULL_HANDLE) break;
   }
   if (core->phys == VK_NULL_HANDLE) {
+    return fail(-4, surface != VK_NULL_HANDLE ? "no graphics present queue"
+                                              : "no graphics queue");
+  }
+  return 0;
+}
+
+int core_create(const Candidate& candidate, Core* core, char* why, int why_cap) {
+  *core = Core{};
+  int rc = core_open_loader(candidate, core, why, why_cap);
+  if (rc != 0) return rc;
+  rc = core_create_instance(core, nullptr, 0, why, why_cap);
+  if (rc != 0) {
+    if (core->instance != VK_NULL_HANDLE && core->destroy_instance)
+      core->destroy_instance(core->instance, nullptr);
+    if (core->lib) dlclose(core->lib);
+    *core = Core{};
+    return rc;
+  }
+  rc = core_select_device(core, VK_NULL_HANDLE, why, why_cap);
+  if (rc != 0) {
     core_destroy(core);
-    return fail(-4, "no graphics queue");
+    return rc;
   }
   return 0;
 }

@@ -35,6 +35,16 @@ typedef struct PocketntVkCaps {
 
 int pocketnt_vk_probe_caps(PocketntVkCaps* out);
 int pocketnt_vk_triangle_run(char* report, int cap);
+
+/* On-screen Vulkan triangle rendered to an Android Surface swapchain.
+ * create() sets up a swapchain for the native window and presents one frame.
+ * render() presents another frame on the same swapchain (returns -2 when the
+ * swapchain is out of date and must be recreated). */
+typedef struct PocketntVkSurface PocketntVkSurface;
+PocketntVkSurface* pocketnt_vk_surface_create(void* native_window, char* report,
+                                              int cap);
+int pocketnt_vk_surface_render(PocketntVkSurface* surface, char* report, int cap);
+void pocketnt_vk_surface_destroy(PocketntVkSurface* surface);
 const char* pocketnt_vk_abi_name(void);
 int pocketnt_vk_abi_bits(void);
 const char* pocketnt_vk_status_text(int status);

@@ -13,6 +13,7 @@ target_include_directories(pocketnt_cpu_gate PUBLIC src/cpu-gate)
 add_library(pocketnt_gpu_vk SHARED
   src/gpu-vk/vk_probe.cpp
   src/gpu-vk/vk_triangle.cpp
+  src/gpu-vk/vk_surface.cpp
   src/gpu-vk/vk_icd_loader.cpp
   src/gpu-vk/elf_check.cpp
   src/gpu-vk/turnip_zip.cpp)
@@ -22,7 +23,8 @@ if(ANDROID)
   target_compile_definitions(pocketnt_gpu_vk PRIVATE POCKETNT_HAVE_VULKAN=1)
   find_library(log-lib log)
   find_library(z-lib z)
-  target_link_libraries(pocketnt_gpu_vk PRIVATE ${log-lib} ${z-lib})
+  find_library(android-lib android)
+  target_link_libraries(pocketnt_gpu_vk PRIVATE ${android-lib} ${log-lib} ${z-lib})
   target_compile_definitions(pocketnt_gpu_vk PRIVATE POCKETNT_HAVE_ZLIB=1)
   if(ANDROID_ABI STREQUAL "arm64-v8a")
     include(FetchContent)
@@ -83,4 +85,13 @@ else()
   add_executable(pocketnt_cpu_gate_check tests/host_cpu_gate_check.cpp)
   target_link_libraries(pocketnt_cpu_gate_check PRIVATE pocketnt_cpu_gate)
   add_test(NAME cpu_gate_check COMMAND pocketnt_cpu_gate_check)
+  add_executable(pocketnt_device_report_check tests/host_device_report_check.cpp)
+  target_include_directories(pocketnt_device_report_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu-vk
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cpu-gate)
+  target_link_libraries(pocketnt_device_report_check PRIVATE pocketnt_cpu_gate pocketnt_gpu_vk)
+  add_test(NAME device_report_check
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-device-report.sh
+      $<TARGET_FILE:pocketnt_device_report_check>
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/device_report_schema.py)
 endif()

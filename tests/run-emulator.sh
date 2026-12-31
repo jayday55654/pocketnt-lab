@@ -35,6 +35,7 @@ ALIVE_WAIT="${ALIVE_WAIT:-10}"
 : > "$DIAG_LOG"
 
 status=""
+surface_result="not run"
 screen_result="not run"
 alive_result="not run"
 vk_result="not run"
@@ -53,9 +54,10 @@ write_summary() {
     else
       echo "- PocketNT line: missing"
     fi
-    echo "- Screen check: $screen_result"
+    echo "- On-screen Vulkan swapchain: $surface_result"
+    echo "- Screen check (Vulkan triangle pixels): $screen_result"
     echo "- App alive after ${ALIVE_WAIT}s: $alive_result"
-    echo "- Vulkan triangle: $vk_result"
+    echo "- Vulkan offscreen triangle (probe): $vk_result"
     echo "- Negative ICD fallback: $negative_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
@@ -76,6 +78,12 @@ capture_diagnostics() {
       grep -E "ResumedActivity|topResumedActivity" || true
     echo "== app pid =="
     adb shell pidof com.pocketnt.lab 2>/dev/null | tr -d '\r' || true
+    echo "== crash buffer =="
+    adb logcat -d -b crash -t 100 2>/dev/null | tail -n 60 || true
+    echo "== process events =="
+    adb logcat -d -b events 2>/dev/null | grep -E 'am_(crash|anr|kill|proc_died)' | tail -n 40 || true
+    echo "== app process =="
+    adb shell dumpsys activity processes 2>/dev/null | grep -i pocketnt | head -n 10 || true
     echo "== logcat tail =="
     adb logcat -d -t 300 2>/dev/null | tail -n 150 || true
   } > "$DIAG_LOG" 2>&1 || true
@@ -133,6 +141,25 @@ if ! grep -qE 'cpu: abi=[A-Z0-9_]+ gate=(pass|blocked|n/a) hwcap=0x[0-9a-f]+ fp=
 fi
 echo "cpu line: $(grep -E 'cpu: abi=' "$LOGCAT" | tail -n 1)"
 
+surface_line=""
+for i in $(seq 1 30); do
+  surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
+  case "$surface_line" in
+    *"surface: PASS"*) break ;;
+    *"surface: FAIL"*) break ;;
+  esac
+  sleep 1
+done
+adb logcat -d -s PocketNT:I > "$LOGCAT" || true
+if ! grep -qE 'surface: PASS provider=[a-z0-9_]+ device="[^"]*" size=[0-9]+x[0-9]+ format=[0-9]+ present=[a-z]+ images=[0-9]+ frame=[0-9]+' "$LOGCAT"; then
+  echo "FAIL: missing on-screen Vulkan swapchain line: surface: PASS ..." >&2
+  adb logcat -d -s PocketNT:I | tail -n 5 || true
+  capture_artifacts
+  exit 1
+fi
+surface_result="PASS"
+echo "surface line: $(grep -E 'surface: PASS' "$LOGCAT" | tail -n 1)"
+
 screen_ok=0
 for attempt in $(seq 1 15); do
   focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
@@ -143,16 +170,9 @@ for attempt in $(seq 1 15); do
   fi
   sleep 2
   adb exec-out screencap > "$SCREEN"
-  if [ "$MODE" = "shim-yes" ]; then
-    if ./tests/ci-check.sh screen "$SCREEN" shim-yes > "$CHECK_LOG" 2>&1; then
-      screen_ok=1
-      break
-    fi
-  else
-    if ./tests/ci-check.sh screen "$SCREEN" > "$CHECK_LOG" 2>&1; then
-      screen_ok=1
-      break
-    fi
+  if ./tests/ci-check.sh screen "$SCREEN" > "$CHECK_LOG" 2>&1; then
+    screen_ok=1
+    break
   fi
   echo "screen not ready (attempt $attempt)"
 done
@@ -212,6 +232,14 @@ if [ -f "$PROBE" ] && [ -f "$PROBE_LIB" ]; then
     cat "$VK_PROBE_LOG" || true
     if ! grep -qE '^PocketNT cpu: abi=[A-Z0-9_]+ gate=(pass|blocked|n/a) hwcap=0x[0-9a-f]+ fp=[01] crc32=[01] missing="[A-Z0-9_,]*"' "$VK_PROBE_LOG"; then
       echo "FAIL: missing PocketNT cpu gate line from probe" >&2
+      probe_rc=1
+    fi
+    report_line="$(grep -m 1 '^PocketNT report: ' "$VK_PROBE_LOG" || true)"
+    if [ -z "$report_line" ]; then
+      echo "FAIL: missing PocketNT report JSON line from probe" >&2
+      probe_rc=1
+    elif ! printf '%s\n' "${report_line#PocketNT report: }" | python3 tests/device_report_schema.py -; then
+      echo "FAIL: probe JSON report failed schema validation" >&2
       probe_rc=1
     fi
     case "$probe_rc" in

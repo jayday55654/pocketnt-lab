@@ -1,4 +1,5 @@
 #include "cpu_gate.h"
+#include "device_report.hpp"
 #include "vk_caps.h"
 
 #include <cstdio>
@@ -73,6 +74,10 @@ int main() {
                 caps.gpu_family[0] ? caps.gpu_family : "unknown",
                 caps.fallback_reason[0] ? caps.fallback_reason : "none");
     std::printf("PocketNT triangle: SKIP no Vulkan backend\n");
+    std::string json = pocketnt_report::build_json(
+        caps, cpu, pocketnt_vk_abi_bits(), align, elf16k ? 1 : 0,
+        "SKIP no Vulkan backend", -1, treport, trc);
+    std::printf("PocketNT report: %s\n", json.c_str());
     std::fflush(stdout);
     return elf16k ? 2 : 1;
   }
@@ -93,7 +98,12 @@ int main() {
 
   char report[256] = {};
   int tr = pocketnt_vk_triangle_run(report, sizeof(report));
-  std::printf("PocketNT triangle: %s\n", report[0] ? report : "FAIL no report");
+  const char* tri_text = report[0] ? report : "FAIL no report";
+  std::printf("PocketNT triangle: %s\n", tri_text);
+  std::string json = pocketnt_report::build_json(
+      caps, cpu, pocketnt_vk_abi_bits(), align, elf16k ? 1 : 0, tri_text, tr,
+      treport, trc);
+  std::printf("PocketNT report: %s\n", json.c_str());
   std::fflush(stdout);
   if (!elf16k) return 1;
   return tr == 0 ? 0 : 1;

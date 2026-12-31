@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | screen <raw> [shim-yes]" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | screen <raw>" >&2
   exit 2
 }
 
@@ -141,21 +141,16 @@ check_so_align() {
 }
 
 check_screen() {
-  local raw="${1:-}" mode="${2:-}"
+  local raw="${1:-}"
   if [ -z "$raw" ] || [ ! -f "$raw" ]; then
     echo "FAIL: screencap not found: ${raw:-<none>}" >&2
     return 1
   fi
-  if [ -n "$mode" ] && [ "$mode" != "shim-yes" ]; then
-    echo "FAIL: unknown screen mode: $mode" >&2
-    return 1
-  fi
-  python3 - "$raw" "$mode" <<'PY'
+  python3 - "$raw" <<'PY'
 import struct
 import sys
 
 path = sys.argv[1]
-mode = sys.argv[2] if len(sys.argv) > 2 else ""
 data = open(path, "rb").read()
 parsed = None
 for hdr in (16, 12):
@@ -170,54 +165,100 @@ if parsed is None:
     sys.exit(f"FAIL: unrecognized raw screencap: {path} ({len(data)} bytes)")
 w, h, fmt, px = parsed
 
-targets = {
-    "background": (0x0F, 0x1B, 0x2D),
-    "title": (0x7F, 0xD1, 0xFF),
-    "body": (0xEA, 0xF2, 0xFF),
-    "ok": (0x7C, 0xE3, 0x8B),
-    "warning": (0xFF, 0xB4, 0x54),
-    "shim_yes": (0xFF, 0xE0, 0x66),
-}
-counts = {name: 0 for name in targets}
-tol = 16
+
+def sample(x, y):
+    x = max(0, min(w - 1, int(x)))
+    y = max(0, min(h - 1, int(y)))
+    if fmt == 4:
+        i = (y * w + x) * 2
+        v = px[i] | (px[i + 1] << 8)
+        return (((v >> 11) & 0x1F) * 255 // 31,
+                ((v >> 5) & 0x3F) * 255 // 63,
+                (v & 0x1F) * 255 // 31)
+    i = (y * w + x) * 4
+    if fmt == 5:
+        return (px[i + 2], px[i + 1], px[i])
+    return (px[i], px[i + 1], px[i + 2])
+
+
+# The app renders a Vulkan triangle on a dark clear color:
+# orange (1.0, 0.5, 0.2), green (0.2, 1.0, 0.6), cyan (0.5, 0.9, 1.0).
+orange = green = cyan = background = 0
 if fmt == 4:
     for i in range(0, len(px), 2):
         v = px[i] | (px[i + 1] << 8)
         r = ((v >> 11) & 0x1F) * 255 // 31
         g = ((v >> 5) & 0x3F) * 255 // 63
         b = (v & 0x1F) * 255 // 31
-        for name, (tr, tg, tb) in targets.items():
-            if abs(r - tr) <= tol and abs(g - tg) <= tol and abs(b - tb) <= tol:
-                counts[name] += 1
+        if r > 170 and 70 <= g <= 200 and b < 130:
+            orange += 1
+        elif g > 160 and r < 160 and 70 <= b <= 230:
+            green += 1
+        elif b > 170 and g > 130 and r < 200:
+            cyan += 1
+        elif r < 70 and g < 70 and b < 90:
+            background += 1
 else:
     for i in range(0, len(px), 4):
         if fmt == 5:
             b, g, r = px[i], px[i + 1], px[i + 2]
         else:
             r, g, b = px[i], px[i + 1], px[i + 2]
-        for name, (tr, tg, tb) in targets.items():
-            if abs(r - tr) <= tol and abs(g - tg) <= tol and abs(b - tb) <= tol:
-                counts[name] += 1
+        if r > 170 and 70 <= g <= 200 and b < 130:
+            orange += 1
+        elif g > 160 and r < 160 and 70 <= b <= 230:
+            green += 1
+        elif b > 170 and g > 130 and r < 200:
+            cyan += 1
+        elif r < 70 and g < 70 and b < 90:
+            background += 1
 
 total = w * h
-status = counts["ok"] + counts["warning"]
+min_px = max(300, total // 4000)
 failures = []
-if counts["background"] < total // 4:
-    failures.append(f"background pixels too few: {counts['background']} of {total}")
-if counts["title"] < 20:
-    failures.append(f"title pixels too few: {counts['title']}")
-if counts["body"] < 100:
-    failures.append(f"body text pixels too few: {counts['body']}")
-if status < 20:
-    failures.append(f"Vulkan status pixels too few: {status}")
-if mode == "shim-yes" and counts["shim_yes"] < 20:
-    failures.append(f"16 KB SHIM NEEDED: YES not visible on screen: "
-                    f"{counts['shim_yes']} pixels")
+
+
+def is_clear(r, g, b):
+    return max(r, g, b) < 90
+
+
+def check_point(name, u, v, pred, detail):
+    r, g, b = sample(u * w, v * h)
+    if not pred(r, g, b):
+        failures.append(f"{name} at ({u:.2f},{v:.2f}) {detail}: "
+                        f"rgb=({r},{g},{b})")
+
+
+check_point("corner", 0.1, 0.1, is_clear, "is not clear color")
+check_point("corner", 0.9, 0.1, is_clear, "is not clear color")
+check_point("corner", 0.1, 0.9, is_clear, "is not clear color")
+check_point("corner", 0.9, 0.9, is_clear, "is not clear color")
+check_point("above triangle", 0.5, 0.08, is_clear, "is not clear color")
+check_point("left of triangle", 0.08, 0.5, is_clear, "is not clear color")
+if background < total // 4:
+    failures.append(f"clear color pixels too few: {background} of {total}")
+check_point("triangle apex", 0.5, 0.20,
+            lambda r, g, b: r > 170 and 70 <= g <= 200 and b < 130,
+            "is not orange")
+check_point("triangle lower-left", 0.25, 0.80,
+            lambda r, g, b: g > 170 and r < 160 and 70 <= b <= 230,
+            "is not green")
+check_point("triangle lower-right", 0.75, 0.80,
+            lambda r, g, b: b > 180 and g > 150 and r < 220,
+            "is not cyan")
+check_point("triangle center", 0.5, 0.55,
+            lambda r, g, b: max(r, g, b) > 100, "is not colored")
+if orange < min_px:
+    failures.append(f"triangle orange pixels too few: {orange} (need {min_px})")
+if green < min_px:
+    failures.append(f"triangle green pixels too few: {green} (need {min_px})")
+if cyan < min_px:
+    failures.append(f"triangle cyan pixels too few: {cyan} (need {min_px})")
 if failures:
     sys.exit("FAIL: screen output check: " + "; ".join(failures))
 print(f"screen output check ok: {w}x{h} format={fmt} "
-      f"bg={counts['background']} title={counts['title']} "
-      f"body={counts['body']} status={status} shim_yes={counts['shim_yes']}")
+      f"vulkan_triangle bg={background} orange={orange} "
+      f"green={green} cyan={cyan}")
 PY
 }
 
@@ -240,8 +281,8 @@ case "$1" in
     check_so_align "$2"
     ;;
   screen)
-    [ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
-    check_screen "$2" "${3:-}"
+    [ "$#" -eq 2 ] || usage
+    check_screen "$2"
     ;;
   *)
     usage
