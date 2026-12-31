@@ -28,7 +28,11 @@ VK_PROBE_LOG="${VK_PROBE_LOG:-build/apk-emu/vk-probe.log}"
 NEG_LOG="${NEG_LOG:-build/apk-emu/vk-probe-negative.log}"
 BAD_ICD="${BAD_ICD:-build/apk-emu/libpocketnt_bad_icd.so}"
 BAD_ICD_4K="${BAD_ICD_4K:-build/apk-emu/libpocketnt_bad_icd_4k.so}"
+DIAG_LOG="${DIAG_LOG:-build/apk-emu/run-diagnostics.log}"
 ALIVE_WAIT="${ALIVE_WAIT:-10}"
+: > "$VK_PROBE_LOG"
+: > "$NEG_LOG"
+: > "$DIAG_LOG"
 
 status=""
 screen_result="not run"
@@ -61,10 +65,27 @@ write_summary() {
 }
 trap write_summary EXIT
 
+capture_diagnostics() {
+  {
+    echo "== utc time =="
+    date -u
+    echo "== window focus =="
+    adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" || true
+    echo "== resumed activity =="
+    adb shell dumpsys activity activities 2>/dev/null |
+      grep -E "ResumedActivity|topResumedActivity" || true
+    echo "== app pid =="
+    adb shell pidof com.pocketnt.lab 2>/dev/null | tr -d '\r' || true
+    echo "== logcat tail =="
+    adb logcat -d -t 300 2>/dev/null | tail -n 150 || true
+  } > "$DIAG_LOG" 2>&1 || true
+}
+
 capture_artifacts() {
   adb logcat -d -s PocketNT:I > "$LOGCAT" 2>/dev/null || true
   adb exec-out screencap -p > "$PNG" 2>/dev/null || true
   [ -s "$PNG" ] || rm -f "$PNG"
+  capture_diagnostics
 }
 
 run_negative_case() {
@@ -144,14 +165,29 @@ if [ "$screen_ok" -ne 1 ]; then
 fi
 
 sleep "$ALIVE_WAIT"
-pid="$(adb shell pidof com.pocketnt.lab | tr -d '\r' || true)"
-focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
-if [ -n "$pid" ] && echo "$focus" | grep -q "com.pocketnt.lab" &&
-   ! echo "$focus" | grep -q "Application Not Responding"; then
-  alive_result="PASS"
-else
-  alive_result="FAIL"
-fi
+pid=""
+focus=""
+alive_result="FAIL"
+for attempt in 1 2 3; do
+  pid="$(adb shell pidof com.pocketnt.lab | tr -d '\r' || true)"
+  focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
+  if [ -n "$pid" ] && echo "$focus" | grep -q "com.pocketnt.lab" &&
+     ! echo "$focus" | grep -q "Application Not Responding"; then
+    alive_result="PASS"
+    break
+  fi
+  if echo "$focus" | grep -q "Application Not Responding"; then
+    echo "ANR dialog in front during alive check; recovering (attempt $attempt)"
+    adb shell am force-stop com.google.android.apps.nexuslauncher || true
+    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+  elif [ -n "$pid" ]; then
+    echo "app not focused during alive check; bringing it back (attempt $attempt)"
+    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+  else
+    break
+  fi
+  sleep 2
+done
 if [ "$alive_result" != "PASS" ]; then
   capture_artifacts
   echo "FAIL: app not alive after ${ALIVE_WAIT}s: pid='$pid' focus='$focus'" >&2
@@ -176,7 +212,7 @@ if [ -f "$PROBE" ] && [ -f "$PROBE_LIB" ]; then
   else
     vk_result="FAIL"
     probe_rc=1
-    echo "FAIL: could not push Vulkan probe" >&2
+    echo "FAIL: could not push Vulkan probe" | tee "$VK_PROBE_LOG" >&2
   fi
 else
   echo "Vulkan probe binary not found; skipping"

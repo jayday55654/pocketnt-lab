@@ -94,6 +94,7 @@ jobs:
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
             build/apk-emu/vk-probe-negative.log
+            build/apk-emu/run-diagnostics.log
           if-no-files-found: ignore
   emulator-16k:
     runs-on: ubuntu-latest
@@ -145,4 +146,5 @@ jobs:
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
             build/apk-emu/vk-probe-negative.log
+            build/apk-emu/run-diagnostics.log
           if-no-files-found: ignore
