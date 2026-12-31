@@ -8,51 +8,27 @@ default branch `main`.
 | Milestone | Scope | Status | Evidence |
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green (run `52997012507`, commit `3aa11247`) |
-| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52997012507` (commit `3aa11247`): all four jobs green; on-screen triangle passed on both emulator images (see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs | Blocked | Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build, no PE translator DLL, no x86_64 Windows `.exe` run yet. Runtime CPU feature gate added and host-tested (`cpu_gate_check`). Contract below. No stubs. |
+| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52997012507` (commit `3aa11247`): all four jobs green (see CI section). |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). No Wine ARM64EC build, no PE translator DLL, no x86_64/i386 `.exe` run. `cpu_gate_check` passed. Contract and spike below. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
 Milestone 3 is **Blocked**. Its scope changed from a standalone Bionic
 Linux-host `Bin/FEX` to Wine (ARM64EC + new WoW64) with Windows PE translator
-DLLs. The old standalone Bin/FEX spike (commit `287b5b89`) is Superseded; see
-"Milestone 3 architecture contract" and "Superseded: standalone Bionic Bin/FEX
-spike" below. `src/translator/` holds notes only, and `drivers/` and `patches/`
-do not exist yet. Milestones 4 and 5 are not started. Nothing in this repo
-claims Milestones 3 to 5 are complete, and there are no translator, Wine, or
-DXVK stubs or placeholders. The runtime CPU feature gate in `src/cpu-gate/` is
-independent of the translator and does not make Milestone 3 complete.
+DLLs: Box64 v0.4.6 (`box64ec.dll` + `wowbox64.dll`) as the primary 16 KB target
+and FEX (`libarm64ecfex.dll` + `libwow64fex.dll`) as the secondary 4 KB-kernel
+backend. The old spike (`287b5b89`) is Superseded. `src/translator/` holds notes
+only; `drivers/` and `patches/` do not exist. Milestones 4 and 5 are not
+started. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/` is
+independent of the translator.
 
 ## What Milestone 2 does
 
-- Detects the GPU family at runtime from system properties
-  (`ro.hardware.vulkan`, `ro.hardware`, `ro.board.platform`,
-  `ro.soc.manufacturer`). No phone model is hardcoded.
-- Tries drivers in this order:
-  - Adreno: optional Turnip ZIP, system Vulkan, vendor HALs, SwiftShader.
-  - Mali, Xclipse, PowerVR, unknown: system Vulkan, vendor HALs, SwiftShader.
-  - Emulator SwiftShader: SwiftShader HAL, system Vulkan.
-  - PanVK is never auto-selected. Use `POCKETNT_VK_PROVIDER=panvk` or
-    `POCKETNT_VK_ICD` to opt in.
-- Extracts a user Turnip ZIP only into the app-private internal data dir
-  (`<internal>/turnip/driver/`) and loads it through libadrenotools and
-  liblinkernsbypass on `arm64-v8a`.
-- Rejects custom ICDs on shared storage (`/sdcard`, `/storage`, `/mnt`,
-  `/media`, `/data/media`) and non-16 KB-aligned ELF files. Any load or init
-  error records a `fallback_reason` and continues to the next driver.
-- Reports driver, vendor, API version, page size, ABI, BCn, external memory fd,
-  dma_buf, GPL, `VK_KHR_android_surface`, single-process/cross-process flags,
-  and fallback reason in logcat. `pocketnt_probe` also prints the same values
-  as one `PocketNT report: {...}` JSON object (schema version 1).
-- When a Vulkan driver is ready, the app renders a real triangle to the window
-  through `VK_KHR_android_surface` and a `VK_KHR_swapchain` swapchain (clear
-  color `(0.03, 0.06, 0.10)`, red/green/blue-cyan vertex colors) and logs
-  `surface: PASS provider=... device="..." size=WxH format=... present=...
-  images=N frame=N`. If the swapchain path fails, or no Vulkan driver is
-  usable, the app falls back to the CPU-drawn status screen.
-- Single-process rendering needs `VK_KHR_surface`, `VK_KHR_android_surface`,
-  `VK_KHR_swapchain`, and a graphics queue with present support. External
-  memory fd and dma_buf are required only for cross-process sharing.
+Milestone 2 detects the GPU family at runtime, tries ICDs in order, loads a user
+Turnip ZIP only into app-private storage, rejects shared-storage ICDs and
+non-16 KB ELF files, reports driver/caps and `PocketNT report: {...}` JSON, and
+renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
+(logs `surface: PASS ...`; CPU status screen fallback). PanVK is opt-in only.
 
 ## Pinned upstream versions
 
@@ -60,325 +36,358 @@ independent of the translator and does not make Milestone 3 complete.
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for Milestone 3: standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is closed. Not integrated; no FEX code in the repo. |
-| Wine (ARM64EC + new WoW64) | Not pinned yet | Planned Milestone 3 base. No Wine source, PE translator DLL, or guest binary is integrated. |
+| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Spike built nothing (missing LLVM-MinGW). Clone in ignored `build/box64-src`; no Box64 code in the repo. |
+| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
+| Wine (ARM64EC + new WoW64) | Not pinned yet | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). No Wine, translator DLL, or guest binary integrated. |
 | DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned for Milestone 4. Not integrated. |
 
-Known upstream constraints to check at the start of Milestone 3 and 4:
+Known upstream constraints (check at the start of Milestone 3 and 4):
 
-- FEX-Emu: upstream issue #3496 says FEX supports only 4 KB host pages (153
-  hardcoded 4096 sites in 43 files). The standalone Bionic `Bin/FEX` spike is
-  Superseded (see below). No FEX code is in this repo.
-- Wine: the ARM64EC + new WoW64 path is not built for Android/bionic yet.
-  Wine's Unix layer needs a bionic port. Check the ARM64EC and new WoW64 build
-  requirements before code work.
-- Windows PE translator DLL: not chosen and not built. A candidate must show
-  real 16 KB host-page support on Android arm64 and must not rely on local
-  shims.
+- FEX-Emu: issue #3496 says FEX supports only 4 KB host pages (153 hardcoded
+  4096 sites in 43 files; `FEXCore/include/FEXCore/Utils/TypeDefines.h:6-9`
+  has `FEX_PAGE_SIZE = 4096`). 16 KB kernels cannot run FEX natively; route
+  them to Box64EC/WoWBox64. Standalone Bionic `Bin/FEX` is Superseded. No FEX
+  code in this repo.
+- Box64 v0.4.6: primary 16 KB-capable target, built as PE DLLs. Release notes
+  claim "Big improvements to non-4K pagesize handing, allowing Steam & many
+  other games to run as-is on 16k pagesize for example"; the release blog calls
+  it workarounds, "not a proper 4k pagesize emulation". Not 100% of 4 KB games
+  are expected to work on 16 KB yet. PE DLLs set `box64_pagesize = 4096` and
+  use Wine's `Nt*VirtualMemory` APIs; 16 KB behavior depends on Wine's Unix
+  layer (see spike below).
+- Wine: not built for Android/bionic yet. Its Unix layer needs a bionic port
+  and must handle 4 KB Windows guest pages on a 16 KB Android host. No
+  translator PE DLL pair is built; no local shims or stubs.
 - DXVK: newest upstream release is `v3.2.1` (2026-12-08). The planned `v2.7.1`
   pin matches the Vulkan 1.3 / Wine 8.14+ target. Re-check at Milestone 4.
 
 ## Milestone 3 architecture contract (Wine ARM64EC + new WoW64)
 
-Status: **Blocked**. This contract replaces the Superseded standalone Bionic
-`Bin/FEX` spike (commit `287b5b892bf1d4a8c0f6ce62aaeafbae86ccb5fa`). No Wine,
-translator, or Windows guest code is in this repo. No fake stubs are added.
+Status: **Blocked**. Replaces the Superseded standalone Bionic `Bin/FEX` spike
+(`287b5b892bf1d4a8c0f6ce62aaeafbae86ccb5fa`). No Wine, translator, or Windows
+guest code is in this repo. No fake stubs.
 
-**Goal.** Run real x86_64 Windows `.exe` files and Windows PE DLLs on Android
-`arm64-v8a` inside Wine:
+**Goal.** Run real x86_64 and i386 Windows `.exe` files and Windows PE DLLs on
+Android `arm64-v8a` inside Wine:
 
-- Wine is built for Android with an **ARM64EC** PE side. ARM64EC is
-  Microsoft's ARM64 ABI that can call and be called by x64 code.
-- Wine uses the **new WoW64** layer: WoW64 support lives in PE modules (for
-  example `wow64.dll`, `wow64win.dll`, `wow64cpu.dll`) loaded in a 64-bit
-  process. No 32-bit Unix libraries.
-- The x86_64 CPU backend is one or more **Windows PE translator DLLs** loaded
-  by new WoW64. It is not a Linux ELF process and needs no `FEXServer` or
-  Linux rootfs.
-- Windows `.exe` files and DXVK Windows PE DLLs load as Windows PE modules.
-  DXVK itself is Milestone 4.
+- **Core ABI:** Wine (ARM64EC + new WoW64). Wine handles syscalls and unixcalls
+  natively on ARM64. Android Vulkan stays native through Wine's Vulkan bridge
+  and the app's `VK_KHR_android_surface` / `VK_KHR_swapchain` path. Wine has an
+  ARM64EC PE side (Microsoft's ARM64 ABI that can call and be called by x64
+  code). New WoW64 lives in PE modules (`wow64.dll`, `wow64win.dll`,
+  `wow64cpu.dll`); no 32-bit Unix libraries.
+- **Primary 16 KB-capable translator target:** Box64 v0.4.6
+  (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) as Windows PE DLLs: Box64EC
+  (`box64ec.dll`, x64 via ARM64EC) + WoWBox64 (`wowbox64.dll`, i386).
+- **Secondary 4 KB-kernel backend:** FEX as Windows PE DLLs:
+  `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL).
+  FEX supports only 4 KB host pages. 16 KB kernels cannot run FEX natively and
+  route to Box64EC/WoWBox64. Box64 v0.4.6 cautions that its 16 KB support is
+  workarounds, not full 4 KB page emulation, so not 100% of 4 KB games are
+  expected to work on 16 KB yet.
+- **Milestone 4 alignment:** DXVK Windows PE DLLs: `arm64ec`/`x64` in
+  `system32`, `x86` in `syswow64`, matching the Wine ABI.
+- **Android rules:** all Android-side native `.so` libs and APK zip entries
+  stay 16 KB-aligned (`-Wl,-z,max-page-size=16384`). Gate at run time on
+  `sysconf(_SC_PAGESIZE)`.
+- Translators are Windows PE DLLs loaded by new WoW64. Not Linux ELF processes.
+  No `FEXServer`, no Linux rootfs.
 
-**Components and boundaries.**
-
-| Layer | Module | Runs as | Contract |
-| --- | --- | --- | --- |
-| Android app | PocketNT app and `libpocketnt_gpu_vk.so` (`VK_KHR_android_surface` + `VK_KHR_swapchain` triangle) | Android ELF `.so`, `arm64-v8a`, 16 KB LOAD alignment | Owns the window, the Vulkan instance/device, and the on-screen swapchain. Proved on the emulator with the triangle. |
-| Wine Unix layer | Wine's Unix-side libraries, ported to Android bionic | Android ELF `.so`, 16 KB LOAD alignment | The only layer that calls bionic/NDK APIs (threads, memory, window surface via `ANativeWindow`, file I/O). Does not exist yet. |
-| Wine PE side | Wine builtin PE modules (ARM64EC) | Windows PE, ARM64EC | Real upstream Wine source built for ARM64EC. No copied Microsoft DLLs. |
-| New WoW64 | WoW64 PE modules (for example `wow64.dll`, `wow64win.dll`, `wow64cpu.dll`) | Windows PE, ARM64EC | Runs x86_64 Windows code inside an ARM64EC Wine process without 32-bit Unix libraries. |
-| Translator | Windows PE translator DLL(s): x86_64 CPU backend | Windows PE | Real translator built from public source. Source is not chosen or built yet. No stub. |
-| Vulkan bridge | Wine's Vulkan bridge (PE module and Unix library) | Windows PE + Android ELF | Forwards Vulkan calls from Windows PE modules (DXVK in Milestone 4) to the app's Vulkan loader and the Android surface. |
-| DXVK (`dxgi.dll`, `d3d11.dll`) | Windows PE DLLs | Windows PE | Milestone 4 only. Not part of Milestone 3. |
+**Layers.** App + `libpocketnt_gpu_vk.so` (Android ELF `.so`, `arm64-v8a`,
+16 KB LOAD alignment) owns the window/swapchain (proved on emulator). Wine Unix
+layer (to port to bionic; Android ELF `.so`, 16 KB LOAD alignment) is the only
+layer calling bionic/NDK APIs and must map 4 KB Windows pages on a 16 KB host.
+Wine PE side + new WoW64 (Windows PE, ARM64EC) is the core ABI with native
+ARM64 syscalls/unixcalls and loads the translator PE DLLs. Wine's Vulkan bridge
+keeps Android Vulkan native and forwards DXVK (M4) calls. DXVK is Milestone 4
+only: Windows PE DLLs, `arm64ec`/`x64` in `system32`, `x86` in `syswow64`.
 
 **Hard rules.**
 
-1. No fake stubs. Every Wine, WoW64, translator, or DXVK module is real
-   upstream source built in CI or it is absent. No placeholder exports and no
-   fake PE DLLs.
-2. No committed vendor binaries. No APKs, prebuilt Windows DLLs (Microsoft,
-   DXVK releases), driver blobs, or rootfs images in git. Build outputs stay
-   in ignored `build/`.
-3. No secrets in files, logs, or commits.
-4. 16 KB rule. Every Android ELF `.so` (app, Vulkan layer, Wine Unix
-   libraries) must keep 16 KB LOAD alignment. PE DLLs are loaded by Wine, not
-   by the Android linker.
-5. 16 KB host pages. The translator runs on a 16 KB Android kernel. Upstream
-   FEX issue #3496 says FEX supports only 4 KB host pages (153 hardcoded 4096
-   sites in 43 files). Any translator candidate must show real 16 KB host-page
-   support, not a shim.
-6. Runtime CPU gate stays. `src/cpu-gate/` checks ARMv8.0-A + FEAT_FP +
-   FEAT_CRC32 at runtime. It is a preflight check only. Re-check the CPU
-   requirements against ARM64EC and the chosen translator.
-7. Load paths. Wine, translator, and PE DLLs load from app-private storage
-   only. Shared storage (`/sdcard`, `/storage`, `/mnt`, `/media`,
-   `/data/media`) stays blocked for loadable code, as for ICDs.
-8. Surface path. DXVK needs a working `VK_KHR_android_surface` +
-   `VK_KHR_swapchain` path. The app's on-screen Vulkan triangle is the
-   existing proof of that path; Milestone 3 keeps it green.
-9. Truthful status. Milestone 3 stays **Blocked** until the acceptance gates
-   below pass with real code. No partial claim.
+1. No fake stubs: every module is real upstream source built in CI or absent.
+2. No committed vendor binaries (APKs, prebuilt Windows DLLs, driver blobs,
+   rootfs images) and no secrets. Build outputs stay in ignored `build/`.
+3. 16 KB rule: every Android-side native `.so` and every APK zip entry stays
+   16 KB-aligned (`-Wl,-z,max-page-size=16384`; uncompressed `.so` entries in
+   the APK). PE DLLs load through Wine, not the Android linker.
+4. 16 KB host pages: gate at run time on `sysconf(_SC_PAGESIZE)`. 16 KB kernels
+   cannot run FEX natively (issue #3496: 4 KB host pages only; 153 hardcoded
+   4096 sites in 43 files); route to Box64EC/WoWBox64. Box64 v0.4.6 does not
+   claim 100% of 4 KB games work on 16 KB yet. No shim.
+5. CPU gate stays (`src/cpu-gate/`: ARMv8.0-A + FEAT_FP + FEAT_CRC32). Preflight
+   only; re-check against ARM64EC and the translator.
+6. Load paths: app-private storage only. Shared storage (`/sdcard`, `/storage`,
+   `/mnt`, `/media`, `/data/media`) stays blocked for loadable code.
+7. Surface path: `VK_KHR_android_surface` + `VK_KHR_swapchain` must stay green
+   (the app's on-screen triangle proves it).
+8. Truthful status: Milestone 3 stays **Blocked** until the gates pass with
+   real code.
 
 **Acceptance gates for Milestone 3.** A gate passes only with real code and
 real runs:
 
-- G1 Build. Wine ARM64EC PE modules, new WoW64 PE modules, and the Wine Unix
-  libraries build for Android `arm64-v8a` from a pinned upstream commit with
-  NDK r27c, with all `.so` files at 16 KB LOAD alignment.
-- G2 Guest `.exe`. A real x86_64 Windows console `.exe`, built from source in
-  CI (never committed), runs under Wine with the PE translator DLL, prints its
-  expected line, and returns its exit code.
-- G3 PE DLL load. A real Windows PE test DLL, built from source in CI, loads
-  in the same process (`LoadLibrary`/`GetProcAddress`) and returns expected
-  results. This is the path DXVK will use.
-- G4 16 KB host pages and memory rules. The guest run passes on the 16 KB
-  page emulator image and on a 16 KB arm64 device, with no RWX JIT mapping
-  that Android blocks, and reports the CPU gate.
-- G5 Repo rules. No stubs, no vendor binaries, no rootfs images, no secrets
-  in the tree; 16 KB alignment and script-mode checks stay green.
+- G1 Build. Wine ARM64EC + new WoW64 PE modules, Wine Unix libraries, Box64
+  v0.4.6 PE DLLs (`box64ec.dll`, `wowbox64.dll`), and FEX PE DLLs
+  (`libarm64ecfex.dll`, `libwow64fex.dll`) build from pinned source in CI;
+  Android `.so` files and APK zip entries are 16 KB-aligned.
+- G2 Guest `.exe`. Real x86_64 and i386 console `.exe` files, built from source
+  in CI (never committed), run under Wine ARM64EC/new WoW64 with each backend's
+  real PE DLLs, print expected stdout, and return exit codes (smoke-test
+  contract below).
+- G3 PE DLL load. A real Windows PE test DLL, built from source in CI, loads in
+  the same process (`LoadLibrary`/`GetProcAddress`) and returns expected
+  results.
+- G4 Page-size rules and memory. The run checks `sysconf(_SC_PAGESIZE)`. On a
+  16 KB kernel it uses Box64EC/WoWBox64 (not FEX), has no RWX JIT mapping that
+  Android blocks, and reports the CPU gate.
+- G5 Repo rules. No stubs, vendor binaries, rootfs images, or secrets; 16 KB
+  alignment, APK entry alignment, and script-mode checks stay green.
 
 After Milestone 3, Milestone 4 adds DXVK PE DLLs and a D3D11 triangle on the
 Android surface using the same PE load and surface path.
 
+**Future CI smoke-test contract (Milestone 3):**
+
+- Build one minimal x86_64 console `.exe` and one minimal i386 console `.exe`
+  from source in CI. Never commit them; keep output in ignored `build/`. Each
+  prints one known ASCII line to stdout and exits with a known code.
+- Run each `.exe` under Wine ARM64EC + new WoW64 on an ARM64 runner with one
+  backend at a time: Box64 primary (`box64ec.dll` for x86_64, `wowbox64.dll`
+  for i386); FEX secondary, 4 KB-kernel only (`libarm64ecfex.dll` for x86_64,
+  `libwow64fex.dll` for i386).
+- Assert exact stdout line, exact exit code, and log evidence that the expected
+  translator DLL loaded. Capture raw stdout, stderr, and exit status as build
+  artifacts. No stub DLLs, no replayed logs. A missing toolchain or Wine build
+  fails or skips with an explicit reason. Do not claim success without a real
+  run. Current x86_64 Android emulator CI cannot run ARM64EC/WoW64 PE DLLs, so
+  this needs new ARM64 CI capacity.
+
 **Open blockers (facts, not solved):**
 
-- No Wine ARM64EC Android/bionic build exists yet. Wine's Unix layer must be
-  ported to bionic and the Android app sandbox.
-- No translator PE DLL is chosen or built. FEX-Emu's Windows/WoW64 build is
-  one possible candidate, but upstream FEX issue #3496 supports only 4 KB host
-  pages, and the standalone Bionic spike showed compile and runtime blockers
-  (below).
-- No x86_64 Windows `.exe` or PE test DLL exists yet. Both will be built from
-  source in CI, not committed.
-- DXVK (Milestone 4) is not integrated.
-- `src/translator/` has notes only. There is no translator code.
-
-**Why the pivot.** Facts from the closed spike:
-
-- Standalone Bionic `Bin/FEX` (Superseded, commit `287b5b89`) requires
-  `FEXServer` and a Linux x86_64 rootfs at run time.
-- It runs Linux x86_64 ELF guests only. It cannot host Windows `.exe` files
-  and cannot load DXVK Windows PE DLLs.
-- Upstream FEX issue #3496 says FEX supports only 4 KB host pages (153
-  hardcoded 4096 sites in 43 files). 16 KB page devices are a project
-  requirement.
-- The spike built `Bin/FEX` only with local shims in ignored `build/` and never
-  ran it. All spike files stay in ignored `build/` (including
-  `build/m3-logs/`). No shim or patch is committed.
+- No Wine ARM64EC Android/bionic build exists yet. Wine's Unix layer needs a
+  bionic port, the Android app sandbox, and 4 KB Windows guest pages on a 16 KB
+  host.
+- No translator PE DLL is built. Both need LLVM-MinGW `arm64ec-w64-mingw32-*`
+  and `aarch64-w64-mingw32-*` on an ARM64 host; this x86_64 host has neither.
+  FEX supports only 4 KB host pages.
+- Box64 v0.4.6 PE DLLs set `box64_pagesize = 4096` and delegate memory
+  mapping/protection to Wine (`Nt*VirtualMemory`); the non-4K workarounds are
+  in the Linux Box64 executable path. Real 16 KB behavior is unproven.
+- No x86_64 or i386 Windows `.exe` or PE test DLL exists yet; both will be
+  built from source in CI, not committed.
+- DXVK (Milestone 4) is not integrated. `src/translator/` has notes only.
 
 ## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)
 
-Status: **Superseded** by the Wine ARM64EC + new WoW64 contract above.
-Closed. No FEX code, shim, or patch is committed. All spike files stay in the
-ignored `build/` folder (including `build/m3-logs/`).
+Status: **Superseded** by the Wine ARM64EC + new WoW64 contract above. Closed.
+No FEX code, shim, or patch is committed. All spike files stay in ignored
+`build/` (including `build/m3-logs/`, `build/fex-src`, shims, patches).
 
-A build-only spike ran in the ignored `build/` folder and added no FEX code to
-the repo. It was not run on a device.
+A build-only spike ran in ignored `build/`; it added no FEX code to the repo
+and was never run on a device.
 
-- Pin: FEX-Emu `FEX-2612.1`, commit
-  `89de358992ff7d14a789010f320d067866d9697d` (upstream HEAD on 2026-12-31).
-- Build attempt: NDK r27c (`arm64-v8a`, `android-29`, Clang 18.0.3), CMake 4.5.2,
-  Ninja. Configure command:
+- Pin: FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`).
+- NDK r27c (`arm64-v8a`, `android-29`, Clang 18.0.3) configure exited 1:
+  `CMakeLists.txt:94`: `Unsupported system type Android` (FEX accepts only
+  `WIN32` or `Linux`).
+- With local ignored shims, `Bin/FEX` linked as an `arm64-v8a` PIE executable
+  (4,926,240 bytes) but was never run. Local blockers: bionic header gaps,
+  `std::atomic_ref` missing in NDK r27c libc++, glibc allocator hooks, and
+  `-Wl,-z,max-page-size=16384` needed for 16 KB LOAD alignment.
+- 4 KB host pages: `FEXCore/include/FEXCore/Utils/TypeDefines.h:9` has
+  `FEX_PAGE_SIZE = 4096` ("FEX assumes an operating page size of 4096").
+  `GuestMmap`/`GuestMprotect`, JIT guard page, call-ret stacks, fault page,
+  alt stack, SBRK guard, and VDSO use 4 KB units. `FEXServer` + x86_64 rootfs
+  are required at run time. Old details are in git history and ignored
+  `build/m3-logs/`.
 
-  ```sh
-  cmake -S build/fex-src -B build/fex-build-arm64 -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE=$PWD/build/m3-tools/android-ndk-r27c/build/cmake/android.toolchain.cmake \
-    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
-    -DBUILD_TESTING=OFF -DBUILD_THUNKS=OFF -DBUILD_FEXCONFIG=OFF -DENABLE_LTO=OFF
-  ```
+## Milestone 3 spike: Box64 v0.4.6 and FEX PE DLLs (2026-12-31)
 
-- Exact error (configure exited with code 1):
+Time-boxed spike in ignored `build/`. No vendor binary, DLL, shim, or patch
+was committed. No translator DLL was built, because the required toolchains
+are absent. Nothing here claims execution succeeded.
 
-  ```
-  CMake Error at CMakeLists.txt:94 (message):
-    Unsupported system type Android.  FEX only supports Linux and Windows.  If
-    you believe this is in error, file an issue.
-  ```
+### Host inventory
 
-- Cause: the NDK toolchain sets `CMAKE_SYSTEM_NAME` to `Android`. FEX accepts
-  only `WIN32` or `Linux` (`CMakeLists.txt:94`).
-- 16 KB page risk: FEX hard-codes a 4 KB host page size.
-  `FEXCore/include/FEXCore/Utils/TypeDefines.h:9` has
-  `constexpr size_t FEX_PAGE_SIZE = 4096;` ("FEX assumes an operating page size
-  of 4096"). The spike below lists the specific 16 KB blockers.
-- ARMv8.0 is not the blocker. FEX needs ARMv8.0-A with FEAT_FP and FEAT_CRC32,
-  and its build adds `-march=armv8-a+crc` for arm64.
-- Glibc assumptions: FEX defaults to glibc allocator hooks
-  (`External/jemalloc_glibc`) and a `binfmt_misc` install. Android uses bionic.
+- Host: Linux `x86_64`, Ubuntu 24.04.5 LTS, kernel `7.0.0-38-generic`.
+- LLVM/clang: none (`clang`, `clang++`, `llvm-config` absent; no
+  clang/llvm/mingw deb packages).
+- MinGW: no `arm64ec-w64-mingw32-*`, `aarch64-w64-mingw32-*`,
+  `x86_64-w64-mingw32-*`, `i686-w64-mingw32-*`, or LLVM-MinGW.
+- NDK r27c at `build/m3-tools/android-ndk-r27c` (`Pkg.Revision =
+  27.2.12479018`), clang 18.0.3, host target `x86_64-unknown-linux-gnu`.
+- Tools: CMake 4.5.2, Ninja 1.13.2 in `build/m3-tools/venv/bin` (not default
+  `PATH`); no `meson`; GCC 13.3.0, Python 3.12.3, Git 2.43.0; 27 GB free.
 
-Checked on the same NDK r27c toolchain:
+### Box64 v0.4.6 pin and PE DLL build
 
-- Our own `arm64-v8a` build passes the 16 KB check:
-  `./tests/ci-check.sh so-align build/m3-android` reports
-  `16 KB LOAD alignment check ok: 6 libraries`, all with `0x4000` LOAD
-  alignment.
-- `aarch64-linux-android29-clang -march=armv8-a+crc` compiles an ELF64 AArch64
-  object.
+- Tag `v0.4.6` (`https://github.com/ptitSeb/box64`) resolves to commit
+  `585183f5d39a8d19a62ca65f8f7ac8d5acda6703` (lightweight tag, message
+  "Bumped to v0.4.6", 2026-12-30; `git ls-remote ... refs/tags/v0.4.6` matches).
+  Clone: ignored `build/box64-src`.
+- Upstream Wine-on-Linux build (`docs/COMPILE.md:37-43`):
+  `cmake -S . -B build-wine -G Ninja -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON -DARM64EC=ON -DWOW64=ON -DCMAKE_BUILD_TYPE=Release`
+  then `cmake --build build-wine --target box64ec wowbox64`.
+  `-DWOW64=ON` builds `.../wowbox64-build/wowbox64.dll` (i386);
+  `-DARM64EC=ON` builds `.../box64ec-build/box64ec.dll` (x64)
+  (`docs/COMPILE.md:43`).
+- CMake: `CMakeLists.txt:53-55` options `WOW64`, `ARM64EC`, `WOA`;
+  `:1760-1766` `WOA` requires `ARM64EC`/`WOW64`, `WOW64` requires
+  `ARM_DYNAREC`; `:1769-1786` ExternalProject `wowbox64` with
+  `wine/toolchain_mingw.cmake`; `:1788-1803` ExternalProject `box64ec` with
+  `wine/toolchain_mingw_arm64ec.cmake`.
+- Toolchains: WoWBox64 (`wine/toolchain_mingw.cmake:6-7`) needs
+  `aarch64-w64-mingw32-clang` (C) and `aarch64-w64-mingw32-as` (ASM). Box64EC
+  (`wine/toolchain_mingw_arm64ec.cmake:9-14`) needs
+  `arm64ec-w64-mingw32-clang`, `-clang++`, `-windres`, `-ar`, `-ranlib`; ASM is
+  `arm64ec-w64-mingw32-clang`.
+- Upstream CI: WOW64/ARM64EC on `ubuntu-22.04-arm`
+  (`.github/workflows/release.yml:91-105`) with LLVM-MinGW
+  `llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64` (`release.yml:201-208`);
+  `docs/COMPILE.md:57-65` uses the same AArch64-hosted tarball; `:70-91` gives
+  `-DWOA=ON` (PE machine: Box64EC `IMAGE_FILE_MACHINE_ARM64EC`, WOWBox64
+  `IMAGE_FILE_MACHINE_ARM64`).
+- Flags: WoWBox64 (`wine/wow64/CMakeLists.txt`): `project(wowbox64 C ASM)`
+  (`:2`); dynarec ASM `-mcpu=cortex-a76` (`:57`); ntdll + wow64 import libs
+  via `aarch64-w64-mingw32-dlltool` (`:143-167`); defines
+  `DYNAREC ARM64 WOW64` (`:170`); `-Wno-inconsistent-dllimport` (`:172`); link
+  `-nostdlib -nodefaultlibs -lclang_rt.builtins-aarch64 -Wl,/ignore:4217`
+  (`:173-176`); `-Wl,--image-base,0x004c0000` (`:177-179`); output
+  `wowbox64.dll` (`:180-184`); post-build `override_wine_builtin.py`
+  (`:186-191`). Box64EC (`wine/box64ec/CMakeLists.txt`): defines
+  `ARM64 BOX64EC` (+ `DYNAREC`) (`:115`); `-Wno-inconsistent-dllimport`,
+  `-Xclang -target-feature -Xclang -sve2` / `-sve` (`:121-124`); ntdll import
+  lib via `arm64ec-w64-mingw32-dlltool` (`:128-141`); link
+  `-nostdlib -nodefaultlibs -lclang_rt.builtins-aarch64 -Wl,/ignore:4217`
+  (`:142-143`); output `box64ec.dll` (`:145-149`); post-build
+  `override_wine_builtin.py` (`:151-159`).
+- Host attempt (logs in ignored `build/m3-logs/`): configure exited 0 (CMake
+  4.5.2/Ninja, CMP0225 warnings only). Build target `box64ec wowbox64` exited
+  1: Box64EC cannot find `arm64ec-w64-mingw32-clang` (C/ASM); WoWBox64 cannot
+  find `aarch64-w64-mingw32-clang` (C) and `aarch64-w64-mingw32-as` (ASM).
+  Missing: LLVM-MinGW for both triples, host clang/LLVM, ARM64 host or
+  AArch64-hosted LLVM-MinGW. No DLL built or run.
 
-The configure log was in the ignored `build/m3-logs/` directory and is not
-committed. The error text above is copied from that log.
+### Box64 v0.4.6 page-size handling (source evidence)
 
-### Android feasibility spike (2026-12-31)
+- Linux executable: `box64_pagesize = sysconf(_SC_PAGESIZE)` at
+  `src/core.c:849-852` (fallback 4096; same at `libbox64/src/libbox64.c:115-117`).
+  `src/include/debug.h:16-21` defines `X86_PAGE_SIZE 4096ULL` and
+  `ALIGN`/`ALIGN_DOWN` from `box64_pagesize`.
+- v0.4.6 non-4K work (`docs/CHANGELOG.md:7,18,23`): "Big improvements to
+  non-4K pagesize handing, allowing Steam & many other games to run as-is on
+  16k pagesize for example"; "ELF: Improved non-4k pagesize handling"; "CORE:
+  Improved the non-4k pagesize memory tracking".
+  - `src/custommem.c:85-88`: guest 4 KB permission trees for hosts with larger
+    pages (`memprot_guest`, `memprot_guest_dyn`).
+  - `src/custommem.c:2275,2283` return when `box64_pagesize <= X86_PAGE_SIZE`;
+    `:2325,2337` use direct `mprotect` when `box64_pagesize == X86_PAGE_SIZE`;
+    `:2360,2386` handle multi-guest-page host protection for larger pages.
+    Other branches: `src/dynarec/dynarec_native.c:478,696,735-736`;
+    `src/custommem.c:3668,3728`; `src/wrapped/wrappedlibc.c:4710,4784`.
+  - Release blog (https://box86.org/2026/12/new-box64-v0-4-6-release/):
+    "not a proper 4k pagesize emulation ... a series of workaround". Release
+    notes say "many other games", not all. Do not claim 100% of 4 KB games
+    work on 16 KB.
+- PE DLL builds: `wine/box64ec/box64ec_init.c:20` and
+  `wine/wow64/wowbox64.c:35` define `uintptr_t box64_pagesize = 4096;`. No
+  `sysconf` call exists in `wine/`. `box64_pagesize` stays 4096, so the
+  `box64_pagesize > X86_PAGE_SIZE` branches in `src/custommem.c` do not run.
+  - `wine/common/wrt.c:205-210,231-243`: `GetSystemInfo` takes `dwPageSize`
+    and `dwAllocationGranularity` from Wine's `NtQuerySystemInformation`
+    (`basic_info->PageSize`), not host `sysconf`.
+  - Memory calls use Wine's PE API: `src/os/os_wine.c:227-243` (`mprotect` ->
+    `NtProtectVirtualMemory`), `:245-277` (`mmap` -> `NtAllocateVirtualMemory`),
+    `:361-381` (WoWBox64 `InternalMmap` via `GetSystemInfo` +
+    `NtAllocateVirtualMemoryEx`), `:279-300` (Box64EC dynarec
+    `NtAllocateVirtualMemoryEx`, `PAGE_EXECUTE_READWRITE`,
+    `MEM_EXTENDED_PARAMETER_EC_CODE`, `STATUS_DYNAMIC_CODE_BLOCKED`).
+    `wine/box64ec/box64ec_memory.c:47-50` uses `NtQueryVirtualMemory`.
+  - `wine/box64ec/box64ec_callret.c:25-27`: 64 KB guard (`0x10000`) and 64 KB
+    commit step because "on 16K or 64K host pages a 4K guard would share a
+    host page with the stack"; `:35-36` uses `NtAllocateVirtualMemory`.
+- Consequence: Box64EC/WoWBox64 PE DLLs hard-code 4 KB Windows pages and
+  delegate host paging to Wine's PE/unix layer. Box64's 16 KB guest-page
+  workarounds are active in the Linux `box64` executable path, not the PE DLL
+  path. No Wine Android build exists here to prove 16 KB behavior; untested.
 
-Setup: pinned source (`89de358992ff7d14a789010f320d067866d9697d`) in
-`build/fex-src` with submodules; NDK r27c (`arm64-v8a`, `android-29`, Clang
-18.0.3); CMake 4.5.2; Ninja; Release build. Local patch:
-`build/m3-logs/fex-spike-port.patch`; forced-include shim:
-`build/m3-logs/fex-android-shim.h` (not committed).
+### Box64 Android/Bionic findings
 
-Result: with the CMake check bypassed and the fixes below, `Bin/FEX` builds and
-links as an `arm64-v8a` PIE executable (4,926,240 bytes; needs only `libc.so`,
-`libm.so`, `libdl.so`). It was not run: no arm64 device or emulator is here,
-and `FEXServer` plus an x86_64 rootfs are needed at run time. The default link
-gives LOAD alignment `0x1000` (4 KB), which fails the 16 KB rule; with
-`-DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384"` all three LOAD
-segments are `0x4000` (16 KB).
+- `wine/` in v0.4.6 has no `ANDROID`, `bionic`, or `sysconf` references (grep:
+  zero matches). PE DLL code links against Wine's `ntdll` (and `wow64` for
+  WoWBox64) import libraries; it does not call bionic libc.
+- Box64's Android build path is for the Linux `box64` executable only:
+  `.github/workflows/release.yml:185-189` uses NDK r26b
+  `aarch64-linux-android31-clang` and `-DANDROID=1 -DARM_DYNAREC=1
+  -DBAD_SIGNAL=1`; `CMakeLists.txt:35,306-307`; `docs/COMPILE.md:26` says add
+  `-DBAD_SIGNAL=ON` on a mixed Android kernel. WOW64/ARM64EC jobs use
+  `ubuntu-22.04-arm` + LLVM-MinGW (`release.yml:91-105,201-208`), not NDK.
+- Open gaps: no Wine ARM64EC/Android build to load these DLLs; Wine's bionic
+  Unix layer must handle 4 KB Windows pages and protection changes on a 16 KB
+  host; Box64EC dynarec allocates JIT memory as `PAGE_EXECUTE_READWRITE`
+  (`src/os/os_wine.c:280-299`) and Android SELinux/W^X is unverified; the PE
+  DLLs have no runtime `sysconf(_SC_PAGESIZE)` gate (gate belongs in the
+  app/Wine Unix layer).
 
-Configure and build blockers (fixed locally for the spike only):
+### FEX PE DLL toolchain check
 
-- CMake system check: `CMakeLists.txt:94` rejects
-  `CMAKE_SYSTEM_NAME=Android`; a local one-line patch accepts `Android`.
-- CPU tune: the default `TUNE_CPU=native` runs `Scripts/aarch64_fit_native.py`,
-  which reads host `/proc/cpuinfo` and needs `pkg_resources` (absent in Python
-  3.12). Configure fails at `CMakeLists.txt:583`. `-DTUNE_CPU=none` avoids it.
-- glibc allocator hooks: `ENABLE_JEMALLOC_GLIBC_ALLOC=ON` fails on bionic
-  (`malloc_usable_size` conflict at
-  `External/jemalloc_glibc/pregen/include/jemalloc/jemalloc.h:297`, no
-  `secure_getenv`; 50 objects failed). Use `-DENABLE_JEMALLOC_GLIBC_ALLOC=OFF`.
-  Thunks need it, so `-DBUILD_THUNKS=OFF` was set.
-- `std::atomic_ref`: absent from NDK r27c libc++ (no `__atomic/atomic_ref.h`;
-  `__cpp_lib_atomic_ref` disabled). Used in `SpinWaitLock.h`,
-  `WritePriorityMutex.h`, `SHMStats.h`, `ArchHelpers/Arm64.cpp`,
-  `atomic_bitset.h`, `JIT.cpp`, and more;
-  `Source/Windows/WOW64/Module.cpp:84` has a TODO for it. A shim on
-  `__atomic_*` builtins was used. Without it, 103 objects failed with 986
-  `atomic_ref` error lines.
-- bionic header gaps: `getdents64` missing (`FileUtils.cpp:61,154`);
-  `memfd_create` only for API 30+ (`EmulatedFiles.cpp:57`,
-  `SeccompEmulator.cpp:215`); no `shm_open`/`shm_unlink`
-  (`ThreadManager.cpp:32,82,119`); no `ELF32_ST_VISIBILITY`
-  (`VDSO_Emulation.cpp:671`).
-- `HAS_PROGRAM_INVOCATION_NAME`: bionic has no `program_invocation_name`, so
-  CMake defines the macro empty and the `#if` at `ELFCodeLoader.h:931` fails.
-- ELF types: NDK `<elf.h>` makes `Elf64_Addr` `unsigned long long` and
-  `uint64_t` `unsigned long`; mixed `std::min`/`max` fail
-  (`ELFCodeLoader.h:68-69`, `SyscallsSMCTracking.cpp:681-682`).
-- `fextl::move_only_function`: the `static_assert` at
-  `FEXCore/include/FEXCore/fextl/functional.h:55` fails with libc++ because
-  `std::function` move assignment is not `noexcept`.
+- Pin `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`), ignored
+  `build/fex-src`. FEX assumes 4 KB host pages:
+  `FEXCore/include/FEXCore/Utils/TypeDefines.h:6-9` ("FEX assumes an operating
+  page size of 4096"; `FEX_PAGE_SIZE = 4096`). Issue #3496 stands. FEX PE DLLs
+  are the 4 KB-kernel backend only; 16 KB kernels route to Box64EC/WoWBox64.
+- Windows targets build only with `MINGW` (`Source/CMakeLists.txt:9-11`).
+  `Source/Windows/CMakeLists.txt:31-35` selects ARM64EC or WOW64 by
+  `ARCHITECTURE_arm64ec` / `ARCHITECTURE_arm64`.
+  - `Source/Windows/ARM64EC/CMakeLists.txt:1-26` builds `libarm64ecfex.dll`
+    (`Module.cpp`, `Module.S`, `libarm64ecfex.def`, FEXCore); links `ntdll_ex`
+    and common libs; flags `-static -nostdlib -nostartfiles -nodefaultlibs
+    -lc++ -lc++abi -lunwind`.
+  - `Source/Windows/WOW64/CMakeLists.txt:1-26` builds `libwow64fex.dll`
+    (`Module.cpp`, `libwow64fex.def`, FEXCore); links `wow64_ex` + `ntdll_ex`;
+    same flags.
+  - `Source/Windows/CMakeLists.txt:14-19` post-build `patch_library_wine`
+    writes `wine_builtin.bin` (32 bytes at offset 64) into both DLLs;
+    `Source/Windows/UnixLib/CMakeLists.txt:6-14` builds host-compiled
+    `libwow64fex.so` and `libarm64ecfex.so`.
+- Toolchain: `Data/CMake/toolchain_mingw.cmake:1-23` sets Windows system and
+  `${MINGW_TRIPLE}-clang`, `-clang++`, `-ar`, `-windres`, `-dlltool`.
+  `.github/workflows/wine_build/action.yml:17-27`: `target=wow64` uses
+  `MINGW_TRIPLE=aarch64-w64-mingw32`; `target=arm64ec` uses
+  `MINGW_TRIPLE=arm64ec-w64-mingw32`; both use
+  `-DMINGW_TRIPLE=${_cc}-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja -DENABLE_LTO=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF`.
+  Outputs: `install/usr/lib/wine/aarch64-windows/lib*.dll` and
+  `install/usr/lib/wine/aarch64-unix/lib*.so`
+  (`.github/workflows/wine_dll_artifacts.yml:16,37-52`).
+- CI runners are self-hosted ARM64 (`wine_dll_artifacts.yml:16`;
+  `mingw_build.yml:19`). FEX rejects GCC and MSVC (`CMakeLists.txt:102-105`);
+  x86_64 Linux hosts need `ENABLE_X86_HOST_DEBUG=ON`, CI-only (`:119-126`).
+- `HODLL`/`HODLL64`: no references in this FEX tree pin (grep: zero matches);
+  HODLL64/HODLL loading is on the Wine side, not this repo.
+- Host configure (logs in ignored `build/m3-logs/`): both exited 1. ARM64EC
+  (`-DMINGW_TRIPLE=arm64ec-w64-mingw32`): missing `arm64ec-w64-mingw32-clang`,
+  `arm64ec-w64-mingw32-clang++`, ASM compiler. WOW64
+  (`-DMINGW_TRIPLE=aarch64-w64-mingw32`): missing `aarch64-w64-mingw32-clang`,
+  `aarch64-w64-mingw32-clang++`, ASM compiler. Missing: LLVM-MinGW for both
+  triples on an ARM64 host (host is x86_64, no clang/LLVM-MinGW). Nothing
+  built or run.
 
-Runtime blockers for `arm64-v8a` and 16 KB pages (source review, not run):
+## Runtime CPU feature gate (independent of the translator)
 
-- 4 KB host page model: `TypeDefines.h:9` sets `FEX_PAGE_SIZE = 4096` ("FEX
-  assumes an operating page size of 4096"); 153 uses in 43 files. `GuestMmap`
-  (`SyscallsSMCTracking.cpp:305-333`) passes guest 4 KB address, length, and
-  offset to host `::mmap`; `GuestMprotect` (`:476`) passes guest length to
-  `::mprotect`. On a 16 KB kernel the host needs 16 KB alignment, so guest x86
-  ELF pages (4 KB) return `EINVAL` or get 16 KB granularity.
-- Host VA probe: `FEXCore/Source/Utils/Allocator.cpp:124-125` maps 4096 bytes
-  at `(1 << Bits) - 4096`, not 16 KB aligned; all probes fail and Release
-  reaches `FEX_UNREACHABLE` (`:136`).
-- JIT guard page: `SharedCodeBufferManager.cpp:25-28` mprotects the last 4 KB
-  of the JIT buffer (not 16 KB aligned).
-- Call-ret stacks: `ThreadManager.cpp:170-195` allocates 4 KB guard pages and
-  mprotects `AllocBase + 4096`.
-- Thread fault page: `InternalThreadState.h:90,125` uses `alignas(4096)` and
-  a 4 KB `InterruptFaultPage`; `SignalDelegator.cpp:455,641,1062` and
-  `Core.cpp:448` mprotect it as 4 KB.
-- Signal alt stack: `SignalDelegator.cpp:1050-1062` mprotects the first 4 KB.
-- SBRK guard: `Source/Common/Linux/SBRKAllocations.cpp:30-37` maps 4096 bytes
-  at a 4 KB-aligned address and traps on failure.
-- VDSO: `VDSO_Emulation.cpp:134,806,823-828` maps and protects in 4 KB units.
-  (Guest auxv `AT_PAGESIZE=4096` is correct for an x86 guest.)
-- Optional code cache: `CodeCache.cpp:981` remaps staging pages;
-  `CodeCache.h:228` counts 4 KB pages.
-
-Other runtime blockers (not page-size related; not run):
-
-- JIT memory is RWX: `SharedCodeBufferManager.cpp:21` allocates a 16 MB buffer
-  via `VirtualAlloc(Size, true)` = anonymous `PROT_READ|PROT_WRITE|PROT_EXEC`
-  (`AllocatorHooks.h:117`). The comment at `SharedCodeBufferManager.cpp:61-75`
-  says FEX uses RWX for JIT and MDWE blocks it. Android app use of RWX memory
-  was not tested.
-- `FEXServer`: `FEXInterpreter.cpp:449-452` starts or connects a separate
-  `FEXServer` and exits on failure; not built here.
-- RootFS: `FEXInterpreter.cpp:505-512` requires an x86_64 rootfs on AArch64;
-  none is bundled.
-- Thunks are off, so host Vulkan/GL forwarding is unavailable.
-- `ELFCodeLoader.h:413-417` stops if `personality()` fails; `:823`
-  `prctl(PR_SET_MM, PR_SET_MM_MAP)` needs capabilities (logs on failure);
-  `FEXInterpreter.cpp:488-491` warns below kernel 5.15; `HostFeatures.cpp:31`
-  reads `/sys/devices/system/cpu/cpuN/regs/identification/midr_el1` (apps may
-  lack access).
-
-Conclusion: FEX-Emu has no Android or bionic support in this pin. Local shims
-make it link, but the 4 KB host page model, RWX JIT, `FEXServer`, thunks, and
-rootfs are still open. That is why the standalone Bin/FEX path is closed as
-Superseded and Milestone 3 pivots to Wine (ARM64EC + new WoW64) with Windows
-PE translator DLLs.
-
-### Runtime CPU feature gate (independent of the translator)
-
-`src/cpu-gate/cpu_gate.{h,cpp}` is a real runtime check for the translator CPU
-requirements listed in FEX-Emu `Readme.md`: ARMv8.0-A with FEAT_FP and
-FEAT_CRC32. It does not build or run a translator and does not unblock
-Milestone 3. Re-check the requirements against ARM64EC and the chosen
-translator before Milestone 3 work starts.
-
-- On `arm64-v8a`, `pocketnt_cpu_gate_query()` reads `AT_HWCAP` with
-  `getauxval` and checks `HWCAP_FP` (bit 0) and `HWCAP_CRC32` (bit 7). The
-  AArch64 baseline is ARMv8.0-A.
-- Result is `pass` (both bits set), `blocked` (bit missing, listed in
-  `missing`), or `n/a` (non-arm64 ABI; never reported as pass).
-- The app shows it in the CPU line (`CPU: ARM64 64-BIT  GATE: PASS|BLOCKED` or
-  `GATE: N/A` on non-arm64), logs
-  `cpu: abi=... gate=... hwcap=... fp=... crc32=... missing="..."` to logcat,
-  and adds `cpu_gate=...` to the caps line. `pocketnt_probe` prints a
-  `PocketNT cpu:` line.
-- Host test `cpu_gate_check` covers pass, missing FEAT_FP, missing FEAT_CRC32,
-  both missing, and non-arm64 (`n/a`) with synthetic HWCAP values.
-- On the `x86_64` emulator CI the gate reports `n/a` and CI asserts the
-  `PocketNT cpu:` line. No arm64 16 KB run has tested the gate yet, so
-  Milestone 3 stays blocked.
+`src/cpu-gate/cpu_gate.{h,cpp}` checks ARMv8.0-A + FEAT_FP + FEAT_CRC32 via
+`AT_HWCAP` (`getauxval`) on `arm64-v8a`: `pass`, `blocked` (missing bits
+listed), or `n/a` (non-arm64; never pass). The app, logcat, probe, and
+`cpu_gate_check` host test cover the gate; x86_64 emulator CI reports `n/a`.
+No arm64 16 KB run has tested it yet; Milestone 3 stays blocked.
 
 ## Device report JSON
 
-`pocketnt_probe` prints one `PocketNT report: {...}` line with schema version 1.
-Fields: `arch` (ABI, bits), `page` (host page size, 16 KB shim need), `elf`
-(load alignment, 16 KB check), `cpu` (arm64, gate, hwcap, FEAT_FP, FEAT_CRC32,
-missing features), `vulkan` (status, provider, path, driver, device, vendor,
-IDs, API version, `android_surface`, `bcn`, `external_memory_fd`, `dma_buf`,
-`gpl`, queue flags, `single_process`, `cross_process`, `software`, GPU family,
-Turnip state, fallback reason), `triangle` (status and report), and `turnip`
-(ready and report).
-
-- Host schema test: `tests/device_report_schema.py` validates the JSON. Host
-  ctest `device_report_check` validates five sample reports and rejects broken
-  and inconsistent ones. The emulator run validates the probe's report line.
-- Phone pull script: `./scripts/pull-device-report.sh [out.json]` pushes
-  `build/apk/pocketnt_probe` and `build/apk/native/libpocketnt_gpu_vk.so`,
-  runs the probe over adb, validates the JSON, and writes
-  `build/device-report.json` (or the given path) plus a raw probe log next to
-  it.
+`pocketnt_probe` prints one `PocketNT report: {...}` line (schema version 1)
+with `arch`, `page`, `elf`, `cpu`, `vulkan`, `triangle`, and `turnip` fields.
+`tests/device_report_schema.py` and ctest `device_report_check` validate five
+sample reports. `./scripts/pull-device-report.sh [out.json]` pushes the probe
+and `libpocketnt_gpu_vk.so`, runs it over adb, validates JSON, and writes
+`build/device-report.json` plus a raw probe log.
 
 ## Environment variables
 
@@ -394,66 +403,35 @@ Turnip state, fallback reason), `triangle` (status and report), and `turnip`
 ## CI vs. real-device test gaps
 
 CI runs on GitHub-hosted `ubuntu-latest` with Android 35 `x86_64` emulator
-images. It uses SwiftShader (CPU Vulkan), not a phone GPU.
+images and SwiftShader (CPU Vulkan), not a phone GPU. Run `52997012507` on
+commit `3aa11247`: `verify`, `android`, `emulator`, and `emulator-16k` passed.
+Both emulator jobs logged `surface: PASS ...` (1080x2400, SwiftShader
+Subzero), passed the `screen.png` triangle check, alive 10 s, offscreen
+SwiftShader triangle, JSON report schema, and five negative fallback cases
+(corrupt ICD, failed ICD negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip
+ZIP). `tests/run-emulator.sh` relaunches the app once if the emulator kills it
+with no app crash record; an app crash or a second failure still fails.
 
-Run `52997012507` on commit `3aa11247`: `verify`, `android`, `emulator`, and
-`emulator-16k` all passed.
-
-- `emulator` (4 KB pages): `host_page=4096 requires_16k_shim=0`, `surface: PASS
-  provider=system device="SwiftShader Device (Subzero)" size=1080x2400
-  format=37 present=fifo images=4 frame=1`, screen check `vulkan_triangle
-  bg=2041612 red=97917 green=145709 blue=111092`, app alive after 10 s,
-  offscreen triangle `PASS swiftshader 256x256 colored=13778`, JSON report
-  schema ok, five negative fallback cases ok.
-- `emulator-16k` (16 KB pages): `host_page=16384 requires_16k_shim=1`, same
-  `surface: PASS ...` line, screen check `vulkan_triangle bg=2041510
-  red=97917 green=145709 blue=111092`, app alive after 10 s, offscreen
-  triangle `PASS swiftshader 256x256 colored=13778`, JSON report schema ok,
-  five negative fallback cases ok.
-- Earlier runs: `52993194356` on `1070b23a` logged `surface: PASS ...` on both
-  emulator images but failed the old screen check (wrong triangle colors,
-  fixed in `82e79b19`). `52995725180` on `82e79b19` passed `verify`, `android`,
-  and `emulator`; `emulator-16k` passed the triangle and screen check, then
-  the emulator's own `system_server` crashed (`SIGSEGV` in
-  `UserManager$4.recompute`) and the Android framework restarted, killing the
-  app before the 10 s alive check. The app did not crash. Run `52998039154` on
-  `1ca6b1fe` failed `emulator-16k` again: the triangle and screen check passed,
-  then system mem-pressure killed the app (no app crash record in the crash
-  buffer). `tests/run-emulator.sh` now relaunches the app once when the
-  process is gone with no app crash record and repeats the surface, screen, and
-  10 s alive checks; an app crash or a second failure still fails the job.
-
-CI-verified:
-
-- Host `ctest`: `vk_host_check` (ELF alignment, blocked paths, corrupt file),
-  `icd_loader_check` (provider order per GPU family, Turnip ZIP rejection,
-  host fallback), `cpu_gate_check` (CPU gate pass, blocked, and non-arm64
-  cases), and `device_report_check` (JSON device report schema for arm64
-  Adreno, x86_64 SwiftShader, blocked gate, 4 KB pages, and escaped strings;
-  rejects broken and inconsistent reports).
-- `arm64-v8a` build with NDK r27c; every `.so` has 16 KB LOAD alignment; the
-  Turnip hooks `libmain_hook.so` and `libhook_impl.so` are packaged in the APK.
-- App library size (under the 102,400 B limit; 89,384 B in the local NDK r27c
-  build) and no libc++ dependency; APK icon resources.
-- Emulator runs on 4 KB and 16 KB page images: status line, `PocketNT cpu:`
-  gate line, on-screen `VK_KHR_android_surface` swapchain triangle
-  (`surface: PASS ...` logcat line and `screen.png` pixel check of the red,
-  green, and blue triangle on the clear color), 10 s alive check, SwiftShader
-  offscreen triangle in the probe, five negative fallback cases (corrupt ICD,
-  failed ICD negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP), and the
-  probe's `PocketNT report:` JSON line validated against the schema.
+CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
+`cpu_gate_check`, `device_report_check`), `arm64-v8a` NDK r27c build with
+16 KB LOAD alignment on every `.so` and Turnip hooks in the APK, app library
+size under 102,400 B with no libc++ dependency, and probe JSON validation.
 
 Needs a real phone:
 
-- Adreno stock Vulkan driver and a real Turnip ZIP loaded through
-  libadrenotools/liblinkernsbypass (KGSL mapping and hooks).
-- Mali, Xclipse, and PowerVR system Vulkan drivers, and PanVK opt-in.
-- Real hardware capability values: driver/vendor strings, vendor ID, device ID,
-  API version, external memory fd, dma_buf, GPL, hardware BCn.
-- On-screen `VK_KHR_android_surface` swapchain triangle on a real GPU, and the
-  JSON device report pulled from the phone with `scripts/pull-device-report.sh`.
-- On-screen app look and touch behavior on a real panel.
-- Thermal, suspend/resume, and long-run stability.
-- Milestones 3 to 5 features (Wine ARM64EC + new WoW64 runtime, Windows PE
-  translator DLLs, x86_64 Windows `.exe`, DXVK, BCn fallback, Oboe audio,
-  input). Milestone 3 is blocked; no Wine or translator code is in this repo.
+- Adreno stock Vulkan and a real Turnip ZIP via libadrenotools/liblinkernsbypass
+  (KGSL mapping and hooks); Mali, Xclipse, PowerVR drivers; PanVK opt-in.
+- Real hardware caps (driver/vendor strings, IDs, API version, external memory
+  fd, dma_buf, GPL, hardware BCn), on-screen triangle + device report from
+  `scripts/pull-device-report.sh` on a real GPU, panel look/touch, thermal,
+  suspend/resume, and long-run stability.
+- Milestones 3 to 5 features (Wine ARM64EC + new WoW64, PE translator DLLs,
+  x86_64/i386 `.exe`, DXVK, BCn fallback, Oboe audio, input). Milestone 3 is
+  blocked; no Wine or translator code is in this repo.
+- Translator runtime on real Android hardware, untested without an ARM64
+  device: JIT W^X/RWX mapping behavior (Box64EC dynarec allocates
+  `PAGE_EXECUTE_READWRITE` in `src/os/os_wine.c:280-299`; FEX uses an RWX JIT
+  buffer), SELinux policy for executable memory, real 16 KB kernel behavior
+  (Wine 4 KB guest pages on 16 KB host pages, page-protection merging,
+  `STATUS_DYNAMIC_CODE_BLOCKED`), and Vulkan swapchain/driver quirks on real
+  GPUs with DXVK.

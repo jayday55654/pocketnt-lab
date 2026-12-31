@@ -21,23 +21,55 @@ Do not continue it. The facts:
 
 ## Milestone 3 contract (short form)
 
-The full contract is in
+The full contract, spike findings, and host inventory are in
 [docs/STATUS.md](../../docs/STATUS.md#milestone-3-architecture-contract-wine-arm64ec--new-wow64).
 
-- Host: Wine built for Android `arm64-v8a` with an ARM64EC PE side and the
-  new WoW64 layer (PE modules such as `wow64.dll`, `wow64win.dll`,
-  `wow64cpu.dll`).
-- Translator: Windows PE DLL(s) loaded by new WoW64. It is not a Linux ELF
-  process. No `FEXServer`, no Linux rootfs. The translator source is not
-  chosen or built yet.
-- Guest: real x86_64 Windows `.exe` files and Windows PE DLLs (DXVK in
-  Milestone 4), loaded as Windows PE modules.
-- Vulkan and window: DXVK PE DLLs call Wine's Vulkan bridge. The Android app
-  owns the window and the `VK_KHR_android_surface` / `VK_KHR_swapchain`
-  path. The on-screen triangle in the app proves that path on CI SwiftShader.
+**Core ABI.** Wine (ARM64EC + new WoW64). Wine handles syscalls and unixcalls
+natively on ARM64. Android Vulkan stays native through Wine's Vulkan bridge
+and the app's `VK_KHR_android_surface` / `VK_KHR_swapchain` path.
+
+**Translators** (Windows PE DLLs loaded by Wine; no `FEXServer`, no Linux
+rootfs):
+
+| Role | Backend | Pin | PE DLLs | Guest |
+| --- | --- | --- | --- | --- |
+| Primary, 16 KB-capable target | Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | `box64ec.dll` (Box64EC, ARM64EC) + `wowbox64.dll` (WoWBox64) | x64 via ARM64EC, i386 |
+| Secondary, 4 KB-kernel backend | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL) | x64 via HODLL64, i386 via HODLL |
+
+- Milestone 4 alignment: DXVK is built as Windows PE DLLs: `arm64ec` and
+  `x64` DLLs in `system32`, `x86` DLLs in `syswow64`, matching the Wine ABI.
+- Android rules: all Android-side native `.so` libs and APK zip entries stay
+  16 KB-aligned (`-Wl,-z,max-page-size=16384`). Gate at run time on
+  `sysconf(_SC_PAGESIZE)`.
+- 16 KB kernels cannot run FEX natively (4 KB host pages only). Route 16 KB
+  kernels to Box64EC/WoWBox64. Box64 v0.4.6 says its 16 KB support is a set
+  of workarounds, not full 4 KB page emulation. It does not claim that 100%
+  of 4 KB games work on 16 KB yet.
+- Spike result (2026-12-31, ignored `build/`):
+  - Box64 v0.4.6 was cloned at the exact SHA above. Top-level configure
+    succeeded. Building `box64ec` and `wowbox64` failed: this x86_64 host has
+    no `arm64ec-w64-mingw32-*`, `aarch64-w64-mingw32-*`, or host clang
+    toolchain. No DLL was built or run.
+  - The Box64 PE DLL builds set `box64_pagesize = 4096` and call Wine's
+    `Nt*VirtualMemory` APIs. The v0.4.6 non-4K page workarounds are in the
+    Linux Box64 executable path (`sysconf(_SC_PAGESIZE)`), not active in the
+    PE DLLs. 16 KB host-page behavior on Android depends on Wine's Unix
+    layer and is untested.
+  - FEX PE DLL configure failed for both `arm64ec-w64-mingw32` and
+    `aarch64-w64-mingw32`: the LLVM-MinGW toolchains are missing. FEX needs
+    an ARM64 host/toolchain; x86_64 hosts need a CI-only debug option. No
+    DLL was built or run.
+  - The Box64 `wine/` tree has no Android/Bionic code or `sysconf` call.
+    Box64's Android build path (`-DANDROID=1`) is for the Linux `box64`
+    executable only, not the PE DLLs.
+- Future CI smoke-test contract: build one minimal x86_64 console `.exe` and
+  one minimal i386 console `.exe` from source in CI (never committed). Run
+  each under Wine ARM64EC/new WoW64 with each backend's real PE DLLs. Assert
+  the exact stdout line, the exit code, and that the backend DLL loaded. Do
+  not stub, and do not claim a pass without a real run.
 - Hard rules: no fake stubs, no committed vendor binaries (no APKs, Windows
-  DLLs, driver blobs, or rootfs images), no secrets, and 16 KB ELF alignment
-  for every Android `.so`.
+  DLLs, driver blobs, or rootfs images), no secrets, and 16 KB alignment for
+  every Android `.so` and APK zip entry.
 - Status: **Blocked**. No Wine, translator, or guest code is in this repo
   yet. This folder holds notes only.
 
