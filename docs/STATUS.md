@@ -9,13 +9,14 @@ default branch `main`.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` |
 | 2 | Universal Vulkan ICD loader and fallback tests | Done | CI run `52925007661` on commit `00b7a6a3`: `verify`, `android`, `emulator`, `emulator-16k` all green |
-| 3 | CPU and runtime boundary (FEX-Emu) | Not started | No translator code or console test yet |
+| 3 | CPU and runtime boundary (FEX-Emu) | Blocked | FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) fails Android CMake configure at `CMakeLists.txt:94`. No translator code, CPU feature gate, or console test yet. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
-Milestones 3 to 5 are plans only. `src/translator/` holds notes, `drivers/` and
-`patches/` do not exist yet, and nothing in this repo claims those milestones
-are complete.
+Milestone 3 is blocked by upstream FEX-Emu (see "Milestone 3 blocker" below).
+Milestones 4 and 5 are not started. `src/translator/` holds notes only,
+`drivers/` and `patches/` do not exist yet, and nothing in this repo claims
+Milestones 3 to 5 are complete. There are no FEX-Emu stubs or placeholders.
 
 ## What Milestone 2 does
 
@@ -47,17 +48,64 @@ are complete.
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Planned for Milestone 3. Not integrated. |
+| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Tried for Milestone 3. Blocked: Android configure fails at `CMakeLists.txt:94`. Not integrated. |
 | DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned for Milestone 4. Not integrated. |
 
 Known upstream constraints to check at the start of Milestone 3 and 4:
 
-- FEX-Emu: the upstream build rejects Android as a CMake system name, and FEX
-  assumes 4 KB host pages. If the pinned FEX-Emu fails on 16 KB pages or
-  ARMv8.0, Milestone 3 will report the exact blocker and will not add fake
-  stubs.
+- FEX-Emu: the pinned build rejects Android as a CMake system name before it
+  compiles any code, and FEX assumes 4 KB host pages. Milestone 3 is blocked;
+  see "Milestone 3 blocker" below. No fake stubs are added.
 - DXVK: newest upstream release is `v3.2.1` (2026-12-08). The planned `v2.7.1`
   pin matches the Vulkan 1.3 / Wine 8.14+ target. Re-check at Milestone 4.
+
+## Milestone 3 blocker
+
+Status: blocked. No FEX-Emu code, runtime CPU feature gate, or x86_64 console
+binary test is in this repo. No fake stubs are added.
+
+- Pin: FEX-Emu `FEX-2612.1`, commit
+  `89de358992ff7d14a789010f320d067866d9697d` (upstream HEAD on 2026-12-31).
+- Build attempt: NDK r27c (`arm64-v8a`, `android-29`, Clang 18.0.3), CMake 4.5.2,
+  Ninja. Configure command:
+
+  ```sh
+  cmake -S build/fex-src -B build/fex-build-arm64 -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE=$PWD/build/m3-tools/android-ndk-r27c/build/cmake/android.toolchain.cmake \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+    -DBUILD_TESTING=OFF -DBUILD_THUNKS=OFF -DBUILD_FEXCONFIG=OFF -DENABLE_LTO=OFF
+  ```
+
+- Exact error (configure exited with code 1):
+
+  ```
+  CMake Error at CMakeLists.txt:94 (message):
+    Unsupported system type Android.  FEX only supports Linux and Windows.  If
+    you believe this is in error, file an issue.
+  ```
+
+- Cause: the NDK toolchain sets `CMAKE_SYSTEM_NAME` to `Android`. FEX accepts
+  only `WIN32` or `Linux` (`CMakeLists.txt:94`).
+- 16 KB page risk: FEX hard-codes a 4 KB host page size.
+  `FEXCore/include/FEXCore/Utils/TypeDefines.h:9` has
+  `constexpr size_t FEX_PAGE_SIZE = 4096;` ("FEX assumes an operating page size
+  of 4096"). This was not tested because configure stops first.
+- ARMv8.0 is not the blocker. FEX needs ARMv8.0-A with FEAT_FP and FEAT_CRC32,
+  and its build adds `-march=armv8-a+crc` for arm64.
+- Glibc assumptions: FEX defaults to glibc allocator hooks
+  (`External/jemalloc_glibc`) and a `binfmt_misc` install. Android uses bionic.
+
+Checked on the same NDK r27c toolchain:
+
+- Our own `arm64-v8a` build passes the 16 KB check:
+  `./tests/ci-check.sh so-align build/m3-android` reports
+  `16 KB LOAD alignment check ok: 6 libraries`, all with `0x4000` LOAD
+  alignment.
+- `aarch64-linux-android29-clang -march=armv8-a+crc` compiles an ELF64 AArch64
+  object.
+
+The configure log was in the ignored `build/m3-logs/` directory and is not
+committed. The error text above is copied from that log.
 
 ## Environment variables
 
@@ -100,3 +148,4 @@ Needs a real phone:
 - On-screen app look and touch behavior on a real panel.
 - Thermal, suspend/resume, and long-run stability.
 - Milestones 3 to 5 features (FEX-Emu, DXVK, BCn fallback, Oboe audio, input).
+  Milestone 3 is blocked on upstream FEX-Emu Android support.

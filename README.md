@@ -5,7 +5,9 @@ It reports the host page size, probes the active Vulkan driver at runtime, runs 
 real offscreen Vulkan triangle, and tests driver selection and fallback paths.
 
 Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
-(Milestones 3 to 5) are not built yet.
+(Milestones 3 to 5) are not built yet. Milestone 3 (FEX-Emu) is blocked: the
+pinned release fails to configure for Android. See
+[docs/STATUS.md](docs/STATUS.md#milestone-3-blocker).
 
 ## Milestone status
 
@@ -13,7 +15,7 @@ Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
 | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main`. |
 | 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests | Done. CI green on `main` at `00b7a6a3`. |
-| 3 | CPU and runtime boundary: FEX-Emu pin, arm64-v8a and 16 KB check, CPU feature gate, x86_64 console binary test | Not started. |
+| 3 | CPU and runtime boundary: FEX-Emu pin, arm64-v8a and 16 KB check, CPU feature gate, x86_64 console binary test | Blocked. FEX-Emu `FEX-2612.1` fails Android CMake configure at `CMakeLists.txt:94`. No stubs. |
 | 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Not started. |
 | 5 | Oboe audio, controller/touch input | Not started. |
 
@@ -25,7 +27,7 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 | --- | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Turnip loader for `arm64-v8a` (CMake FetchContent) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Linker namespace hooks (submodule of libadrenotools) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
-| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Planned x86_64 runtime boundary | Planned for Milestone 3. Not integrated. |
+| FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Planned x86_64 runtime boundary | Tried for Milestone 3. Blocked: Android configure fails. Not integrated. |
 | DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned D3D11/DXGI PE DLLs | Planned for Milestone 4. Not integrated. Re-check the pin against the Milestone 3 ABI. |
 
 Newest upstream DXVK release is `v3.2.1` (2026-12-08). The planned baseline is
