@@ -183,7 +183,9 @@ void handle_cmd(android_app* app, int32_t cmd) {
     }
     render_status(app);
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||
-             cmd == APP_CMD_CONTENT_RECT_CHANGED) {
+             cmd == APP_CMD_CONTENT_RECT_CHANGED ||
+             cmd == APP_CMD_WINDOW_REDRAW_NEEDED ||
+             cmd == APP_CMD_GAINED_FOCUS || cmd == APP_CMD_RESUME) {
     render_status(app);
   }
 }
