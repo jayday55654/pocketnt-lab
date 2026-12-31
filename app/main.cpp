@@ -65,23 +65,24 @@ void draw_text(uint32_t* p, int w, int h, int stride, int x, int y, int sc,
 struct State {
   PocketntVkCaps caps{};
   bool ready = false;
+  bool drawn = false;
 };
 
 const char* yes_no(int v) { return v ? "YES" : "NO"; }
 
-void render_status(android_app* app) {
-  if (!app->window) return;
+bool render_status(android_app* app) {
+  if (!app->window) return true;
   auto* st = static_cast<State*>(app->userData);
-  if (!st || !st->ready) return;
+  if (!st || !st->ready) return true;
   if (ANativeWindow_setBuffersGeometry(app->window, 0, 0,
                                       WINDOW_FORMAT_RGBA_8888) != 0) {
-    return;
+    return false;
   }
   ANativeWindow_Buffer b;
-  if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return;
+  if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return false;
   if (!b.bits || b.stride <= 0) {
     ANativeWindow_unlockAndPost(app->window);
-    return;
+    return false;
   }
 
   const int w = b.width, h = b.height, stride = b.stride;
@@ -168,7 +169,7 @@ void render_status(android_app* app) {
     draw_text(px, w, h, stride, margin, y, scale, lines[i], colors[i]);
     y += 10 * scale;
   }
-  ANativeWindow_unlockAndPost(app->window);
+  return ANativeWindow_unlockAndPost(app->window) == 0;
 }
 
 void handle_cmd(android_app* app, int32_t cmd) {
@@ -202,12 +203,14 @@ void handle_cmd(android_app* app, int32_t cmd) {
                           st->caps.requires_16k_shim,
                           st->caps.fallback_reason[0] ? st->caps.fallback_reason : "none");
     }
-    render_status(app);
+    if (st) st->drawn = render_status(app);
+  } else if (cmd == APP_CMD_TERM_WINDOW) {
+    if (st) st->drawn = false;
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||
              cmd == APP_CMD_CONTENT_RECT_CHANGED ||
              cmd == APP_CMD_WINDOW_REDRAW_NEEDED ||
              cmd == APP_CMD_GAINED_FOCUS || cmd == APP_CMD_RESUME) {
-    render_status(app);
+    if (st) st->drawn = render_status(app);
   }
 }
 
@@ -220,9 +223,17 @@ void android_main(android_app* app) {
   while (!app->destroyRequested) {
     android_poll_source* source = nullptr;
     int events = 0;
-    while (ALooper_pollOnce(-1, nullptr, &events,
-                            reinterpret_cast<void**>(&source)) >= 0) {
+    const int timeout = (state.ready && !state.drawn && app->window) ? 100 : -1;
+    int ident = ALooper_pollOnce(timeout, nullptr, &events,
+                                 reinterpret_cast<void**>(&source));
+    if (ident >= 0) {
       if (source) source->process(app, source);
+    } else if (ident == ALOOPER_POLL_TIMEOUT) {
+      if (state.ready && !state.drawn && app->window) {
+        state.drawn = render_status(app);
+      }
+    } else if (ident != ALOOPER_POLL_WAKE) {
+      usleep(10000);
     }
   }
   app->userData = nullptr;
