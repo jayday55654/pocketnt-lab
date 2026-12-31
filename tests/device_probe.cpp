@@ -1,3 +1,4 @@
+#include "cpu_gate.h"
 #include "vk_caps.h"
 
 #include <cstdio>
@@ -50,6 +51,13 @@ int main() {
   std::printf("PocketNT arch: abi=%s bits=%d page=%ld shim=%d elf_load_align=%lu elf16k=%s\n",
               pocketnt_vk_abi_name(), pocketnt_vk_abi_bits(), page,
               page > 4096 ? 1 : 0, align, elf16k ? "yes" : "no");
+
+  PocketntCpuGate cpu{};
+  int cpu_rc = pocketnt_cpu_gate_query(&cpu);
+  (void)cpu_rc;
+  std::printf("PocketNT cpu: abi=%s gate=%s hwcap=0x%lx fp=%d crc32=%d missing=\"%s\"\n",
+              pocketnt_vk_abi_name(), cpu.status, cpu.hwcap, cpu.fp, cpu.crc32,
+              cpu.missing);
 
   char treport[192] = {};
   int trc = pocketnt_vk_turnip_prepare(treport, sizeof(treport));

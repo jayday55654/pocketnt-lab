@@ -95,14 +95,26 @@ When no usable Vulkan device exists, the app shows a clean
 `NO USABLE VULKAN GPU / SOFTWARE FALLBACK MODE` screen. When SwiftShader
 is the active device it shows `SOFTWARE VULKAN ACTIVE`.
 
+## CPU feature gate
+
+`src/cpu-gate/` is independent of the Vulkan layer. The app and
+`pocketnt_probe` call `pocketnt_cpu_gate_query()` and report
+`PocketNT cpu: abi=... gate=pass|blocked|n/a hwcap=... fp=... crc32=... missing="..."`.
+The app also shows `CPU: <ABI> <bits>-BIT  GATE: PASS|BLOCKED|N/A` on screen and
+logs a `cpu:` line. On `arm64-v8a` the gate reads `AT_HWCAP` and checks
+FEAT_FP and FEAT_CRC32 for the ARMv8.0-A translator baseline; non-arm64 builds
+report `n/a` and never pass. Milestone 3 stays blocked (no FEX code or
+x86_64 console test yet).
+
 ## Tests
 
 - Host `ctest`: provider ordering per GPU family, path blocking, ELF
-  alignment rejection (4 KB vs 16 KB), corrupt Turnip ZIP rejection.
+  alignment rejection (4 KB vs 16 KB), corrupt Turnip ZIP rejection, and CPU
+  gate decisions (`cpu_gate_check`).
 - Emulator CI: native probe, offscreen 256x256 triangle, SwiftShader
   fallback, plus negative ICD cases (corrupt file, 16 KB ELF with failed
   interface negotiation, 4 KB ELF, `/sdcard` path, corrupt Turnip ZIP).
   Each negative case must log `fallback_reason=...` and still pass the
   triangle through system SwiftShader without crashing.
-- `pocketnt_probe` prints `PocketNT arch`, `PocketNT turnip`,
+- `pocketnt_probe` prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`,
   `PocketNT vk`, and `PocketNT triangle` lines.

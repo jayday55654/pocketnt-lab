@@ -6,7 +6,8 @@ real offscreen Vulkan triangle, and tests driver selection and fallback paths.
 
 Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
 (Milestones 3 to 5) are not built yet. Milestone 3 (FEX-Emu) is blocked: the
-pinned release fails to configure for Android. See
+pinned release fails to configure for Android. A runtime CPU feature gate is
+in place; it is independent of FEX and does not make Milestone 3 complete. See
 [docs/STATUS.md](docs/STATUS.md#milestone-3-blocker).
 
 ## Milestone status
@@ -15,7 +16,7 @@ pinned release fails to configure for Android. See
 | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main`. |
 | 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests | Done. CI green on `main` at `00b7a6a3`. |
-| 3 | CPU and runtime boundary: FEX-Emu pin, arm64-v8a and 16 KB check, CPU feature gate, x86_64 console binary test | Blocked. FEX-Emu `FEX-2612.1` fails Android CMake configure at `CMakeLists.txt:94`. No stubs. |
+| 3 | CPU and runtime boundary: FEX-Emu pin, arm64-v8a and 16 KB check, CPU feature gate, x86_64 console binary test | Blocked. FEX-Emu `FEX-2612.1` fails Android CMake configure at `CMakeLists.txt:94`. Runtime CPU gate added and host-tested. No stubs. |
 | 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Not started. |
 | 5 | Oboe audio, controller/touch input | Not started. |
 
@@ -106,12 +107,13 @@ More detail and the Galaxy S26+ (Adreno 840) checklist:
 
 ## CI vs. real-device test gaps
 
-CI verifies: host tests (`vk_host_check`, `icd_loader_check`), `arm64-v8a` build,
-16 KB LOAD alignment of every `.so`, app library size (limit 102,400 B) and no
-libc++ dependency, APK icon resources, and the `x86_64` app on Android 35
-emulator images with 4 KB and 16 KB pages. The emulator tests check the status
-line, `screen.png` pixels, 10 s alive check, SwiftShader triangle, and five
-negative ICD/Turnip fallback cases.
+CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`),
+`arm64-v8a` build, 16 KB LOAD alignment of every `.so`, app library size (limit
+102,400 B) and no libc++ dependency, APK icon resources, and the `x86_64` app
+on Android 35 emulator images with 4 KB and 16 KB pages. The emulator tests
+check the status line, the `PocketNT cpu:` gate line (reports `n/a` on
+`x86_64`), `screen.png` pixels, 10 s alive check, SwiftShader triangle, and
+five negative ICD/Turnip fallback cases.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through
 adrenotools and liblinkernsbypass, Mali/Xclipse/PowerVR drivers, PanVK opt-in,

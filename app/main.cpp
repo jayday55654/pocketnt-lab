@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "cpu_gate.h"
 #include "page_guard.hpp"
 #include "vk_caps.h"
 
@@ -64,6 +65,7 @@ void draw_text(uint32_t* p, int w, int h, int stride, int x, int y, int sc,
 
 struct State {
   PocketntVkCaps caps{};
+  PocketntCpuGate cpu{};
   bool ready = false;
   bool drawn = false;
 };
@@ -137,9 +139,15 @@ bool render_status(android_app* app) {
     snprintf(lines[count++], 96, "FALLBACK: %s",
              caps.fallback_reason[0] ? caps.fallback_reason : "NO VULKAN DRIVER");
   }
-  colors[count] = pack_color(0xEAF2FF, b.format);
-  snprintf(lines[count++], 96, "CPU: %s %d-BIT", pocketnt_vk_abi_name(),
-           pocketnt_vk_abi_bits());
+  const char* gate_label = "N/A";
+  uint32_t gate_color = 0xEAF2FF;
+  if (st->cpu.is_arm64) {
+    gate_label = st->cpu.gate_ok ? "PASS" : "BLOCKED";
+    gate_color = st->cpu.gate_ok ? 0x7CE38B : 0xFFB454;
+  }
+  colors[count] = pack_color(gate_color, b.format);
+  snprintf(lines[count++], 96, "CPU: %s %d-BIT  GATE: %s", pocketnt_vk_abi_name(),
+           pocketnt_vk_abi_bits(), gate_label);
 
   int margin = w / 24;
   if (margin < 12) margin = 12;
@@ -179,8 +187,13 @@ void handle_cmd(android_app* app, int32_t cmd) {
       const char* internal_dir = app->activity ? app->activity->internalDataPath : nullptr;
       const char* external_dir = app->activity ? app->activity->externalDataPath : nullptr;
       pocketnt_vk_set_data_dirs(internal_dir, external_dir);
+      pocketnt_cpu_gate_query(&st->cpu);
       pocketnt_vk_probe_caps(&st->caps);
       st->ready = true;
+      __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                          "cpu: abi=%s gate=%s hwcap=0x%lx fp=%d crc32=%d missing=\"%s\"",
+                          pocketnt_vk_abi_name(), st->cpu.status, st->cpu.hwcap,
+                          st->cpu.fp, st->cpu.crc32, st->cpu.missing);
       __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                           "host_page=%ld requires_16k_shim=%d vk_probe=%d",
                           st->caps.host_page_bytes,
@@ -189,8 +202,8 @@ void handle_cmd(android_app* app, int32_t cmd) {
                           "caps: provider=%s driver=\"%s\" vendor=%s vendor_id=0x%04x "
                           "device=\"%s\" api=%u.%u.%u bcn=%d extmem_fd=%d dmabuf=%d "
                           "gpl=%d android_surface=%d single_process=%d cross_process=%d "
-                          "software=%d gpu_family=%s turnip=%d cpu=%s bits=%d page=%ld "
-                          "shim=%d fallback_reason=\"%s\"",
+                          "software=%d gpu_family=%s turnip=%d cpu=%s bits=%d "
+                          "cpu_gate=%s page=%ld shim=%d fallback_reason=\"%s\"",
                           st->caps.provider, st->caps.driver, st->caps.vendor,
                           st->caps.vendor_id, st->caps.device,
                           st->caps.api_major, st->caps.api_minor, st->caps.api_patch,
@@ -199,7 +212,8 @@ void handle_cmd(android_app* app, int32_t cmd) {
                           st->caps.single_process, st->caps.cross_process,
                           st->caps.software, st->caps.gpu_family,
                           st->caps.turnip_installed, pocketnt_vk_abi_name(),
-                          pocketnt_vk_abi_bits(), st->caps.host_page_bytes,
+                          pocketnt_vk_abi_bits(), st->cpu.status,
+                          st->caps.host_page_bytes,
                           st->caps.requires_16k_shim,
                           st->caps.fallback_reason[0] ? st->caps.fallback_reason : "none");
     }

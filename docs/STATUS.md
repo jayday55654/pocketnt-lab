@@ -9,14 +9,16 @@ default branch `main`.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` |
 | 2 | Universal Vulkan ICD loader and fallback tests | Done | CI run `52925007661` on commit `00b7a6a3`: `verify`, `android`, `emulator`, `emulator-16k` all green |
-| 3 | CPU and runtime boundary (FEX-Emu) | Blocked | FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) fails Android CMake configure at `CMakeLists.txt:94`. No translator code, CPU feature gate, or console test yet. No stubs. |
+| 3 | CPU and runtime boundary (FEX-Emu) | Blocked | FEX-Emu `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) fails Android CMake configure at `CMakeLists.txt:94`. Runtime CPU feature gate added and host-tested (`cpu_gate_check`). No FEX code, console test, or 16 KB arm64 run yet. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
 Milestone 3 is blocked by upstream FEX-Emu (see "Milestone 3 blocker" below).
-Milestones 4 and 5 are not started. `src/translator/` holds notes only,
-`drivers/` and `patches/` do not exist yet, and nothing in this repo claims
-Milestones 3 to 5 are complete. There are no FEX-Emu stubs or placeholders.
+`src/translator/` holds notes only and `drivers/` and `patches/` do not exist
+yet. Milestones 4 and 5 are not started. Nothing in this repo claims
+Milestones 3 to 5 are complete, and there are no FEX-Emu stubs or
+placeholders. The runtime CPU feature gate in `src/cpu-gate/` is independent
+of FEX and does not make Milestone 3 complete.
 
 ## What Milestone 2 does
 
@@ -61,8 +63,9 @@ Known upstream constraints to check at the start of Milestone 3 and 4:
 
 ## Milestone 3 blocker
 
-Status: blocked. No FEX-Emu code, runtime CPU feature gate, or x86_64 console
-binary test is in this repo. No fake stubs are added.
+Status: blocked. No FEX-Emu code or x86_64 console binary test is in this
+repo. The runtime CPU feature gate is present (see below), but no FEX run uses
+it yet. No fake stubs are added.
 
 - Pin: FEX-Emu `FEX-2612.1`, commit
   `89de358992ff7d14a789010f320d067866d9697d` (upstream HEAD on 2026-12-31).
@@ -107,6 +110,28 @@ Checked on the same NDK r27c toolchain:
 The configure log was in the ignored `build/m3-logs/` directory and is not
 committed. The error text above is copied from that log.
 
+### Runtime CPU feature gate (independent of FEX)
+
+`src/cpu-gate/cpu_gate.{h,cpp}` is a real runtime check for the translator CPU
+requirements in FEX-Emu `Readme.md`: ARMv8.0-A with FEAT_FP and FEAT_CRC32.
+It does not build or run FEX and does not unblock Milestone 3.
+
+- On `arm64-v8a`, `pocketnt_cpu_gate_query()` reads `AT_HWCAP` with
+  `getauxval` and checks `HWCAP_FP` (bit 0) and `HWCAP_CRC32` (bit 7). The
+  AArch64 baseline is ARMv8.0-A.
+- Result is `pass` (both bits set), `blocked` (bit missing, listed in
+  `missing`), or `n/a` (non-arm64 ABI; never reported as pass).
+- The app shows it in the CPU line (`CPU: ARM64 64-BIT  GATE: PASS|BLOCKED` or
+  `GATE: N/A` on non-arm64), logs
+  `cpu: abi=... gate=... hwcap=... fp=... crc32=... missing="..."` to logcat,
+  and adds `cpu_gate=...` to the caps line. `pocketnt_probe` prints a
+  `PocketNT cpu:` line.
+- Host test `cpu_gate_check` covers pass, missing FEAT_FP, missing FEAT_CRC32,
+  both missing, and non-arm64 (`n/a`) with synthetic HWCAP values.
+- On the `x86_64` emulator CI the gate reports `n/a` and CI asserts the
+  `PocketNT cpu:` line. No arm64 16 KB run has tested the gate yet, so
+  Milestone 3 stays blocked.
+
 ## Environment variables
 
 | Variable | Use |
@@ -125,17 +150,18 @@ images. It uses SwiftShader (CPU Vulkan), not a phone GPU.
 
 CI-verified:
 
-- Host `ctest`: `vk_host_check` (ELF alignment, blocked paths, corrupt file)
-  and `icd_loader_check` (provider order per GPU family, Turnip ZIP rejection,
-  host fallback).
+- Host `ctest`: `vk_host_check` (ELF alignment, blocked paths, corrupt file),
+  `icd_loader_check` (provider order per GPU family, Turnip ZIP rejection,
+  host fallback), and `cpu_gate_check` (CPU gate pass, blocked, and non-arm64
+  cases).
 - `arm64-v8a` build with NDK r27c; every `.so` has 16 KB LOAD alignment; the
   Turnip hooks `libmain_hook.so` and `libhook_impl.so` are packaged in the APK.
 - App library size (74,728 B on `arm64-v8a`, limit 102,400 B) and no libc++
   dependency; APK icon resources.
-- Emulator runs on 4 KB and 16 KB page images: status line, `screen.png` pixel
-  check, 10 s alive check, SwiftShader triangle (`colored=13778`), and five
-  negative fallback cases (corrupt ICD, failed ICD negotiation, 4 KB ICD,
-  `/sdcard` ICD, corrupt Turnip ZIP).
+- Emulator runs on 4 KB and 16 KB page images: status line, `PocketNT cpu:`
+  gate line, `screen.png` pixel check, 10 s alive check, SwiftShader triangle
+  (`colored=13778`), and five negative fallback cases (corrupt ICD, failed ICD
+  negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP).
 
 Needs a real phone:
 

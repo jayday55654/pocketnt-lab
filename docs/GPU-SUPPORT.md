@@ -31,13 +31,15 @@ the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 | Persistent shader cache | Not implemented yet (Milestone 4). |
 | RAM/VRAM cap heuristic | Not implemented yet (Milestone 4). |
 | 16 KB ELF check | Every custom ICD and Turnip driver must be ELF64 with all `PT_LOAD` aligned to 16 KB. Vendor HALs must meet the host page size. |
+| Runtime CPU feature gate | `src/cpu-gate/`: on `arm64-v8a`, reads `AT_HWCAP` and checks FEAT_FP (`HWCAP_FP`) and FEAT_CRC32 (`HWCAP_CRC32`) for the ARMv8.0-A translator baseline. Reports `pass`, `blocked`, or `n/a` (non-arm64). App shows `CPU: ... GATE: PASS|BLOCKED|N/A` and logs `PocketNT cpu:`. Host-tested with synthetic HWCAP values; independent of FEX. |
 | Shared storage block | `/sdcard`, `/storage`, `/mnt`, `/media`, `/data/media`, `..` traversal, and symlinks to blocked paths are rejected before `dlopen`. |
 
 ## What is tested where
 
 - Host tests (CI `verify`): provider order for each GPU family, PanVK opt-in
   only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
-  corrupt file and corrupt Turnip ZIP rejection.
+  corrupt file and corrupt Turnip ZIP rejection, and CPU gate decisions
+  (pass, missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`).
 - Emulator CI (`emulator`, `emulator-16k`): SwiftShader software Vulkan on
   Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, screen
   pixels, 10 s alive check, offscreen 256x256 triangle, and five negative
@@ -68,6 +70,9 @@ This device has not been tested. Use this list for the first real-device run.
 3. Check the logcat lines:
    - `host_page=16384 requires_16k_shim=1 vk_probe=0` on a 16 KB page build, or
      `host_page=4096 requires_16k_shim=0 vk_probe=0` on a 4 KB page build.
+   - `cpu: abi=ARM64 gate=pass hwcap=0x... fp=1 crc32=1 missing=""`. The gate
+     must be `pass`. If it is `blocked`, record `missing` and stop the FEX
+     check; FEX-Emu needs FEAT_FP and FEAT_CRC32.
    - `caps: ... provider=system ... vendor=qualcomm vendor_id=0x5143 ...
      gpu_family=adreno ... page=... shim=... fallback_reason="none"` when the
      stock Adreno driver works.
@@ -80,7 +85,7 @@ This device has not been tested. Use this list for the first real-device run.
    - `VULKAN PROBE: OK`, with driver, vendor, GPU, API, provider, and GPU family.
    - `SINGLE-PROCESS: YES` (expected on the stock driver).
    - `SOFTWARE FALLBACK MODE` must not show.
-   - `CPU: ARM64 64-BIT`.
+   - `CPU: ARM64 64-BIT  GATE: PASS` (on a compliant ARMv8.0-A device).
 
 5. Check the native probe on the device:
 
@@ -92,6 +97,7 @@ This device has not been tested. Use this list for the first real-device run.
    ```
 
    Expect `PocketNT arch: abi=ARM64 bits=64 ... elf16k=yes`,
+   `PocketNT cpu: abi=ARM64 gate=pass hwcap=0x... fp=1 crc32=1 missing=""`,
    `PocketNT vk: status=0 provider=system ...`, and
    `PocketNT triangle: PASS system 256x256 colored=...` from the hardware GPU.
 

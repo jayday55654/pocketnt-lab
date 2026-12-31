@@ -126,6 +126,12 @@ if [ -z "$status" ]; then
   exit 1
 fi
 echo "status line: $status"
+if ! grep -qE 'cpu: abi=[A-Z0-9_]+ gate=(pass|blocked|n/a) hwcap=0x[0-9a-f]+ fp=[01] crc32=[01] missing="[A-Z0-9_,]*"' "$LOGCAT"; then
+  echo "FAIL: missing PocketNT cpu gate line in logcat" >&2
+  capture_artifacts
+  exit 1
+fi
+echo "cpu line: $(grep -E 'cpu: abi=' "$LOGCAT" | tail -n 1)"
 
 screen_ok=0
 for attempt in $(seq 1 15); do
@@ -204,6 +210,10 @@ if [ -f "$PROBE" ] && [ -f "$PROBE_LIB" ]; then
     adb shell chmod 755 /data/local/tmp/pocketnt_probe || true
     adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe" 2>&1 | tr -d '\r' > "$VK_PROBE_LOG" || probe_rc=$?
     cat "$VK_PROBE_LOG" || true
+    if ! grep -qE '^PocketNT cpu: abi=[A-Z0-9_]+ gate=(pass|blocked|n/a) hwcap=0x[0-9a-f]+ fp=[01] crc32=[01] missing="[A-Z0-9_,]*"' "$VK_PROBE_LOG"; then
+      echo "FAIL: missing PocketNT cpu gate line from probe" >&2
+      probe_rc=1
+    fi
     case "$probe_rc" in
       0) vk_result="PASS" ;;
       2) vk_result="NO VULKAN"; probe_rc=0 ;;

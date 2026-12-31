@@ -36,6 +36,10 @@ Tests:
   paths (`/sdcard`, `/storage`), missing and non-ELF files.
 - `icd_loader_check`: provider order per GPU family, PanVK opt-in only, corrupt
   Turnip ZIP rejection, host probe/triangle fallback.
+- `cpu_gate_check`: CPU feature gate with synthetic `AT_HWCAP` values: pass
+  (FEAT_FP + FEAT_CRC32), missing FEAT_FP, missing FEAT_CRC32, both missing,
+  and non-arm64 (`n/a`, never pass). It also checks that the runtime query on
+  a non-arm64 host reports `n/a`.
 
 ## Native builds and APKs
 
@@ -89,10 +93,12 @@ Before the run, place these files in `build/apk-emu` (from
 - `libpocketnt_bad_icd.so`
 - `libpocketnt_bad_icd_4k.so`
 
-The script installs and starts the app, checks the logcat status line, checks the
-raw screen capture pixels (`tests/ci-check.sh screen`), waits 10 s and checks
-that the app is still alive and focused, then pushes and runs `pocketnt_probe`.
-When the probe passes, it runs five negative cases:
+The script installs and starts the app, checks the logcat status line and the
+`PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`),
+checks the raw screen capture pixels (`tests/ci-check.sh screen`), waits 10 s
+and checks that the app is still alive and focused, then pushes and runs
+`pocketnt_probe` and checks its `PocketNT cpu:` line. When the probe passes, it
+runs five negative cases:
 
 | Case | Input | Expected `fallback_reason` |
 | --- | --- | --- |
@@ -134,5 +140,8 @@ adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe"
 ```
 
 `build/apk/native/libpocketnt_gpu_vk.so` is the `arm64-v8a` library. The probe
-prints `PocketNT arch`, `PocketNT turnip`, `PocketNT vk`, and
-`PocketNT triangle` lines.
+prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`, `PocketNT vk`, and
+`PocketNT triangle` lines. The `PocketNT cpu:` line reports the runtime CPU
+feature gate: `abi=ARM64 gate=pass|blocked hwcap=0x... fp=0|1 crc32=0|1
+missing="..."` on an arm64 device, or `gate=n/a` on `x86_64`. The gate checks
+ARMv8.0-A with FEAT_FP and FEAT_CRC32 from `AT_HWCAP`.
