@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | screen <raw>" >&2
   exit 2
 }
 
@@ -97,6 +97,78 @@ check_app_lib() {
   echo "app lib check ok: $size bytes, no libc++ dependency"
 }
 
+check_screen() {
+  local raw="${1:-}"
+  if [ -z "$raw" ] || [ ! -f "$raw" ]; then
+    echo "FAIL: screencap not found: ${raw:-<none>}" >&2
+    return 1
+  fi
+  python3 - "$raw" <<'PY'
+import struct
+import sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+parsed = None
+for hdr in (16, 12):
+    if len(data) < hdr:
+        continue
+    w, h, fmt = struct.unpack_from("<III", data, 0)
+    bpp = 2 if fmt == 4 else 4
+    if 0 < w <= 10000 and 0 < h <= 10000 and len(data) == hdr + w * h * bpp:
+        parsed = (w, h, fmt, data[hdr:])
+        break
+if parsed is None:
+    sys.exit(f"FAIL: unrecognized raw screencap: {path} ({len(data)} bytes)")
+w, h, fmt, px = parsed
+
+targets = {
+    "background": (0x0F, 0x1B, 0x2D),
+    "title": (0x7F, 0xD1, 0xFF),
+    "body": (0xEA, 0xF2, 0xFF),
+    "ok": (0x7C, 0xE3, 0x8B),
+    "warning": (0xFF, 0xB4, 0x54),
+}
+counts = {name: 0 for name in targets}
+tol = 16
+if fmt == 4:
+    for i in range(0, len(px), 2):
+        v = px[i] | (px[i + 1] << 8)
+        r = ((v >> 11) & 0x1F) * 255 // 31
+        g = ((v >> 5) & 0x3F) * 255 // 63
+        b = (v & 0x1F) * 255 // 31
+        for name, (tr, tg, tb) in targets.items():
+            if abs(r - tr) <= tol and abs(g - tg) <= tol and abs(b - tb) <= tol:
+                counts[name] += 1
+else:
+    for i in range(0, len(px), 4):
+        if fmt == 5:
+            b, g, r = px[i], px[i + 1], px[i + 2]
+        else:
+            r, g, b = px[i], px[i + 1], px[i + 2]
+        for name, (tr, tg, tb) in targets.items():
+            if abs(r - tr) <= tol and abs(g - tg) <= tol and abs(b - tb) <= tol:
+                counts[name] += 1
+
+total = w * h
+status = counts["ok"] + counts["warning"]
+failures = []
+if counts["background"] < total // 4:
+    failures.append(f"background pixels too few: {counts['background']} of {total}")
+if counts["title"] < 20:
+    failures.append(f"title pixels too few: {counts['title']}")
+if counts["body"] < 100:
+    failures.append(f"body text pixels too few: {counts['body']}")
+if status < 20:
+    failures.append(f"Vulkan status pixels too few: {status}")
+if failures:
+    sys.exit("FAIL: screen output check: " + "; ".join(failures))
+print(f"screen output check ok: {w}x{h} format={fmt} "
+      f"bg={counts['background']} title={counts['title']} "
+      f"body={counts['body']} status={status}")
+PY
+}
+
 [ "$#" -ge 1 ] || usage
 case "$1" in
   modes)
@@ -110,6 +182,10 @@ case "$1" in
   app-lib)
     [ "$#" -eq 2 ] || usage
     check_app_lib "$2"
+    ;;
+  screen)
+    [ "$#" -eq 2 ] || usage
+    check_screen "$2"
     ;;
   *)
     usage
