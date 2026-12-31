@@ -52,6 +52,7 @@ adb shell svc power stayon true || true
 adb shell input keyevent 224 || true
 adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
+adb shell settings put global hide_error_dialogs 1 || true
 adb logcat -c
 adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
 for i in $(seq 1 30); do
@@ -68,6 +69,12 @@ echo "status line: $status"
 
 screen_ok=0
 for attempt in $(seq 1 15); do
+  focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
+  if echo "$focus" | grep -q "Application Not Responding"; then
+    echo "ANR dialog in front; closing launcher dialog"
+    adb shell am force-stop com.google.android.apps.nexuslauncher || true
+    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+  fi
   sleep 2
   adb exec-out screencap > "$SCREEN"
   if [ "$MODE" = "shim-yes" ]; then
