@@ -108,7 +108,9 @@ Before the run, place these files in `build/apk-emu` (from
 The script installs and starts the app, checks the logcat status line and the
 `PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`),
 waits for the on-screen Vulkan swapchain line (`surface: PASS provider=...
-device="..." size=... format=... present=... images=... frame=...`), checks the
+device="..." size=... format=... present=... images=... frame=...`),
+reassembles the app's chunked `PocketNT report:` logcat lines and validates the
+JSON (`surface.status=pass`, `vk_result=VK_SUCCESS`), checks the
 raw screen capture pixels for the rendered Vulkan triangle
 (`tests/ci-check.sh screen`: dark clear-color corners, clear color outside the
 triangle, and red, green, and blue triangle pixels), waits 10 s and checks that

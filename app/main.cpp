@@ -99,8 +99,19 @@ void log_device_report(State* st) {
                         "report JSON failed: %d", len);
     return;
   }
-  __android_log_print(ANDROID_LOG_INFO, "PocketNT", "PocketNT report: %s",
-                      json);
+  const int chunk = 800;
+  int off = 0;
+  bool first = true;
+  while (off < len) {
+    int n = len - off;
+    if (n > chunk) n = chunk;
+    __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                        first ? "PocketNT report: %.*s"
+                              : "PocketNT report+: %.*s",
+                        n, json + off);
+    off += n;
+    first = false;
+  }
 }
 
 bool start_surface(android_app* app, State* st) {

@@ -23,7 +23,7 @@ the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 
 | Capability | Current behavior |
 | --- | --- |
-| `VK_KHR_surface` + `VK_KHR_android_surface` | Extension support is reported as `android_surface`. When Vulkan is ready, the app renders a triangle on screen with a `VK_KHR_swapchain` swapchain and logs `surface: PASS ...`. If the swapchain fails, it falls back to the CPU status screen. The shared report JSON has a `surface` object (`status`: `pass`, `fail`, or `untested`; `report`; `vk_result`) for the real on-screen result. `vk_result` is the exact `VkResult` name on a Vulkan-call failure, `VK_SUCCESS` on pass, or `none`. The standalone CLI probe has no `ANativeWindow`, so it reports `surface.status=untested` and `requirements.android_surface=untested`. The app logs the same JSON with its real surface result. `single_process` requires `android_surface` plus a graphics queue with present support. |
+| `VK_KHR_surface` + `VK_KHR_android_surface` | Extension support is reported as `android_surface`. When Vulkan is ready, the app renders a triangle on screen with a `VK_KHR_swapchain` swapchain and logs `surface: PASS ...`. If the swapchain fails, it falls back to the CPU status screen. The shared report JSON has a `surface` object (`status`: `pass`, `fail`, or `untested`; `report`; `vk_result`) for the real on-screen result. `vk_result` is the exact `VkResult` name on a Vulkan-call failure, `VK_SUCCESS` on pass, or `none`. The standalone CLI probe has no `ANativeWindow`, so it reports `surface.status=untested` and `requirements.android_surface=untested`. The app logs the same JSON with its real surface result as chunked logcat lines (`PocketNT report:` and `PocketNT report+:`) because logcat truncates long lines. `single_process` requires `android_surface` plus a graphics queue with present support. |
 | `VK_KHR_external_memory_fd` | Reported as `extmem_fd`. Required only for cross-process sharing. |
 | `VK_EXT_external_memory_dma_buf` | Reported as `dmabuf`. `cross_process` requires fd + dma_buf. Not required for single-process rendering. |
 | `VK_EXT_graphics_pipeline_library` | Reported as `gpl`, including the feature bit. Not enabled in any pipeline yet (Milestone 4). |
@@ -104,9 +104,10 @@ This device has not been tested. Use this list for the first real-device run.
    `vulkan.android_surface=true`, `vulkan.bcn`, `vulkan.external_memory_fd`,
    `vulkan.dma_buf`, `vulkan.gpl`, `triangle.status=pass`, and the driver and
    device strings. The probe has no window, so its `surface.status` and
-   `requirements.android_surface` are `untested`. The app logcat line
-   `PocketNT report: {...}` carries the real on-screen `surface` result
-   (`pass` or `fail`, with the exact `vk_result` name on a Vulkan failure).
+   `requirements.android_surface` are `untested`. The app logs the same JSON
+   in chunked logcat lines (`PocketNT report:` and `PocketNT report+:`) with
+   the real on-screen `surface` result (`pass` or `fail`, with the exact
+   `vk_result` name on a Vulkan failure).
 
 6. Check the native probe output directly (optional):
 

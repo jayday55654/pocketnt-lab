@@ -161,15 +161,36 @@ fi
 surface_result="PASS"
 echo "surface line: $(grep -E 'surface: PASS' "$LOGCAT" | tail -n 1)"
 
+extract_app_report() {
+  awk '
+    {
+      i = index($0, "PocketNT report: ")
+      if (i > 0) {
+        buf = substr($0, i + length("PocketNT report: "))
+        have = 1
+        next
+      }
+      j = index($0, "PocketNT report+: ")
+      if (j > 0 && have) {
+        buf = buf substr($0, j + length("PocketNT report+: "))
+      }
+    }
+    END { if (have) print buf }
+  ' "$LOGCAT"
+}
+
 app_report=""
 for i in $(seq 1 10); do
   adb logcat -d -s PocketNT:I > "$LOGCAT" || true
-  app_report="$(grep -m 1 'PocketNT report: ' "$LOGCAT" | sed -E 's/^.*PocketNT report: //' || true)"
-  [ -n "$app_report" ] && break
+  app_report="$(extract_app_report || true)"
+  if [ -n "$app_report" ] &&
+     printf '%s\n' "$app_report" | python3 tests/device_report_schema.py - > /dev/null 2>&1; then
+    break
+  fi
   sleep 1
 done
 if [ -z "$app_report" ]; then
-  echo "FAIL: missing app PocketNT report JSON line in logcat" >&2
+  echo "FAIL: missing app PocketNT report JSON lines in logcat" >&2
   capture_artifacts
   exit 1
 fi

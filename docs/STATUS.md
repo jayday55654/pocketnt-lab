@@ -389,7 +389,8 @@ result: `status` (`pass`, `fail`, or `untested`), `report`, and `vk_result`
 (the exact `VkResult` name on a Vulkan-call failure, `VK_SUCCESS` on pass, or
 `none`). The standalone probe has no `ANativeWindow`, so it reports
 `surface.status=untested` and `requirements.android_surface=untested`. The app
-logs the same JSON line with its real surface result. `requirements` holds
+logs the same JSON with its real surface result in chunked `PocketNT report:`
+and `PocketNT report+:` logcat lines. `requirements` holds
 live verdicts (`pass`, `fail`, or `untested`) for `page_size_4k`, `cpu_gate`,
 `vulkan_api`, `android_surface`, `bcn`, and `memory_features`.
 `tests/device_report_schema.py` and ctest `device_report_check` validate six
