@@ -1,0 +1,138 @@
+# Build and Test
+
+## Prerequisites
+
+- Linux host
+- CMake 3.22 or newer and Ninja
+- Python 3 (screen check and host tests)
+- Android NDK r27c
+- Android SDK: `platforms;android-35` and `build-tools;35.0.0`
+- JDK with `keytool` (APK signing uses a generated debug keystore)
+- `adb`, `zip`, `unzip`, and `readelf` (or `llvm-readelf` from the NDK)
+- For emulator runs: Android emulator with an API 35 `x86_64` image
+
+Set these environment variables for Android builds:
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `ANDROID_HOME` | none | SDK root |
+| `ANDROID_NDK_HOME` or `NDK_DIR` | none | NDK root |
+| `ABI` | `arm64-v8a` | `arm64-v8a` or `x86_64` |
+| `PLATFORM` | `android-29` | Android platform level for native builds |
+| `BUILD_TOOLS_VERSION` | `35.0.0` | SDK build-tools version |
+| `API_LEVEL` | `35` | SDK platform used for `android.jar` |
+
+## Host build and unit tests
+
+```sh
+cmake -S . -B build/ci -G Ninja
+cmake --build build/ci -j
+ctest --test-dir build/ci --output-on-failure
+```
+
+Tests:
+
+- `vk_host_check`: ELF LOAD alignment checks (16 KB pass, 4 KB reject), blocked
+  paths (`/sdcard`, `/storage`), missing and non-ELF files.
+- `icd_loader_check`: provider order per GPU family, PanVK opt-in only, corrupt
+  Turnip ZIP rejection, host probe/triangle fallback.
+
+## Native builds and APKs
+
+`arm64-v8a` libraries (with Turnip hooks built by libadrenotools):
+
+```sh
+ANDROID_NDK_HOME=/path/to/android-ndk-r27c ./scripts/build-pocketnt-lab.sh build/android
+```
+
+Debug APK (`arm64-v8a`):
+
+```sh
+ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
+  ./scripts/build-apk.sh build/apk
+```
+
+`x86_64` emulator APK:
+
+```sh
+ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
+  ABI=x86_64 ./scripts/build-apk.sh build/apk-emu
+```
+
+`scripts/build-apk.sh` builds the native targets, stages `lib/<abi>/*.so`, runs
+`aapt2`, `zipalign -P 16`, and `apksigner` with a debug keystore generated inside
+the build directory. Build outputs are ignored by git.
+
+`tests/ci-check.sh` checks:
+
+```sh
+./tests/ci-check.sh modes                              # every .sh is 100755
+./tests/ci-check.sh so-align build/android             # 16 KB LOAD alignment
+./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so  # <= 102400 B, no libc++
+./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk     # launcher icons present
+./tests/smoke-check.sh                                 # env probe, script syntax, tools
+```
+
+## Emulator run script
+
+```sh
+./tests/run-emulator.sh          # 4 KB page emulator
+./tests/run-emulator.sh shim-yes # 16 KB page emulator
+```
+
+Before the run, place these files in `build/apk-emu` (from
+`ABI=x86_64 ./scripts/build-apk.sh build/apk-emu`):
+
+- `pocketnt-lab-debug.apk`
+- `pocketnt_probe`
+- `libpocketnt_gpu_vk.so`
+- `libpocketnt_bad_icd.so`
+- `libpocketnt_bad_icd_4k.so`
+
+The script installs and starts the app, checks the logcat status line, checks the
+raw screen capture pixels (`tests/ci-check.sh screen`), waits 10 s and checks
+that the app is still alive and focused, then pushes and runs `pocketnt_probe`.
+When the probe passes, it runs five negative cases:
+
+| Case | Input | Expected `fallback_reason` |
+| --- | --- | --- |
+| `corrupt-icd` | Text file as ICD | `custom=not a valid ELF64 file` |
+| `bad-icd-init` | 16 KB ELF, failed negotiation | `custom=ICD interface negotiation failed` |
+| `four-k-icd` | 4 KB-aligned ELF | `custom=bad 16K ELF alignment` |
+| `sdcard-icd` | `/sdcard/...` path | `custom=blocked shared-storage path` |
+| `corrupt-turnip-zip` | Corrupt Turnip ZIP | `PocketNT turnip: NONE` |
+
+Each case must return 0, print `PocketNT vk: status=0`, and pass the triangle
+through the system fallback driver.
+
+Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
+`pocketnt-logcat.txt`, `vk-probe.log`, `vk-probe-negative.log`,
+`run-diagnostics.log`.
+
+## CI jobs
+
+`.github/workflows/ci.yml` runs four jobs on push and pull request:
+
+| Job | What it does |
+| --- | --- |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh`, host CMake build, `ctest` |
+| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
+| `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
+| `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
+
+Both emulator artifacts include `screen.png` and the probe logs. CI caches NDK
+r27c under `~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build
+trees are not uploaded.
+
+## Real-device probe (manual)
+
+```sh
+adb push build/apk/pocketnt_probe /data/local/tmp/pocketnt_probe
+adb push build/apk/native/libpocketnt_gpu_vk.so /data/local/tmp/libpocketnt_gpu_vk.so
+adb shell chmod 755 /data/local/tmp/pocketnt_probe
+adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe"
+```
+
+`build/apk/native/libpocketnt_gpu_vk.so` is the `arm64-v8a` library. The probe
+prints `PocketNT arch`, `PocketNT turnip`, `PocketNT vk`, and
+`PocketNT triangle` lines.

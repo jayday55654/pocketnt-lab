@@ -1,0 +1,116 @@
+# GPU Support Matrix
+
+## Auto driver policy
+
+The GPU family is detected at runtime from `ro.hardware.vulkan`, `ro.hardware`,
+`ro.board.platform`, and `ro.soc.manufacturer`. Each HAL in the scan dirs is
+mapped to a provider slot by file name. No phone model is hardcoded.
+
+| GPU family | Detection keywords | Auto order | Opt-in / notes | Verified |
+| --- | --- | --- | --- | --- |
+| Adreno (Qualcomm) | `adreno`, `freedreno`, `turnip`, `qcom`, `qualcomm` | Turnip ZIP (if installed), system Vulkan, vendor HALs, SwiftShader | Optional Turnip ZIP through libadrenotools for `arm64-v8a`; `POCKETNT_VK_PROVIDER=turnip` forces Turnip first; `POCKETNT_VK_ICD` sets a custom ICD | Host policy test only. Needs a real phone. |
+| Mali (Arm) | `mali`, `panvk`, `panfrost` | system Vulkan, vendor HALs, SwiftShader | PanVK is never auto-selected. `POCKETNT_VK_PROVIDER=panvk` opts in on compatible kernels/builds | Host policy test only. Needs a real phone. |
+| Xclipse (Samsung) | `xclipse` | system Vulkan, vendor HALs, SwiftShader | `POCKETNT_VK_PROVIDER=xclipse` selects Xclipse HALs first | Host policy test only. Needs a real phone. |
+| PowerVR (Imagination) | `pvr`, `powervr` | system Vulkan, vendor HALs, SwiftShader | `POCKETNT_VK_PROVIDER=powervr` selects PowerVR HALs first | Host policy test only. Needs a real phone. |
+| Unknown vendor | no keyword match | system Vulkan, vendor HALs, SwiftShader | Custom ICD with `POCKETNT_VK_ICD` | Host policy test only. |
+| Emulator SwiftShader | `ranchu`, `swiftshader`, `goldfish` | SwiftShader HAL, system Vulkan | Used by CI emulators | CI verified on Android 35 `x86_64`, 4 KB and 16 KB pages. |
+
+System Vulkan means `libvulkan.so` from the platform loader. If every candidate
+fails, the app shows `NO USABLE VULKAN GPU / SOFTWARE FALLBACK MODE` and prints
+the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
+
+## Capability gates in the current build (Milestone 2)
+
+| Capability | Current behavior |
+| --- | --- |
+| `VK_KHR_surface` + `VK_KHR_android_surface` | Reported as `android_surface`. `single_process` requires this plus a graphics queue. On-screen GPU rendering is not built yet; the app currently draws its status screen with the Android window API. |
+| `VK_KHR_external_memory_fd` | Reported as `extmem_fd`. Required only for cross-process sharing. |
+| `VK_EXT_external_memory_dma_buf` | Reported as `dmabuf`. `cross_process` requires fd + dma_buf. Not required for single-process rendering. |
+| `VK_EXT_graphics_pipeline_library` | Reported as `gpl`, including the feature bit. Not enabled in any pipeline yet (Milestone 4). |
+| BCn texture support | Reported as `bcn` from `textureCompressionBC`. Software BCn fallback is not implemented yet (Milestone 4). |
+| Persistent shader cache | Not implemented yet (Milestone 4). |
+| RAM/VRAM cap heuristic | Not implemented yet (Milestone 4). |
+| 16 KB ELF check | Every custom ICD and Turnip driver must be ELF64 with all `PT_LOAD` aligned to 16 KB. Vendor HALs must meet the host page size. |
+| Shared storage block | `/sdcard`, `/storage`, `/mnt`, `/media`, `/data/media`, `..` traversal, and symlinks to blocked paths are rejected before `dlopen`. |
+
+## What is tested where
+
+- Host tests (CI `verify`): provider order for each GPU family, PanVK opt-in
+  only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
+  corrupt file and corrupt Turnip ZIP rejection.
+- Emulator CI (`emulator`, `emulator-16k`): SwiftShader software Vulkan on
+  Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, screen
+  pixels, 10 s alive check, offscreen 256x256 triangle, and five negative
+  fallback cases.
+- Real phones: everything in the "Needs a real phone" list in
+  [STATUS.md](STATUS.md). No real phone run is recorded yet.
+
+## Galaxy S26+ (Adreno 840) checklist
+
+This device has not been tested. Use this list for the first real-device run.
+
+1. Build the `arm64-v8a` debug APK with NDK r27c:
+
+   ```sh
+   ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
+     ./scripts/build-apk.sh build/apk
+   ```
+
+2. Install and start the app:
+
+   ```sh
+   adb install -r build/apk/pocketnt-lab-debug.apk
+   adb logcat -c
+   adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
+   adb logcat -d -s PocketNT:I
+   ```
+
+3. Check the logcat lines:
+   - `host_page=16384 requires_16k_shim=1 vk_probe=0` on a 16 KB page build, or
+     `host_page=4096 requires_16k_shim=0 vk_probe=0` on a 4 KB page build.
+   - `caps: ... provider=system ... vendor=qualcomm vendor_id=0x5143 ...
+     gpu_family=adreno ... page=... shim=... fallback_reason="none"` when the
+     stock Adreno driver works.
+   - `android_surface=1 single_process=1`.
+   - Record `driver`, `device`, `device_id`, `driver_id`, `api`, `bcn`,
+     `extmem_fd`, `dmabuf`, `gpl`, `cross_process`, `software`.
+
+4. Check the screen:
+   - Page size line matches the logcat value.
+   - `VULKAN PROBE: OK`, with driver, vendor, GPU, API, provider, and GPU family.
+   - `SINGLE-PROCESS: YES` (expected on the stock driver).
+   - `SOFTWARE FALLBACK MODE` must not show.
+   - `CPU: ARM64 64-BIT`.
+
+5. Check the native probe on the device:
+
+   ```sh
+   adb push build/apk/pocketnt_probe /data/local/tmp/pocketnt_probe
+   adb push build/apk/native/libpocketnt_gpu_vk.so /data/local/tmp/libpocketnt_gpu_vk.so
+   adb shell chmod 755 /data/local/tmp/pocketnt_probe
+   adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe"
+   ```
+
+   Expect `PocketNT arch: abi=ARM64 bits=64 ... elf16k=yes`,
+   `PocketNT vk: status=0 provider=system ...`, and
+   `PocketNT triangle: PASS system 256x256 colored=...` from the hardware GPU.
+
+6. Optional Turnip test (Adreno only):
+   - Put a Turnip ZIP (`libvulkan_freedreno.so` with 16 KB alignment and
+     `meta.json`) at `<app external files dir>/turnip.zip`, or pass
+     `POCKETNT_TURNIP_ZIP` for a probe run.
+   - Relaunch and check `caps: ... provider=turnip ... turnip=1` and the
+     `PocketNT turnip: READY` probe line.
+   - Replace it with a corrupt ZIP and confirm a clean fallback with
+     `fallback_reason` recorded and the triangle still passing.
+
+7. Rotate or resize the window and confirm the screen redraws. Leave the app in
+   the foreground for at least 10 s and confirm there is no crash or ANR.
+
+8. Record the results: driver and device strings, vendor and device IDs, API
+   version, page size, `bcn`/`extmem_fd`/`dmabuf`/`gpl` flags, fallback reason,
+   and the triangle line. If a run fails, save `adb logcat -d` and run
+   `scripts/parse-game-crash.sh <log>`.
+
+Software BCn fallback, GPL pipeline use, persistent shader cache, RAM/VRAM cap,
+DXVK, audio, and input are Milestone 4 and 5 items. They are not in this APK.

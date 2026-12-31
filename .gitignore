@@ -1,2 +1,17 @@
 build/
+out/
 logs/
+tmp/
+roms/
+containers/
+prefixes/
+*.o
+*.so
+*.a
+*.apk
+*.aab
+*.dex
+*.iso
+*.exe
+*.msi
+*.log
