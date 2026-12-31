@@ -72,27 +72,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            adb install -r build/apk-emu/pocketnt-lab-debug.apk
-            adb shell wm dismiss-keyguard || true
-            adb shell input keyevent 82 || true
-            adb logcat -c
-            adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
-            status=""
-            for i in $(seq 1 30); do
-              status="$(adb logcat -d -s PocketNT:I | grep -E 'host_page=[0-9]+ requires_16k_shim=[01] vk_probe=-?[0-9]+' | tail -n 1 || true)"
-              [ -n "$status" ] && break
-              sleep 1
-            done
-            adb logcat -d -s PocketNT:I
-            if [ -z "$status" ]; then
-              echo "FAIL: missing PocketNT status line in logcat" >&2
-              exit 1
-            fi
-            echo "status line: $status"
-            sleep 2
-            adb exec-out screencap > build/apk-emu/screen.raw
-            ./tests/ci-check.sh screen build/apk-emu/screen.raw
+          script: ./tests/run-emulator.sh
   emulator-16k:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -122,24 +102,4 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            adb install -r build/apk-emu/pocketnt-lab-debug.apk
-            adb shell wm dismiss-keyguard || true
-            adb shell input keyevent 82 || true
-            adb logcat -c
-            adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
-            status=""
-            for i in $(seq 1 30); do
-              status="$(adb logcat -d -s PocketNT:I | grep -E 'host_page=[0-9]+ requires_16k_shim=1 vk_probe=-?[0-9]+' | tail -n 1 || true)"
-              [ -n "$status" ] && break
-              sleep 1
-            done
-            adb logcat -d -s PocketNT:I
-            if [ -z "$status" ]; then
-              echo "FAIL: missing PocketNT status line with requires_16k_shim=1" >&2
-              exit 1
-            fi
-            echo "status line: $status"
-            sleep 2
-            adb exec-out screencap > build/apk-emu/screen.raw
-            ./tests/ci-check.sh screen build/apk-emu/screen.raw shim-yes
+          script: ./tests/run-emulator.sh shim-yes
