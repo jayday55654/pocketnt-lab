@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so>" >&2
   exit 2
 }
 
@@ -60,6 +60,43 @@ check_apk_icon() {
   echo "APK launcher icon check ok: ${#required[@]} icon resources present"
 }
 
+check_app_lib() {
+  local so="${1:-}" size limit=102400 readelf needed cxx=0
+  if [ -z "$so" ] || [ ! -f "$so" ]; then
+    echo "FAIL: app library not found: ${so:-<none>}" >&2
+    return 1
+  fi
+  size="$(stat -c '%s' "$so")"
+  readelf="$(command -v readelf || true)"
+  if [ -z "$readelf" ] && [ -n "${ANDROID_NDK_HOME:-}" ]; then
+    readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+  fi
+  if [ ! -x "$readelf" ]; then
+    echo "FAIL: readelf not found" >&2
+    return 1
+  fi
+  needed="$("$readelf" -dW "$so" 2>/dev/null | awk '/\(NEEDED\)/ { print $NF }' | tr -d '[]')"
+  if [ -z "$needed" ]; then
+    echo "FAIL: no NEEDED entries found in $so" >&2
+    return 1
+  fi
+  while IFS= read -r lib; do
+    [ -n "$lib" ] || continue
+    if [[ "$lib" == *libc++* ]]; then
+      echo "FAIL: $so depends on C++ runtime: $lib" >&2
+      cxx=1
+    fi
+  done <<< "$needed"
+  if [ "$size" -gt "$limit" ]; then
+    echo "FAIL: $so is $size bytes, above limit $limit bytes (100 KB)" >&2
+    return 1
+  fi
+  if [ "$cxx" -ne 0 ]; then
+    return 1
+  fi
+  echo "app lib check ok: $size bytes, no libc++ dependency"
+}
+
 [ "$#" -ge 1 ] || usage
 case "$1" in
   modes)
@@ -69,6 +106,10 @@ case "$1" in
   apk-icon)
     [ "$#" -eq 2 ] || usage
     check_apk_icon "$2"
+    ;;
+  app-lib)
+    [ "$#" -eq 2 ] || usage
+    check_app_lib "$2"
     ;;
   *)
     usage

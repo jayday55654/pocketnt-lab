@@ -35,6 +35,8 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build debug APK
         run: ./scripts/build-apk.sh build/apk
+      - name: Check app library size and C++ runtime
+        run: ./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so
       - name: Check launcher icon resources in APK
         run: ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk
       - uses: actions/upload-artifact@v4
