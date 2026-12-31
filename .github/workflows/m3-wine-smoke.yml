@@ -1,0 +1,202 @@
+name: M3 Wine ARM64EC Smoke
+
+# Manual Linux ARM64 proof that the Box64 v0.4.6 PE DLLs run real Windows PE
+# console programs under Hangover Wine (ARM64EC + new WoW64). This is a glibc
+# Linux host only. It does not unblock Milestone 3 on Android/Bionic.
+#
+# Pinned upstreams:
+# - Hangover: https://github.com/AndreRH/hangover tag hangover-12.0-rc3
+#   commit 27d73d7c99b2976c422078c8f78a5fbd08f5f47f
+#   (Wine submodule 4ddf1ba125d126a583e064172e1c114a3f0e6de0)
+#   asset hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar
+#   sha256 26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417
+# - Box64: https://github.com/ptitSeb/box64 tag v0.4.6
+#   commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+# - LLVM-MinGW: llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64
+#   sha256 e7e5d135d93d3f2a3beaaea633a5b0e66ac75391a53feae654391913dd76102b
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wine-box64:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl gcc git libc6-dev libzydis-dev \
+            ninja-build python3 xvfb xz-utils
+      - name: Install pinned LLVM-MinGW AArch64
+        run: |
+          toolchain_dir="$RUNNER_TEMP/box64ec-toolchain"
+          toolchain_name=llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64
+          archive="$toolchain_dir/$toolchain_name.tar.xz"
+          mkdir -p "$toolchain_dir"
+          curl --fail --location --output "$archive" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/$toolchain_name.tar.xz"
+          printf '%s  %s\n' \
+            e7e5d135d93d3f2a3beaaea633a5b0e66ac75391a53feae654391913dd76102b \
+            "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$toolchain_dir"
+          echo "$toolchain_dir/$toolchain_name/bin" >> "$GITHUB_PATH"
+      - name: Clone Box64 v0.4.6
+        run: |
+          git clone https://github.com/ptitSeb/box64.git "$RUNNER_TEMP/box64-src"
+          git -C "$RUNNER_TEMP/box64-src" fetch --depth=1 origin \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          git -C "$RUNNER_TEMP/box64-src" checkout --detach \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          test "$(git -C "$RUNNER_TEMP/box64-src" rev-parse HEAD)" = \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+      - name: Configure Box64 PE DLLs
+        run: |
+          cmake -S "$RUNNER_TEMP/box64-src" -B "$RUNNER_TEMP/box64-build" \
+            -G Ninja \
+            -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON \
+            -DARM64EC=ON -DWOW64=ON \
+            -DCMAKE_BUILD_TYPE=Release
+      - name: Build box64ec and wowbox64
+        run: |
+          cmake --build "$RUNNER_TEMP/box64-build" \
+            --target box64ec wowbox64 -j"$(nproc)"
+      - name: Download and install pinned Hangover 12.0-rc3 Wine
+        run: |
+          hangover_dir="$RUNNER_TEMP/hangover"
+          mkdir -p "$hangover_dir"
+          archive="$hangover_dir/hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar"
+          curl --fail --location --output "$archive" \
+            "https://github.com/AndreRH/hangover/releases/download/hangover-12.0-rc3/hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar"
+          printf '%s  %s\n' \
+            26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417 \
+            "$archive" | sha256sum --check
+          tar -xf "$archive" -C "$hangover_dir"
+          sudo apt-get install -y \
+            "$hangover_dir"/hangover-wine_*.deb \
+            "$hangover_dir"/hangover-libarm64ecfex_*.deb \
+            "$hangover_dir"/hangover-libwow64fex_*.deb \
+            "$hangover_dir"/hangover-wowbox64_*.deb
+          wine --version
+      - name: Install Box64 v0.4.6 PE DLLs into Wine
+        run: |
+          out="$RUNNER_TEMP/m3-smoke"
+          wine_pe_dir=/usr/lib/wine/aarch64-windows
+          box64ec="$RUNNER_TEMP/box64-build/box64ec-prefix/src/box64ec-build/box64ec.dll"
+          wowbox64="$RUNNER_TEMP/box64-build/wowbox64-prefix/src/wowbox64-build/wowbox64.dll"
+          mkdir -p "$out"
+          test -f "$box64ec"
+          test -f "$wowbox64"
+          test -d "$wine_pe_dir"
+          sudo cp "$box64ec" "$wine_pe_dir/box64ec.dll"
+          sudo cp "$wowbox64" "$wine_pe_dir/wowbox64.dll"
+          cmp "$box64ec" "$wine_pe_dir/box64ec.dll"
+          cmp "$wowbox64" "$wine_pe_dir/wowbox64.dll"
+          sha256sum "$wine_pe_dir/box64ec.dll" "$wine_pe_dir/wowbox64.dll" \
+            | tee "$out/box64-dll-sha256.txt"
+          {
+            echo "hangover_repo=https://github.com/AndreRH/hangover"
+            echo "hangover_tag=hangover-12.0-rc3"
+            echo "hangover_commit=27d73d7c99b2976c422078c8f78a5fbd08f5f47f"
+            echo "hangover_wine_submodule=4ddf1ba125d126a583e064172e1c114a3f0e6de0"
+            echo "hangover_asset=hangover_12.0-rc3_ubuntu2204_jammy_arm64.tar"
+            echo "hangover_asset_sha256=26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417"
+            echo "box64_repo=https://github.com/ptitSeb/box64"
+            echo "box64_tag=v0.4.6"
+            echo "box64_commit=585183f5d39a8d19a62ca65f8f7ac8d5acda6703"
+            echo "llvm_mingw=llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64"
+          } | tee "$out/upstreams.txt"
+      - name: Build x86_64 and i386 console test .exe files
+        run: |
+          bin_dir="$RUNNER_TEMP/m3-smoke-bin"
+          out="$RUNNER_TEMP/m3-smoke"
+          mkdir -p "$bin_dir" "$out"
+          x86_64-w64-mingw32-clang -O2 -o "$bin_dir/hello_x64.exe" tests/m3-smoke/hello_x64.c
+          i686-w64-mingw32-clang -O2 -o "$bin_dir/hello_i386.exe" tests/m3-smoke/hello_i386.c
+          file "$bin_dir/hello_x64.exe" | tee "$out/hello_x64.file"
+          file "$bin_dir/hello_i386.exe" | tee "$out/hello_i386.file"
+          grep -q "PE32+ executable" "$out/hello_x64.file"
+          grep -qi "x86-64" "$out/hello_x64.file"
+          grep -q "PE32 executable" "$out/hello_i386.file"
+          grep -qiE "80386|Intel 386" "$out/hello_i386.file"
+      - name: Run .exe smoke tests under Hangover Wine ARM64EC/WoW64
+        run: |
+          bin_dir="$RUNNER_TEMP/m3-smoke-bin"
+          out="$RUNNER_TEMP/m3-smoke"
+          export WINEPREFIX="$RUNNER_TEMP/wineprefix"
+          export WINEDLLOVERRIDES="mscoree,mshtml="
+          export BOX64_NOBANNER=1
+          export BOX64_LOG=0
+
+          Xvfb :99 -screen 0 1024x768x24 > "$out/xvfb.log" 2>&1 &
+          xvfb_pid=$!
+          trap 'kill "$xvfb_pid" 2>/dev/null || true' EXIT
+          export DISPLAY=:99
+          sleep 1
+
+          if ! env WINEDEBUG=-all wineboot --init \
+              > "$out/wineboot.stdout" 2> "$out/wineboot.stderr"; then
+            echo "FAIL: wineboot --init failed"
+            cat "$out/wineboot.stdout" "$out/wineboot.stderr"
+            exit 1
+          fi
+
+          set +e
+          env HODLL64=box64ec.dll WINEDEBUG=+loaddll \
+            wine "$bin_dir/hello_x64.exe" \
+            > "$out/hello_x64.stdout" 2> "$out/hello_x64.stderr"
+          rc64=$?
+          env HODLL=wowbox64.dll WINEDEBUG=+loaddll \
+            wine "$bin_dir/hello_i386.exe" \
+            > "$out/hello_i386.stdout" 2> "$out/hello_i386.stderr"
+          rc32=$?
+          set -e
+
+          printf '%s\n' "$rc64" > "$out/hello_x64.exitcode"
+          printf '%s\n' "$rc32" > "$out/hello_i386.exitcode"
+          x64_out="$(tr -d '\r' < "$out/hello_x64.stdout")"
+          i386_out="$(tr -d '\r' < "$out/hello_i386.stdout")"
+          echo "hello_x64.exe: exit=$rc64 stdout=[$x64_out]"
+          echo "hello_i386.exe: exit=$rc32 stdout=[$i386_out]"
+
+          fail=0
+          if [ "$rc64" -ne 0 ] || [ "$x64_out" != "POCKETNT_M3_OK_X64" ]; then
+            echo "FAIL: hello_x64.exe expected exit 0 and stdout POCKETNT_M3_OK_X64"
+            fail=1
+          fi
+          if [ "$rc32" -ne 0 ] || [ "$i386_out" != "POCKETNT_M3_OK_I386" ]; then
+            echo "FAIL: hello_i386.exe expected exit 0 and stdout POCKETNT_M3_OK_I386"
+            fail=1
+          fi
+          if ! grep -qi "box64ec.dll" "$out/hello_x64.stderr"; then
+            echo "FAIL: Wine +loaddll log does not show box64ec.dll"
+            fail=1
+          fi
+          if ! grep -qi "wowbox64.dll" "$out/hello_i386.stderr"; then
+            echo "FAIL: Wine +loaddll log does not show wowbox64.dll"
+            fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "--- hello_x64.stdout"
+            cat "$out/hello_x64.stdout" || true
+            echo "--- hello_x64.stderr (tail)"
+            tail -80 "$out/hello_x64.stderr" || true
+            echo "--- hello_i386.stdout"
+            cat "$out/hello_i386.stdout" || true
+            echo "--- hello_i386.stderr (tail)"
+            tail -80 "$out/hello_i386.stderr" || true
+            exit 1
+          fi
+          echo "PASS: Box64 v0.4.6 PE DLLs ran x86_64 and i386 Windows PE console programs under Hangover 12.0-rc3"
+      - name: Upload smoke test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-wine-smoke
+          path: ${{ runner.temp }}/m3-smoke/
+          if-no-files-found: ignore

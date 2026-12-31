@@ -161,6 +161,20 @@ builds Box64 `585183f5d39a8d19a62ca65f8f7ac8d5acda6703` targets `box64ec` and
 the DLLs as the `box64-v0.4.6-pe-dlls` artifact only. None of these binaries
 are committed.
 
+`.github/workflows/m3-wine-smoke.yml` is also manual (`workflow_dispatch`,
+`contents: read`) and runs on `ubuntu-22.04-arm`. It installs Hangover
+`hangover-12.0-rc3` (`AndreRH/hangover`
+`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`, Ubuntu 22.04 ARM64 deb tarball,
+sha256 `26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417`),
+builds Box64 v0.4.6 `box64ec.dll` + `wowbox64.dll` with the pinned LLVM-MinGW
+toolchain, and copies them to `/usr/lib/wine/aarch64-windows/`. It compiles
+`tests/m3-smoke/hello_x64.c` and `tests/m3-smoke/hello_i386.c` to PE `.exe`
+files in the runner temp directory (never committed), then runs them headless
+under Wine with `HODLL64=box64ec.dll` and `HODLL=wowbox64.dll`. It asserts
+exact stdout (`POCKETNT_M3_OK_X64`, `POCKETNT_M3_OK_I386`), exit code 0, and
+Wine `+loaddll` evidence for the DLL, then uploads logs only (`m3-wine-smoke`).
+This is a glibc Linux host test, not an Android/Bionic or device test.
+
 ## Real-device probe (manual)
 
 ```sh

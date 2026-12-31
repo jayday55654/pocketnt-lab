@@ -40,10 +40,62 @@ Android/Bionic code. So 16 KB host-page handling depends on either:
   Wine.
 
 The manual workflow `.github/workflows/m3-box64-pe.yml` builds the Box64 PE
-DLLs on `ubuntu-22.04-arm` and uploads them as artifacts only. A green DLL
-build does not unblock Milestone 3: without the Wine Bionic ARM64EC/WoW64
-host, no real x86_64 or i386 `.exe` can run. Milestone 3 stays **Blocked**
-until a real x86_64/i386 `.exe` prints stdout under Wine ARM64EC.
+DLLs on `ubuntu-22.04-arm` and uploads them as artifacts only.
+`.github/workflows/m3-wine-smoke.yml` runs real x86_64 and i386 console `.exe`
+files under Hangover Wine 12.0-rc3 on a Linux ARM64 runner with those Box64 PE
+DLLs. A green Linux ARM64 smoke run does not unblock Milestone 3: it tests a
+glibc Linux host, not an Android/Bionic Wine host or an Android Vulkan surface.
+Milestone 3 stays **Blocked** until a real x86_64/i386 `.exe` prints stdout
+under Wine ARM64EC on an Android device.
+
+## Linux ARM64 Wine + Box64 smoke test (manual CI)
+
+`.github/workflows/m3-wine-smoke.yml` (`workflow_dispatch`, `contents: read`,
+`ubuntu-22.04-arm`) tests the Box64 v0.4.6 PE DLLs on a Linux ARM64 host:
+
+- Hangover `hangover-12.0-rc3` (`AndreRH/hangover`
+  `27d73d7c99b2976c422078c8f78a5fbd08f5f47f`; Wine submodule
+  `4ddf1ba125d126a583e064172e1c114a3f0e6de0`), Ubuntu 22.04 ARM64 deb
+  tarball, sha256
+  `26621ef9cca8b72f5087147490c6296f4d5b7db481cafaa0cddae755eff71417`.
+- Box64 v0.4.6 (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) `box64ec.dll` and
+  `wowbox64.dll`, built with the pinned LLVM-MinGW toolchain and copied into
+  `/usr/lib/wine/aarch64-windows/`.
+- Two tiny console `.exe` files built from `tests/m3-smoke/` during the job
+  (never committed): `hello_x64.c` prints `POCKETNT_M3_OK_X64`;
+  `hello_i386.c` prints `POCKETNT_M3_OK_I386`.
+- The x64 run uses `HODLL64=box64ec.dll`; the i386 run uses
+  `HODLL=wowbox64.dll`. The job checks exact stdout, exit code 0, and the
+  Wine `+loaddll` log line for the loaded DLL.
+
+This is a glibc Linux host proof only. It does not prove Android/Bionic,
+Android Vulkan, or 16 KB page behavior, and it does not unblock Milestone 3.
+
+## Android/Bionic Wine ARM64EC/WoW64 upstream candidates
+
+Checked on 2026-12-31. No candidate is integrated and no vendor binary is
+committed. Versions below are pinned to exact commits.
+
+| Candidate | Repo, pin, license | ARM64EC + WoW64 | Android Vulkan | 16 KB host pages |
+| --- | --- | --- | --- | --- |
+| GameNative `proton-wine` | https://github.com/GameNative/proton-wine, branch `proton_11.0-3`, tag `proton-11.0-3-20261229` = `ad1a826e2c9932c0a4478450ffecf8ba79245e52` (release 2026-12-29, `.wcp` arm64ec + x86_64), LGPL-2.1-or-later (Wine license) | Yes: `android/patches/arm64ec/` stack, ARM64EC PE build; CPU DLL is selected by registry (`HKLM\Software\Microsoft\Wow64\amd64` / `...\x86`), default `libarm64ecfex.dll` + `libwow64fex.dll`; no `HODLL` env in this tree | Yes: `dlls/wineandroid.drv/`, win32u Vulkan patches, Bionic `android_sysvshm`; GameNative ships Turnip drivers | Wine Unix layer sets `host_page_size = sysconf(_SC_PAGESIZE)` (`dlls/ntdll/unix/virtual.c:3920`); not checked on a 16 KB device |
+| Winlator Cmod Bionic | https://github.com/coffincolors/winlator, branch `cmod_bionic` = `49bfb90fce932107cf6a7c1af62f910e7a1a2bfd` (2025-12-09), latest release `winlator_cmod_update_december_2025`, MIT (app repo; Wine is LGPL-2.1 and prebuilt, not pinned in repo) | Yes: `proton-9.0-arm64ec_container_pattern.tzst`; `BionicProgramLauncherComponent` sets `HODLL` to `wowbox64.dll` or `libwow64fex.dll` | Yes: native `/system/lib64/libvulkan.so` (`app/src/main/cpp/winlator/vulkan.cpp`), `dxvk-2.3.1-arm64ec-gplasync.tzst` | No 16 KB handling found; branch is stale (no commit since 2025-12-09) |
+| Hangover | https://github.com/AndreRH/hangover, tag `hangover-12.0-rc3` = `27d73d7c99b2976c422078c8f78a5fbd08f5f47f` (2026-12-20), Wine submodule `AndreRH/wine` `4ddf1ba125d126a583e064172e1c114a3f0e6de0`, LGPL-2.1 | Yes: x64 via ARM64EC (FEX default; `HODLL64` selects the CPU DLL), i386 via new WoW64 (`HODLL` selects `wowbox64.dll` or `libwow64fex.dll`) | No: glibc Linux X11/Wayland host, not Android/Bionic; no Android surface | Wine Unix layer is host-page-size aware, but Hangover is not an Android build and 16 KB is unproven here |
+
+**Recommended Bionic base candidate: GameNative `proton-wine` at
+`ad1a826e2c9932c0a4478450ffecf8ba79245e52`** (`proton-11.0-3-20261229`,
+LGPL-2.1-or-later). It is the only active Android/Bionic Wine tree checked
+(2026-12-31) with an ARM64EC patch set, a real `wineandroid.drv`, Vulkan
+patches, and runtime `sysconf(_SC_PAGESIZE)` host-page handling. Trade-offs:
+it carries a large out-of-tree Android patch stack, releases are GameNative
+`.wcp` containers rather than a plain Wine tarball, its ARM64EC CPU DLL is
+chosen by registry (not `HODLL64`), and the 16 KB path is not verified on a
+16 KB Android device. Winlator Cmod Bionic is simpler (MIT app, ARM64EC
+container pattern, native Vulkan) but stale since 2025-12-09 with no 16 KB
+evidence. Hangover stays the glibc Linux ARM64 CI reference host (smoke test
+above), not an Android base. Milestone 3 stays **Blocked** until an Android
+host actually runs a real `.exe` on a device. Any patch reuse needs license
+review; do not copy GPL-3.0 app code from GameNative or PocketNT.
 
 ## Milestone 3 contract (short form)
 
@@ -93,6 +145,8 @@ rootfs):
   each under Wine ARM64EC/new WoW64 with each backend's real PE DLLs. Assert
   the exact stdout line, the exit code, and that the backend DLL loaded. Do
   not stub, and do not claim a pass without a real run.
+  `.github/workflows/m3-wine-smoke.yml` runs this contract on a Linux ARM64
+  runner with Hangover Wine 12.0-rc3; it is not an Android run.
 - Hard rules: no fake stubs, no committed vendor binaries (no APKs, Windows
   DLLs, driver blobs, or rootfs images), no secrets, and 16 KB alignment for
   every Android `.so` and APK zip entry.
