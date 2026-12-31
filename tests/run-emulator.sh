@@ -22,11 +22,15 @@ SCREEN="${SCREEN:-build/apk-emu/screen.raw}"
 PNG="${PNG:-build/apk-emu/screen.png}"
 CHECK_LOG="${CHECK_LOG:-build/apk-emu/screen-check.log}"
 LOGCAT="${LOGCAT:-build/apk-emu/pocketnt-logcat.txt}"
+PROBE="${PROBE:-build/apk-emu/pocketnt_probe}"
+PROBE_LIB="${PROBE_LIB:-build/apk-emu/libpocketnt_gpu_vk.so}"
+VK_PROBE_LOG="${VK_PROBE_LOG:-build/apk-emu/vk-probe.log}"
 ALIVE_WAIT="${ALIVE_WAIT:-10}"
 
 status=""
 screen_result="not run"
 alive_result="not run"
+vk_result="not run"
 summary_written=0
 
 write_summary() {
@@ -43,10 +47,11 @@ write_summary() {
     fi
     echo "- Screen check: $screen_result"
     echo "- App alive after ${ALIVE_WAIT}s: $alive_result"
+    echo "- Vulkan triangle: $vk_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt, vk-probe.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -124,10 +129,37 @@ if [ -n "$pid" ] && echo "$focus" | grep -q "com.pocketnt.lab" &&
 else
   alive_result="FAIL"
 fi
-capture_artifacts
 if [ "$alive_result" != "PASS" ]; then
+  capture_artifacts
   echo "FAIL: app not alive after ${ALIVE_WAIT}s: pid='$pid' focus='$focus'" >&2
   adb logcat -d -s PocketNT:I | tail -n 5 || true
   exit 1
 fi
 echo "app alive after ${ALIVE_WAIT}s: pid=$pid"
+
+probe_rc=0
+if [ -f "$PROBE" ] && [ -f "$PROBE_LIB" ]; then
+  echo "running PocketNT Vulkan probe"
+  if adb push "$PROBE" /data/local/tmp/pocketnt_probe > /dev/null 2>&1 &&
+     adb push "$PROBE_LIB" /data/local/tmp/libpocketnt_gpu_vk.so > /dev/null 2>&1; then
+    adb shell chmod 755 /data/local/tmp/pocketnt_probe || true
+    adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe" 2>&1 | tr -d '\r' > "$VK_PROBE_LOG" || probe_rc=$?
+    cat "$VK_PROBE_LOG" || true
+    case "$probe_rc" in
+      0) vk_result="PASS" ;;
+      2) vk_result="NO VULKAN"; probe_rc=0 ;;
+      *) vk_result="FAIL" ;;
+    esac
+  else
+    vk_result="FAIL"
+    probe_rc=1
+    echo "FAIL: could not push Vulkan probe" >&2
+  fi
+else
+  echo "Vulkan probe binary not found; skipping"
+  vk_result="NOT RUN"
+fi
+capture_artifacts
+if [ "$probe_rc" -ne 0 ]; then
+  exit 1
+fi

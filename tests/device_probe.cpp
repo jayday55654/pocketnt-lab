@@ -1,0 +1,77 @@
+#include "vk_caps.h"
+
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
+#include <elf.h>
+
+namespace {
+
+unsigned long self_min_load_align(bool* all_16k) {
+  unsigned long min_align = 0;
+  *all_16k = false;
+  int fd = open("/proc/self/exe", O_RDONLY);
+  if (fd < 0) return 0;
+  Elf64_Ehdr eh{};
+  if (read(fd, &eh, sizeof(eh)) != static_cast<ssize_t>(sizeof(eh)) ||
+      std::memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0 ||
+      eh.e_ident[EI_CLASS] != ELFCLASS64 || eh.e_phentsize != sizeof(Elf64_Phdr)) {
+    close(fd);
+    return 0;
+  }
+  bool ok = true;
+  bool found = false;
+  for (unsigned i = 0; i < eh.e_phnum; ++i) {
+    Elf64_Phdr ph{};
+    off_t off = static_cast<off_t>(eh.e_phoff + i * sizeof(Elf64_Phdr));
+    if (pread(fd, &ph, sizeof(ph), off) != static_cast<ssize_t>(sizeof(ph))) {
+      ok = false;
+      break;
+    }
+    if (ph.p_type != PT_LOAD) continue;
+    found = true;
+    if (min_align == 0 || ph.p_align < min_align) min_align = ph.p_align;
+    if (ph.p_align < 16384 || (ph.p_align % 16384) != 0) ok = false;
+  }
+  close(fd);
+  *all_16k = found && ok;
+  return min_align;
+}
+
+}  // namespace
+
+int main() {
+  PocketntVkCaps caps{};
+  bool elf16k = false;
+  unsigned long align = self_min_load_align(&elf16k);
+  long page = sysconf(_SC_PAGESIZE);
+  if (page <= 0) page = 0;
+  std::printf("PocketNT arch: abi=%s bits=%d page=%ld shim=%d elf_load_align=%lu elf16k=%s\n",
+              pocketnt_vk_abi_name(), pocketnt_vk_abi_bits(), page,
+              page > 4096 ? 1 : 0, align, elf16k ? "yes" : "no");
+
+  int rc = pocketnt_vk_probe_caps(&caps);
+  if (rc != 0) {
+    std::printf("PocketNT vk: status=%d (%s) page=%ld shim=%d\n", caps.status,
+                pocketnt_vk_status_text(caps.status), caps.host_page_bytes,
+                caps.requires_16k_shim);
+    std::printf("PocketNT triangle: SKIP no Vulkan backend\n");
+    std::fflush(stdout);
+    return elf16k ? 2 : 1;
+  }
+
+  std::printf("PocketNT vk: status=0 provider=%s path=%s driver=\"%s\" device=\"%s\" "
+              "api=%u.%u.%u bcn=%d extmem_fd=%d dmabuf=%d gpl=%d gfx=%d page=%ld shim=%d\n",
+              caps.provider, caps.path, caps.driver, caps.device,
+              caps.api_major, caps.api_minor, caps.api_patch,
+              caps.bcn, caps.extmem_fd, caps.dmabuf, caps.gpl, caps.graphics_queue,
+              caps.host_page_bytes, caps.requires_16k_shim);
+
+  char report[256] = {};
+  int tr = pocketnt_vk_triangle_run(report, sizeof(report));
+  std::printf("PocketNT triangle: %s\n", report[0] ? report : "FAIL no report");
+  std::fflush(stdout);
+  if (!elf16k) return 1;
+  return tr == 0 ? 0 : 1;
+}

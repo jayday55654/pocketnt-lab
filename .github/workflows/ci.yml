@@ -83,6 +83,7 @@ jobs:
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
+            build/apk-emu/vk-probe.log
           if-no-files-found: ignore
   emulator-16k:
     runs-on: ubuntu-latest
@@ -124,4 +125,5 @@ jobs:
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
+            build/apk-emu/vk-probe.log
           if-no-files-found: ignore

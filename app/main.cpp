@@ -1,16 +1,13 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/system_properties.h>
 #include <unistd.h>
 
-#include <stdint.h>
-
 #include "page_guard.hpp"
-
-extern "C" int pocketnt_vk_can_load_icd(const char* icd_path);
+#include "vk_caps.h"
 
 namespace {
 
@@ -66,39 +63,11 @@ void draw_text(uint32_t* p, int w, int h, int stride, int x, int y, int sc,
 }
 
 struct State {
-  long page = 0;
-  bool shim = false;
-  int vk = -1;
-  char driver[PROP_VALUE_MAX] = {};
+  PocketntVkCaps caps{};
   bool ready = false;
 };
 
-int probe_vulkan(char* driver, size_t cap) {
-  __system_property_get("ro.hardware.vulkan", driver);
-  driver[cap - 1] = '\0';
-  if (driver[0] == '\0') return pocketnt_vk_can_load_icd("");
-
-  const char* dirs[] = {"/vendor/lib64/hw/", "/system/lib64/hw/"};
-  int rc = -2;
-  for (const char* dir : dirs) {
-    char path[256];
-    snprintf(path, sizeof(path), "%svulkan.%s.so", dir, driver);
-    if (access(path, R_OK) != 0) continue;
-    rc = pocketnt_vk_can_load_icd(path);
-    if (rc == 0 || rc == -3) break;
-  }
-  return rc;
-}
-
-const char* vk_text(int rc) {
-  switch (rc) {
-    case 0: return "OK";
-    case -1: return "NO DRIVER";
-    case -2: return "LOAD FAILED";
-    case -3: return "NO ICD ENTRY";
-    default: return "ERROR";
-  }
-}
+const char* yes_no(int v) { return v ? "YES" : "NO"; }
 
 void render_status(android_app* app) {
   if (!app->window) return;
@@ -123,26 +92,31 @@ void render_status(android_app* app) {
     for (int x = 0; x < w; ++x) row[x] = bg;
   }
 
-  char lines[5][48];
-  uint32_t colors[5];
+  const PocketntVkCaps& caps = st->caps;
+  char lines[8][64];
+  uint32_t colors[8];
   int count = 0;
   colors[count] = pack_color(0x7FD1FF, b.format);
-  snprintf(lines[count++], 48, "POCKETNT LAB");
+  snprintf(lines[count++], 64, "POCKETNT LAB");
   colors[count] = pack_color(0xEAF2FF, b.format);
-  snprintf(lines[count++], 48, "PAGE SIZE: %ld BYTES", st->page);
-  colors[count] = pack_color(st->shim ? 0xFFE066 : 0xEAF2FF, b.format);
-  snprintf(lines[count++], 48, "16 KB SHIM NEEDED: %s",
-           st->shim ? "YES" : "NO");
-  colors[count] = pack_color(st->vk == 0 ? 0x7CE38B : 0xFFB454, b.format);
-  if (st->vk < -3) {
-    snprintf(lines[count++], 48, "VULKAN PROBE: ERROR %d", st->vk);
-  } else {
-    snprintf(lines[count++], 48, "VULKAN PROBE: %s", vk_text(st->vk));
-  }
-  if (st->driver[0] != '\0') {
+  snprintf(lines[count++], 64, "PAGE SIZE: %ld BYTES", caps.host_page_bytes);
+  colors[count] = pack_color(caps.requires_16k_shim ? 0xFFE066 : 0xEAF2FF, b.format);
+  snprintf(lines[count++], 64, "16 KB SHIM NEEDED: %s", yes_no(caps.requires_16k_shim));
+  colors[count] = pack_color(caps.status == 0 ? 0x7CE38B : 0xFFB454, b.format);
+  snprintf(lines[count++], 64, "VULKAN PROBE: %s", pocketnt_vk_status_text(caps.status));
+  if (caps.status == 0) {
     colors[count] = pack_color(0xEAF2FF, b.format);
-    snprintf(lines[count++], 48, "VULKAN DRIVER: %s", st->driver);
+    snprintf(lines[count++], 64, "DRIVER: %s", caps.driver[0] ? caps.driver : "UNKNOWN");
+    bool full = caps.bcn && caps.extmem_fd && caps.dmabuf && caps.gpl;
+    colors[count] = pack_color(full ? 0x7CE38B : 0xFFB454, b.format);
+    snprintf(lines[count++], 64, "API %u.%u.%u BC:%s FD:%s DMABUF:%s GPL:%s",
+             caps.api_major, caps.api_minor, caps.api_patch,
+             yes_no(caps.bcn), yes_no(caps.extmem_fd),
+             yes_no(caps.dmabuf), yes_no(caps.gpl));
   }
+  colors[count] = pack_color(0xEAF2FF, b.format);
+  snprintf(lines[count++], 64, "CPU: %s %d-BIT", pocketnt_vk_abi_name(),
+           pocketnt_vk_abi_bits());
 
   int margin = w / 24;
   if (margin < 12) margin = 12;
@@ -171,15 +145,19 @@ void handle_cmd(android_app* app, int32_t cmd) {
   auto* st = static_cast<State*>(app->userData);
   if (cmd == APP_CMD_INIT_WINDOW) {
     if (st && !st->ready) {
-      auto page = pocketnt::shim::query_page_info();
-      st->page = page.host_page_bytes;
-      st->shim = page.requires_16k_translation;
-      st->vk = probe_vulkan(st->driver, sizeof(st->driver));
+      pocketnt_vk_probe_caps(&st->caps);
       st->ready = true;
       __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                           "host_page=%ld requires_16k_shim=%d vk_probe=%d",
-                          page.host_page_bytes,
-                          page.requires_16k_translation ? 1 : 0, st->vk);
+                          st->caps.host_page_bytes,
+                          st->caps.requires_16k_shim, st->caps.status);
+      __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                          "caps: provider=%s driver=%s api=%u.%u.%u bcn=%d "
+                          "extmem_fd=%d dmabuf=%d gpl=%d cpu=%s",
+                          st->caps.provider, st->caps.driver,
+                          st->caps.api_major, st->caps.api_minor, st->caps.api_patch,
+                          st->caps.bcn, st->caps.extmem_fd, st->caps.dmabuf,
+                          st->caps.gpl, pocketnt_vk_abi_name());
     }
     render_status(app);
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||

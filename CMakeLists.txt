@@ -8,12 +8,18 @@ if(ANDROID)
 endif()
 add_library(pocketnt_kernel_shim STATIC src/kernel-shim/page_guard.cpp)
 target_include_directories(pocketnt_kernel_shim PUBLIC src/kernel-shim)
-add_library(pocketnt_gpu_vk SHARED src/gpu-vk/vk_probe.cpp)
+add_library(pocketnt_gpu_vk SHARED
+  src/gpu-vk/vk_probe.cpp
+  src/gpu-vk/vk_triangle.cpp
+  src/gpu-vk/vk_icd_loader.cpp)
 target_include_directories(pocketnt_gpu_vk PUBLIC src/gpu-vk)
 target_link_libraries(pocketnt_gpu_vk PRIVATE pocketnt_kernel_shim)
 if(ANDROID)
+  target_compile_definitions(pocketnt_gpu_vk PRIVATE POCKETNT_HAVE_VULKAN=1)
   find_library(log-lib log)
   target_link_libraries(pocketnt_gpu_vk PRIVATE ${log-lib})
+  add_executable(pocketnt_probe tests/device_probe.cpp)
+  target_link_libraries(pocketnt_probe PRIVATE pocketnt_gpu_vk ${log-lib})
   set(native_app_glue_dir ${ANDROID_NDK}/sources/android/native_app_glue)
   add_library(pocketnt_app SHARED app/main.cpp ${native_app_glue_dir}/android_native_app_glue.c)
   target_include_directories(pocketnt_app PRIVATE ${native_app_glue_dir})
@@ -29,4 +35,7 @@ else()
     COMMAND pocketnt_vk_host_check
       $<TARGET_FILE:pocketnt_gpu_vk>
       $<TARGET_FILE:pocketnt_stub_icd>)
+  add_executable(pocketnt_icd_loader_check tests/host_icd_loader_check.cpp)
+  target_link_libraries(pocketnt_icd_loader_check PRIVATE pocketnt_gpu_vk ${CMAKE_DL_LIBS})
+  add_test(NAME icd_loader_check COMMAND pocketnt_icd_loader_check)
 endif()

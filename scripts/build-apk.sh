@@ -22,7 +22,9 @@ fi
 cmake -S . -B "$BUILD_DIR/native" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK_PATH/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="$PLATFORM"
-cmake --build "$BUILD_DIR/native" -j --target pocketnt_app pocketnt_gpu_vk
+cmake --build "$BUILD_DIR/native" -j --target pocketnt_app pocketnt_gpu_vk pocketnt_probe
+cp "$BUILD_DIR/native/pocketnt_probe" "$BUILD_DIR/pocketnt_probe"
+cp "$BUILD_DIR/native/libpocketnt_gpu_vk.so" "$BUILD_DIR/libpocketnt_gpu_vk.so"
 
 STAGE="$BUILD_DIR/stage"
 rm -rf "$STAGE"
