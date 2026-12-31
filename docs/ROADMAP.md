@@ -1,0 +1,219 @@
+# PocketNT Lab Roadmap: Universal M3 -> M4 -> M5 (2026/2027)
+
+Audit date: 2026-12-31.
+
+This blueprint covers all ARM64 Android phones: Adreno, Mali, Xclipse, and
+PowerVR GPUs; 6-8 GB budget devices through flagships; 4 KB and 16 KB kernels.
+Nothing is locked to one device or GPU. Milestone 3 stays **Blocked** until
+real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
+
+## License and independence rules
+
+- `pocketnt-lab` is an independent open-source project. It is **not** a fork of
+  `everettjf/PocketNT`.
+- Track public feature specs and architecture ideas only from Bannerlator,
+  WinHub, and PocketNT. Do **not** copy GPL-3.0 source code from PocketNT or any
+  other project without explicit license review.
+- Never commit secrets, APKs, `.exe`, `.dll`, `.wcp`, rootfs images, proprietary
+  Windows/Prism files, or build outputs.
+- The Windows 11-style shell uses original assets only: no Microsoft ISO,
+  trademarks, icons, or wallpapers.
+- Upstream pins live in `config/upstreams.json`; the weekly upstream watcher
+  only reports. It never commits, merges, or pushes an unverified bump.
+
+## Verified stack pins (2026-12-31)
+
+| Layer | Component | Pin / target | License | Milestone |
+| --- | --- | --- | --- | --- |
+| CPU translator | Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | MIT | M3 primary |
+| CPU translator | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | MIT | M3 optional 4 KB backend |
+| Windows runtime | GameNative `proton-wine` | `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`) | LGPL-2.1-or-later | M3 |
+| D3D8/9/10/11 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib | M4 |
+| D3D12 | VKD3D-Proton | `v3.2` (SHA not yet pinned) | LGPL-2.1 | M4 |
+| Controllers/audio/IME | SDL3 | `release-3.4.22` (target 3.4.x; SHA not yet pinned) | Zlib | M5 |
+| Vulkan ICDs | Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel | MIT | M2/M4 |
+| Kernel sync | GameNative `ntsync-android` | advisory: `v0.2.0` (no GitHub Releases) | LGPL-3.0 | M3 kernel-gated |
+
+2026 stack targets: DXVK 3.2+ (low-VRAM eviction, Wayland pacing),
+VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap` when supported),
+Mesa 27.0-devel Turnip (Vulkan 1.4, mesh shaders, native BCn on Adreno 840),
+PanVK for Mali, Box64 v0.4.6, FEX-2612.1, and SDL3 3.4.x. The latest release
+tags were verified through the GitHub API on 2026-12-31.
+
+## Universal core (every ARM64 phone, 4 KB and 16 KB kernels)
+
+### M3 runtime and display bridge
+
+1. **App-private runtime extraction and `.exe` launcher UI.** Extract the
+   Wine runtime and prefix into app-private storage only. Never extract or run
+   code from `/sdcard` or `/storage`. Resolve the `.wcp` RUNPATH
+   `/data/data/com.termux/files/usr/lib` cleanly: stage required Termux
+   libraries or provide a documented app-private library path, add
+   `libandroid-sysvshm` support, and report exact linker/dlopen stderr instead
+   of ignoring errors.
+2. **Pluggable CPU translators.** Box64 v0.4.6 (`box64ec.dll` +
+   `wowbox64.dll`, MIT) is the primary 16 KB-capable target. FEX-2612.1
+   (`libarm64ecfex.dll` + `libwow64fex.dll`, MIT) is an optional fast backend on
+   4 KB kernels only. Keep both behind one selector and per-app override.
+3. **Display backend lessons from Bannerlator and WinHub.** Evaluate the
+   WinHub/Bannerlator display architecture and add original implementations of:
+   a Wayland session with zero-copy presentation, a SurfaceDirect path, Vulkan
+   presentation, and an EGL mode, all alongside the X11 fallback. Do not copy
+   GPL-3.0 code; keep the display choice switchable per game.
+4. **Kernel-gated NTSync.** Use `/dev/ntsync` with `ntsync-android` only when
+   the kernel provides the interface (6.12/6.14+ kernels) and fall back to
+   standard Wine sync on older phones. The M3 adb runner reports whether
+   `/dev/ntsync` exists.
+5. **Android 16 U-AVF note.** The Android 16 U-AVF / Windows 11 ARM64 VM path
+   is optional experimental research only. It is not the default: VM GPU
+   overhead, device support limits, and anti-cheat VM detection make it a
+   poor base for the product.
+
+### M4 GPU game graphics (every phone)
+
+- **Custom Vulkan ICD import + crash auto-fallback (#848):** import an
+  app-private ICD, probe negotiation, and automatically fall back to system
+  Vulkan if the custom driver crashes during load or rendering.
+- **DXVK 3.2+ PE DLLs (Zlib):** `arm64ec`/`x64` DLLs in `system32`, `x86` in
+  `syswow64`; D3D8/9/10/11 to Vulkan. Include low-VRAM eviction for 6-8 GB
+  phones and Wayland pacing.
+- **VKD3D-Proton 3.2 PE DLLs (LGPL-2.1):** D3D12 to Vulkan with the new
+  dxil-spirv and `VK_EXT_descriptor_heap` when the driver supports it.
+- **Persistent shader cache and async/GPL** where supported (#789/#790).
+- **Software BCn fallback** when the GPU lacks native BCn; keep caps truthful.
+- **Shader-crash survival (#404)** and **native ARM64 drivers (#791)**.
+- **Experimental Windows Vulkan bridge (#849)** behind a setting.
+- **RAM/VRAM cap heuristic** to protect 6-8 GB phones from OOM and stutter.
+- **Upscaling:** shader-based FSR 1/2/3; note AMD FSR 4 ML targets AMD GPUs;
+  watch experimental NPU upscalers behind opt-in settings.
+
+### M5 audio, input, display, and thermals (every phone)
+
+- **Oboe audio:** AAudio with automatic OpenSL ES fallback.
+- **SDL3 3.4.x (Zlib):** controllers, hotplug, Steam Controller, IME, and
+  audio support.
+- **Unified XInput + DirectInput gamepads** with Bannerlator/PocketNT v0.5.6
+  parity. Add customizable touch controls; gyro and vibration are optional.
+- **Multi-language keyboard / Alt+Shift (#721)** and **window edge snapping
+  (#799)**.
+- **Native refresh rate (for example 120 Hz, #851)**, cutout/no-black-bar
+  framing, and a per-game frame capper (30/45/60/120 FPS).
+- **Rotation plus thermal and memory long-run soak tests** on every supported
+  GPU family.
+
+## Universal Windows 11-style desktop shell and UX
+
+Design an original, clean Windows 11-style experience on top of Wine's virtual
+desktop. Use original assets only; no Microsoft ISO, trademarks, icons, or
+wallpapers, and no copied PocketNT GPL-3.0 code.
+
+- **Shell and windowing:** centered taskbar with system tray, clock, battery,
+  and network status; Start menu with pinned apps and games; desktop icons and
+  right-click context menu; Alt+Tab switcher; minimize, maximize, resize; edge
+  window snapping (#799); dark/light theme toggle.
+- **File explorer and files:** app-private `C:\` drive plus a user-selected
+  Downloads/SAF folder; never execute directly from `/sdcard`.
+- **Settings / Control Panel:** display resolution, 120 Hz refresh, per-game
+  FPS cap, driver and translator selector, per-game profiles, audio, and
+  language/keyboard.
+- **Task Manager and performance overlay:** live CPU, RAM, GPU API, FPS, and
+  thermal readings.
+- **Clipboard:** shared Android <-> Windows clipboard.
+- **Input and multi-display:** full keyboard with Alt+Shift multi-language
+  switching (#721), touchpad/pointer with drag and scroll gestures, XInput and
+  DirectInput gamepads, and an optional external display/DeX-style mode where
+  the phone acts as touchpad/keyboard.
+- **App ergonomics:** `.exe`/`.msi` installer launcher, desktop shortcut
+  creation, Wine prefix backup/reset, and per-app overrides (Box64 vs FEX,
+  Turnip/PanVK/system Vulkan, crash fallback).
+
+## In-app "Updates & Components" settings (future, safe)
+
+Document and later implement Settings -> **Updates & Components**. Never
+auto-execute unsigned code.
+
+- **Auto-check toggle:** on launch, daily Wi-Fi only, or manual.
+- **Channel picker:** Stable (default) or Preview/Nightly.
+- **Per-component badges and one-tap updates:** Wine runtime, Box64, FEX,
+  DXVK 3.2+, VKD3D-Proton 3.2+, Turnip/PanVK ICD drivers, and the app APK.
+- **Mandatory SHA-256 verification** before installing any component.
+- **One-tap Rollback** to the previous working version to prevent
+  GameHub 7.0.2-style regressions.
+- **Clean 2026 targets:** DXVK 3.2 (low-VRAM eviction, Wayland pacing),
+  VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap`), Mesa 27.0-devel
+  Turnip (Vulkan 1.4, mesh shaders, native BCn on Adreno 840) + PanVK (Mali),
+  Box64 v0.4.6, FEX-2612.1, SDL3 3.4.x.
+
+## Online Multiplayer & Networking checklist (M3/M5)
+
+- [ ] **Android manifest/runtime prerequisites:** `INTERNET` and
+      `ACCESS_NETWORK_STATE` permissions when the runtime ships in-app.
+- [ ] **Wine/Bionic networking checks:** DNS resolution under Android without a
+      hardcoded `/etc/resolv.conf` assumption; IPv4/IPv6 `getaddrinfo`
+      behavior; system and bundled CA certificate store for HTTPS/TLS (store
+      logins, patchers, cloud saves, matchmaking APIs).
+- [ ] **UDP/socket stability:** PocketNT v0.5.6 parity (#876/#961) so unread
+      UDP datagrams and long-lived lobbies do not freeze or break later sends.
+- [ ] **Local smoke plan:** after the M3 device smoke passes, run a minimal
+      loopback TCP/UDP plus DNS and HTTPS check under Wine.
+- [ ] **Honest boundary:** covers standard online games, co-op, LAN, and games
+      whose developers officially opt into Proton/Linux anti-cheat. It does
+      **not** bypass kernel-level anti-cheat; use Moonlight/Sunshine PC
+      streaming for those titles.
+
+## Per-GPU auto-detection with crash fallback (#848)
+
+| GPU family | Default custom ICD | Fallback | Notes |
+| --- | --- | --- | --- |
+| Adreno | Turnip (Mesa 27.0-devel) | System Vulkan | Vulkan 1.4, mesh shaders, native BCn when supported; example Adreno 840 |
+| Mali | PanVK (Mesa 26.2+) | System Vulkan | Includes zero-copy path |
+| Xclipse / PowerVR | System Vulkan | Optional custom ICD import | Keep custom import behind crash fallback |
+
+Every path must probe the driver, detect load/negotiation errors, and fall back
+to system Vulkan without hiding the exact error.
+
+## Kernel-gated auto-enable (safe fallback when absent)
+
+| Feature | Enable when | Fallback |
+| --- | --- | --- |
+| NTSync | `/dev/ntsync` or `ntsync-android` on 6.12/6.14+ kernels | Standard Wine sync |
+| FEX-2612.1 | 4 KB kernel and user opts in | Box64 v0.4.6 (covers 16 KB kernels) |
+| Android 16 U-AVF VM | Research testing only, explicit opt-in | Native runtime path |
+
+## Ordered engineering plan and license notes
+
+1. **M3 (Runtime & Display Bridge), Blocked.** Finish on-device smoke proof:
+   `run-m3-device-smoke.sh` must print `POCKETNT_M3_OK_X64` and
+   `POCKETNT_M3_OK_I386` with exit 0 on an ARM64 phone. Then add app-private
+   extraction, runtime staging, `.exe` launcher UI, Termux RUNPATH handling,
+   X11 + `libandroid-sysvshm`, Box64 primary (MIT) / FEX optional 4 KB (MIT),
+   WinHub/Bannerlator-style display evaluation, NTSync gating, and networking
+   preflight (DNS, IPv4/IPv6, CA store, loopback TCP/UDP, HTTPS). License
+   notes: `proton-wine` LGPL-2.1-or-later, Box64 MIT, FEX MIT, `ntsync-android`
+   LGPL-3.0, Box64/FEX PE DLLs built from pinned source (never committed).
+2. **M4 (GPU Game Graphics).** Custom ICD import and crash fallback (#848),
+   Turnip for Adreno and PanVK for Mali with system Vulkan fallback, DXVK 3.2+
+   (Zlib) and VKD3D-Proton 3.2 (LGPL-2.1) PE DLLs, shader cache (#789/#790),
+   software BCn fallback, shader-crash survival (#404), native ARM64 drivers
+   (#791), experimental Windows Vulkan bridge (#849), RAM/VRAM caps, and
+   shader FSR upscaling. License notes: DXVK Zlib, VKD3D-Proton LGPL-2.1,
+   Mesa Turnip/PanVK MIT, no vendor DLLs committed.
+3. **M5 (Audio, Input, Display & Thermals).** Oboe (Apache-2.0; AAudio ->
+   OpenSL ES), SDL3 3.4.x (Zlib), XInput + DirectInput parity, touch overlay,
+   keyboard/Alt+Shift (#721), snapping (#799), 120 Hz (#851), cutout framing,
+   frame capper, rotation, and thermal/memory soak tests. Add the Windows
+   11-style shell and Updates & Components settings with SHA-256 verification
+   and rollback. License notes: Oboe Apache-2.0, SDL3 Zlib; shell assets are
+   original (no Microsoft trademarks or copied GPL-3.0 code).
+
+## Honest boundaries
+
+- Proprietary Windows-only services are out of scope on Wine/Android: Microsoft
+  Store/UWP, Defender, BitLocker, Windows Update, printing, and Windows
+  firewall.
+- Ring-0 signed Windows `.sys` drivers and kernel-level anti-cheat cannot run
+  on Android's Linux kernel. For those titles, use Moonlight/Sunshine PC
+  streaming.
+- Android 16 U-AVF/Windows 11 ARM64 VM is optional experimental research only,
+  not the default product path.
+- Milestone 3 remains **Blocked** until real on-device proof exists.

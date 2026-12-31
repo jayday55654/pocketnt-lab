@@ -1,5 +1,8 @@
 # Build and Test
 
+Roadmap: [ROADMAP.md](ROADMAP.md) covers the universal all-phone M3 -> M4 -> M5
+blueprint.
+
 ## Prerequisites
 
 - Linux host
@@ -226,7 +229,8 @@ ANDROID_SERIAL=<serial> ./scripts/run-m3-device-smoke.sh <path-to-m3-bionic-smok
 `scripts/run-m3-device-smoke.sh` (mode 100755) needs `bash`, `adb`, `python3`,
 `sha256sum`, `tar`, `xz`, and `zstd` on the host. It verifies `sha256.txt`,
 prints device ground truth first (`uname -a`, `getconf PAGE_SIZE`,
-`getprop ro.product.model`, Android SDK and release), checks the `.wcp`
+`getprop ro.product.model`, Android SDK and release, `/dev/ntsync` presence),
+checks the `.wcp`
 RUNPATH `/data/data/com.termux/files/usr/lib` and missing Termux libraries
 up front (`libandroid-sysvshm.so`, `libX11.so`, `libXext.so`, `libasound.so`,
 `libpulse.so`, FFmpeg/GStreamer, `libc++_shared.so`), and preserves the exact
@@ -243,6 +247,31 @@ i386-only `HODLL=wowbox64.dll` fallback only if needed. Full logs are saved
 under `build/m3-device-logs/<UTC timestamp>/`. Milestone 3 remains **Blocked**
 until a real on-device run produces both markers; no on-device run has been
 performed yet.
+
+## Upstream watcher
+
+`config/upstreams.json` pins every core component (repo, tag, verified 40-char
+SHA or null, license, milestone, channel) plus advisory manual entries for Mesa
+26.2+/27.0-devel (Turnip/PanVK) and `ntsync-android`. `scripts/check-upstreams.py`
+uses only the Python 3 standard library, reads the manifest, and checks each
+non-advisory repo against GitHub Releases (`GITHUB_TOKEN` is used when set). It
+prints a Markdown table, or JSON with `--json`; it writes `has_updates`,
+`has_check_failures`, and `update_count` to `GITHUB_OUTPUT`. API/network errors
+are logged as exact HTTP errors and shown as `CHECK_FAILED`, never as up to
+date. Exit status is non-zero only for malformed config.
+
+```sh
+python3 scripts/check-upstreams.py
+python3 scripts/check-upstreams.py --json
+```
+
+`.github/workflows/upstream-watch.yml` runs every Monday 12:00 UTC and on
+`workflow_dispatch` with `contents: read` and `issues: write`. When updates
+exist, it creates or updates one open issue titled `Upstream Component Updates
+Available` with the `upstream-update` label, old vs new tags, release links,
+and a checklist (bump pin -> run 4/4 CI + M3 smoke -> merge only if green).
+When all entries are up to date, it does nothing. It never commits, merges,
+or pushes.
 
 ## Real-device probe (manual)
 

@@ -3,13 +3,16 @@
 Audit date: 2026-12-31. Remote: https://github.com/jayday55654/pocketnt-lab,
 default branch `main`.
 
+Roadmap: [ROADMAP.md](ROADMAP.md) covers the universal all-phone
+M3 -> M4 -> M5 blueprint, Windows 11-style shell, updates, and networking.
+
 ## Milestones
 
 | Milestone | Scope | Status | Evidence |
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green (run `52997012507`, commit `3aa11247`) |
 | 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52997012507` (commit `3aa11247`): all four jobs green (see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract and spike below. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` stages a Bionic smoke bundle (`.wcp` + Box64 v0.4.6 DLLs + hello `.exe` + Wow64 reg) and honestly fails its 16 KB ELF gate because `lib/wine/aarch64-unix/wine-preloader` is 4 KB aligned (`0x1000`, 1 of 35 ELFs); `scripts/run-m3-device-smoke.sh` is the adb runner, no on-device run exists. No stubs. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` stages a Bionic smoke bundle (`.wcp` + Box64 v0.4.6 DLLs + hello `.exe` + Wow64 reg) and honestly fails its 16 KB ELF gate because `lib/wine/aarch64-unix/wine-preloader` is 4 KB aligned (`0x1000`, 1 of 35 ELFs); `scripts/run-m3-device-smoke.sh` is the adb runner, no on-device run exists. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
 
@@ -41,102 +44,63 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 | Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm` and uploads artifacts only. No Box64 code or DLL is committed. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Bionic candidate: GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`), LGPL-2.1-or-later (fork; GitHub reports NOASSERTION). Linux ARM64 CI reference: Hangover `hangover-12.0-rc3` (`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`) | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). Candidate audited, not integrated; no committed binaries. NDK r27d + bylaws LLVM-MinGW 20250920 + Termux sysroot build; `wineandroid.drv` disabled; release `.wcp` verified (`proton-11.0-3-arm64ec.wcp` 119,112,401 B) but ships no CPU translator DLLs. Linux ARM64 CI smoke host: Hangover Wine submodule `4ddf1ba125d126a583e064172e1c114a3f0e6de0`. Details in `src/translator/README.md`. |
-| DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned for Milestone 4. Not integrated. |
+| DXVK | target v3.2+ (`v3.2.1` verified latest 2026-12-31; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
+| VKD3D-Proton | target v3.2 (`v3.2` verified latest 2026-12-31; SHA not yet pinned) | LGPL-2.1. Planned for Milestone 4 (D3D12). Not integrated. Tracked in `config/upstreams.json`. |
+| SDL3 | target 3.4.x (`release-3.4.22` verified latest stable 2026-12-31; SHA not yet pinned) | Zlib. Planned for Milestone 5 (controllers, hotplug, IME, audio). Not integrated. Tracked in `config/upstreams.json`. |
+| Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel ([tags](https://gitlab.freedesktop.org/mesa/mesa/-/tags)) | MIT. Advisory only (no single GitHub release repo); custom ICDs for Adreno (Turnip) and Mali (PanVK). |
+| ntsync-android | advisory: GameNative/ntsync-android `v0.2.0` (no GitHub releases) | LGPL-3.0. Advisory only; kernel-gated NTSync on 6.12/6.14+ with standard Wine sync fallback. |
 
 Known upstream constraints (check at the start of Milestone 3 and 4):
 
 - FEX-Emu: issue #3496 says FEX supports only 4 KB host pages (153 hardcoded
-  4096 sites in 43 files; `FEXCore/include/FEXCore/Utils/TypeDefines.h:6-9`
-  has `FEX_PAGE_SIZE = 4096`). 16 KB kernels cannot run FEX natively; route
-  them to Box64EC/WoWBox64. Standalone Bionic `Bin/FEX` is Superseded. No FEX
-  code in this repo.
+  4096 sites in 43 files; `FEX_PAGE_SIZE = 4096`). 16 KB kernels cannot run
+  FEX natively; route them to Box64EC/WoWBox64. No FEX code is in this repo.
 - Box64 v0.4.6: primary 16 KB-capable target, built as PE DLLs. Release notes
-  claim "Big improvements to non-4K pagesize handing, allowing Steam & many
-  other games to run as-is on 16k pagesize for example"; the release blog calls
-  it workarounds, "not a proper 4k pagesize emulation". Not 100% of 4 KB games
-  are expected to work on 16 KB yet. PE DLLs set `box64_pagesize = 4096` and
-  use Wine's `Nt*VirtualMemory` APIs; 16 KB behavior depends on Wine's Unix
-  layer (see spike below).
+  call its non-4K handling workarounds, not proper 4 KB page emulation. PE
+  DLLs set `box64_pagesize = 4096` and use Wine's `Nt*VirtualMemory` APIs;
+  16 KB behavior depends on Wine's Unix layer. Not 100% of 4 KB games are
+  expected to work on 16 KB yet.
 - Wine: not built in this repo; no Android host integrated. Bionic candidate
-  GameNative `proton-wine` `ad1a826e` (`proton-11.0-3-20261229`) was audited
-  in ignored `build/`: it has Android/Bionic patches and ARM64X hybrid PE
-  DLLs, reads `host_page_size = sysconf(_SC_PAGESIZE)`
-  (`dlls/ntdll/unix/virtual.c:3920`), but merges 4 KB guest protections per
-  16 KB host page by OR (`virtual.c:1269-1285, 2049-2071`), so it is
-  host-page-aware, not sub-page protection emulation. Its Android build sets
-  `--enable-wineandroid_drv=no`; release ships `winex11.drv` + `winevulkan` +
-  `libandroid-sysvshm.so`, no CPU translator DLLs. 16 KB device behavior is
-  unverified. Box64 v0.4.6 PE DLLs are built by `m3-box64-pe.yml`; no Android
-  host loads them yet. See audit section below. No local shims or stubs.
-- DXVK: newest upstream release is `v3.2.1` (2026-12-08). The planned `v2.7.1`
-  pin matches the Vulkan 1.3 / Wine 8.14+ target. Re-check at Milestone 4.
+  GameNative `proton-wine` `ad1a826e` (`proton-11.0-3-20261229`) is
+  host-page-aware, not 4 KB sub-page emulation; release ships no CPU
+  translator DLLs and no `wineandroid.drv`. 16 KB device behavior is
+  unverified. Box64 PE DLLs build in `m3-box64-pe.yml`; no Android host loads
+  them yet. No local shims or stubs.
+- DXVK: latest upstream release is `v3.2.1` (2026-12-08); target `v3.2+` with
+  low-VRAM eviction and Wayland pacing. VKD3D-Proton latest is `v3.2`; SDL3
+  latest stable is `release-3.4.22`. Re-check with `scripts/check-upstreams.py`
+  or the weekly `upstream-watch.yml`; bumps are never automatic.
 
 ### GameNative `proton-wine` `ad1a826e` audit (2026-12-31)
 
-Source: shallow clone of tag `proton-11.0-3-20261229` at
-`ad1a826e2c9932c0a4478450ffecf8ba79245e52` in ignored `build/proton-wine-src`;
-release asset in ignored `build/proton-wine-artifacts`; neither is committed.
-License is Wine LGPL-2.1-or-later (`LICENSE`, `COPYING.LIB`). Full evidence is
-in `src/translator/README.md`.
+Source: tag `proton-11.0-3-20261229` at
+`ad1a826e2c9932c0a4478450ffecf8ba79245e52` (Wine LGPL-2.1-or-later; fork,
+GitHub reports NOASSERTION) in ignored `build/`; full evidence is in
+`src/translator/README.md`.
 
 - **16 KB verdict:** host-page-aware, not 4 KB sub-page emulation. Wine keeps
-  `page_size = 0x1000` (`dlls/ntdll/unix/unix_private.h:153`), reports
-  `PageSize = page_size` (`virtual.c:4023`), and stores protection per 4 KB
-  guest page (`pages_vprot`, `virtual.c:352-355`), but `get_host_page_vprot`
-  ORs the four 4 KB vprot bytes per host page (`virtual.c:1269-1285`) and
-  `mprotect_range` mprotects whole host pages using that union
-  (`virtual.c:2049-2071`). Sub-page `PAGE_NOACCESS`/read-only/write-watch
-  differences can therefore be permissive or leak across a 16 KB host page;
-  partial `decommit_pages` unmaps only interior host pages
-  (`virtual.c:2713-2725`); unaligned partial frees fail with
-  `STATUS_CONFLICTING_ADDRESSES` (`virtual.c:2822-2852`); unaligned explicit
-  bases fail (`virtual.c:2420`, `:6783`). Android disables kernel write-watch
-  (`android/patches/arm64ec/dlls_ntdll_unix_virtual_c.patch:36-50`). Build
-  flags `-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES` and
-  `-Wl,-z,max-page-size=16384` (`build-scripts/build-step-arm64ec.sh:48,52`)
-  give 16 KB ELF LOAD alignment (checked on release `ntdll.so`, `wineserver`,
-  `winex11.so`, `winevulkan.so`: Align `0x4000`).
-- **Box64 interaction:** Box64 v0.4.6 PE DLLs hardcode
-  `box64_pagesize = 4096` (`wine/box64ec/box64ec_init.c:20`,
-  `wine/wow64/wowbox64.c:35`); `GetSystemInfo` reads Wine's 4096 PageSize
-  (`wine/common/wrt.c:205-210,231-243`); non-4K `custommem` paths stay
-  inactive; mmap/mprotect go through Wine `Nt*VirtualMemory`
-  (`src/os/os_wine.c:227-243,245-277,279-300`). Box64 inherits Wine's
-  sub-page limits. Untested with this Wine.
-- **Build path:** workflow `.github/workflows/build-proton.yml` on
-  `ubuntu-24.04` x86_64, `workflow_dispatch`; inputs: `GameNative/termux-on-gha`
-  `build-20260218` termuxfs, Android NDK **r27d 27.3.13750724**, bylaws
-  LLVM-MinGW **20250920** (`ucrt-ubuntu-22.04-x86_64`), ntsync-android `v0.2.0`,
-  Rust Android targets. `build-step-arm64ec.sh` uses `TARGET=aarch64-linux-android28`
-  (`:14`), `--enable-archs=arm64ec,aarch64,i386 --host=$TARGET
-  --with-mingw=clang --enable-wineandroid_drv=no --with-vulkan` (`:146-193`),
-  bare `git apply` of about 90 patches (`:421`), unpinned prefixPack from
-  `GameNative/bionic-prefix-files` `main` (`:452-456`). No standalone doc for
-  a local build; depends on external Termux sysroot/prefix + X11 server +
-  `libandroid-sysvshm.so` (`ANDROID_SYSVSHM_SERVER`) + Android Vulkan.
-  `wineandroid.drv` contains the `ANativeWindow` code but is disabled; no
-  Android surface code exists in `winevulkan` C sources.
-- **Release:** `proton-11.0-3-20261229` (published 2026-12-29) points to
-  `ad1a826e`; 4 assets including `proton-11.0-3-arm64ec.wcp` (119,112,401 B)
-  and `.wcp.xz` (107,476,800 B). Checked `.wcp`: `aarch64-windows` has 773
-  ARM64X hybrid PEs (`.a64xrm`/`.hexpthk`), `i386-windows` exists,
-  `wineserver`/`ntdll.so` are Bionic ELF (`/system/bin/linker64`, RUNPATH
-  `/data/data/com.termux/files/usr/lib`, LOAD align 0x4000). It ships **no**
-  `libarm64ecfex.dll`, `libwow64fex.dll`, `box64ec.dll`, `wowbox64.dll`, and
-  no `wineandroid.drv`. Reuse is only viable as a `.wcp` input for the
-  GameNative runtime plus translator DLLs; not directly runnable on glibc CI
-  or the x86_64 emulator, and not suitable to build in PR CI.
-- **Translator loading:** x64/ARM64EC `dlls/ntdll/loader.c:4468-4500` reads
-  registry `\Registry\Machine\Software\Microsoft\Wow64\amd64` default value
-  (default `C:\windows\system32\libarm64ecfex.dll`, `wine.inf.in:417`) and
-  loads `C:\windows\system32\<value>`; **no `HODLL64`** in tree. i386
-  `dlls/wow64/syscall.c:721-783` loads from `C:\windows\system32` using
-  registry `\Registry\Machine\Software\Microsoft\Wow64\x86` default value
-  (default `libwow64fex.dll`, `wine.inf.in:419`), with an active build-patch
-  env override `HODLL` (`test-bylaws/dlls_wow64_syscall_c.patch:35-44`,
-  applied at `build-step-arm64ec.sh:378`). To use Box64: put `box64ec.dll` /
-  `wowbox64.dll` in system32 and set those registry values; or set
-  `HODLL=wowbox64.dll` for i386. Untested.
+  `page_size = 0x1000` and per-4 KB protection, but `get_host_page_vprot` ORs
+  the four entries per 16 KB host page and `mprotect_range` protects whole
+  host pages. Sub-page protection can leak, partial frees/unaligned bases can
+  fail, and Android disables kernel write-watch. Release ELFs are 16 KB LOAD
+  aligned (`0x4000`), except `wine-preloader` (`0x1000`, see below).
+- **Box64 interaction:** Box64 v0.4.6 PE DLLs hardcode `box64_pagesize = 4096`,
+  read Wine's 4096 `PageSize`, and map/protect through `Nt*VirtualMemory`; they
+  inherit Wine's sub-page limits. Untested on hardware.
+- **Build/release:** upstream `.github/workflows/build-proton.yml` (NDK r27d,
+  LLVM-MinGW 20250920, Termux sysroot, `--enable-archs=arm64ec,aarch64,i386
+  --with-mingw=clang --enable-wineandroid_drv=no --with-vulkan`). Release
+  `proton-11.0-3-20261229` has `proton-11.0-3-arm64ec.wcp` (119,112,401 B):
+  773 ARM64X PE DLLs in `aarch64-windows`, `i386-windows`, Bionic
+  `wineserver`/`ntdll.so` (RUNPATH `/data/data/com.termux/files/usr/lib`), no
+  translator DLLs, no `wineandroid.drv`. `.wcp` is Zstandard-compressed tar
+  (2,253 entries).
+- **Translator loading:** x64/ARM64EC `dlls/ntdll/loader.c` reads
+  `HKLM\Software\Microsoft\Wow64\amd64` default and loads
+  `C:\windows\system32\<value>`; no `HODLL64`. i386 `dlls/wow64/syscall.c`
+  reads `Wow64\x86`, plus active patch env override `HODLL`. Both registry
+  defaults name FEX DLLs, which the release does not ship; Box64 loading is
+  unproven on hardware.
 
 ### M3 Bionic smoke bundle and device runner (2026-12-31)
 
@@ -186,7 +150,7 @@ Android smoke-test bundle without rebuilding Wine:
 - `scripts/run-m3-device-smoke.sh` (mode 100755) accepts the extracted bundle
   directory and optional `ANDROID_SERIAL`, verifies `sha256.txt`, prints
   device ground truth first (`uname -a`, `getconf PAGE_SIZE`,
-  `ro.product.model`, Android SDK/release), extracts `.wcp` and
+  `ro.product.model`, Android SDK/release, `/dev/ntsync` presence), extracts `.wcp` and
   `prefixPack.txz` on the host, stages common PE files in prefix `system32` /
   `syswow64` plus `box64ec.dll` / `wowbox64.dll` in system32 and
   `lib/wine/aarch64-windows`, pushes to `/data/local/tmp/pocketnt-m3` (never
@@ -199,6 +163,58 @@ Android smoke-test bundle without rebuilding Wine:
 - No Android device is attached to this workspace; the bundle has not been
   run on a phone. Milestone 3 stays **Blocked** until real x64 and i386 `.exe`
   stdout is observed on an ARM64 Android device.
+
+## Upstream watcher and 2026 stack pins
+
+`config/upstreams.json` is the single source of truth for pinned tags/SHAs,
+licenses, milestones and channels. `scripts/check-upstreams.py` (stdlib only)
+checks each non-advisory entry against GitHub Releases (`--json` supported;
+writes `has_updates` to `GITHUB_OUTPUT`), logs exact HTTP/network errors as
+`CHECK_FAILED`, and never fakes `UP_TO_DATE`. `.github/workflows/upstream-watch.yml`
+runs weekly (Monday 12:00 UTC) and on `workflow_dispatch` with least privilege
+(`contents: read`, `issues: write`). If updates exist, it creates or updates one
+open issue titled `Upstream Component Updates Available` (`upstream-update`);
+otherwise it does nothing. It never commits, merges or pushes. Current verified
+targets: DXVK `v3.2.1` (target v3.2+), VKD3D-Proton `v3.2`, SDL3
+`release-3.4.22`, Box64 `v0.4.6`, FEX `FEX-2612.1`, proton-wine
+`proton-11.0-3-20261229`; Mesa 26.2+/27.0-devel (Turnip/PanVK) and
+ntsync-android are advisory. See [ROADMAP.md](ROADMAP.md).
+
+## Online Multiplayer & Networking checklist (M3/M5)
+
+- [ ] Android manifest/runtime prerequisites: `INTERNET` and
+  `ACCESS_NETWORK_STATE` permissions when the runtime ships in-app.
+- [ ] Wine/Bionic networking: DNS without a hardcoded `/etc/resolv.conf`
+  assumption; IPv4/IPv6 `getaddrinfo`; system/bundled CA certificate store for
+  HTTPS/TLS (store logins, patchers, cloud saves, matchmaking APIs).
+- [ ] UDP/socket stability: PocketNT v0.5.6 parity (#876/#961) so unread UDP
+  datagrams and long-lived lobbies do not freeze or break later sends.
+- [ ] Local smoke plan after M3 device smoke passes: minimal loopback TCP/UDP
+  plus DNS and HTTPS check under Wine.
+- [ ] Honest boundary: covers standard online games, co-op, LAN, and titles
+  whose developers officially opt into Proton/Linux anti-cheat; does not
+  bypass kernel-level anti-cheat (use Moonlight/Sunshine PC streaming).
+
+## Windows 11-style desktop shell & UX
+
+Original, clean Windows 11-style desktop on Wine's virtual desktop; no Microsoft
+ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
+[ROADMAP.md](ROADMAP.md).
+
+- Shell: centered taskbar with tray/clock/battery/network, Start menu and pinned
+  apps/games, desktop icons and right-click menu, Alt+Tab, minimize/maximize/
+  resize, edge window snapping (#799), dark/light theme toggle.
+- Utilities: file explorer for app-private `C:\` plus user-selected
+  Downloads/SAF folder (never execute from `/sdcard`); Settings/Control Panel
+  (resolution, 120 Hz, FPS cap, driver/translator selector, per-game profiles,
+  audio, language/keyboard); live Task Manager/perf overlay (CPU, RAM, GPU API,
+  FPS, thermals); shared Android <-> Windows clipboard.
+- Input/display: full keyboard with Alt+Shift switching (#721), touchpad/pointer
+  with drag/scroll, XInput + DirectInput gamepads, optional external display /
+  DeX-style mode.
+- Ergonomics: `.exe`/`.msi` installer launcher, shortcut creation, Wine prefix
+  backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
+  fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
 
 ## PocketNT v0.5.6 Feature Parity Target
 
@@ -217,7 +233,7 @@ Issue numbers refer to the upstream PocketNT tracker.
 | M3 | Cheaper inter-thread signals (#962) | Not started; translator/Wine host absent. |
 | M3 | Modern ARM big-core tuning (#963) | Not started; Box64 v0.4.6 is pinned, no CPU tuning yet. |
 | M3 | UDP error handling (#876/#961) | Not started. |
-| M4 | GPU D3D9 + D3D11 + OpenGL paths | Not started; DXVK v2.7.1 is planned, no D3D code yet. |
+| M4 | GPU D3D9 + D3D11 + OpenGL paths | Not started; DXVK 3.2+ and VKD3D-Proton 3.2 are planned, no D3D code yet. |
 | M4 | Persistent shader cache (#789) | Not started. |
 | M4 | Async/deduped command submission (#790) | Not started. |
 | M4 | Native ARM64 graphics/sound drivers (#791) | Partial: M2 loads native Vulkan/Turnip on Android; no audio. |
@@ -236,132 +252,63 @@ guest code is in this repo. No fake stubs.
 **Goal.** Run real x86_64 and i386 Windows `.exe` files and Windows PE DLLs on
 Android `arm64-v8a` inside Wine:
 
-- **Core ABI:** Wine (ARM64EC + new WoW64). Wine handles syscalls and unixcalls
-  natively on ARM64. Android Vulkan stays native through Wine's Vulkan bridge
-  and the app's `VK_KHR_android_surface` / `VK_KHR_swapchain` path. Wine has an
-  ARM64EC PE side (Microsoft's ARM64 ABI that can call and be called by x64
-  code). New WoW64 lives in PE modules (`wow64.dll`, `wow64win.dll`,
-  `wow64cpu.dll`); no 32-bit Unix libraries.
-- **Primary 16 KB-capable translator target:** Box64 v0.4.6
-  (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) as Windows PE DLLs: Box64EC
-  (`box64ec.dll`, x64 via ARM64EC) + WoWBox64 (`wowbox64.dll`, i386).
-- **Secondary 4 KB-kernel backend:** FEX as Windows PE DLLs:
-  `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL).
-  FEX supports only 4 KB host pages. 16 KB kernels cannot run FEX natively and
-  route to Box64EC/WoWBox64. Box64 v0.4.6 cautions that its 16 KB support is
-  workarounds, not full 4 KB page emulation, so not 100% of 4 KB games are
-  expected to work on 16 KB yet.
-- **Milestone 4 alignment:** DXVK Windows PE DLLs: `arm64ec`/`x64` in
-  `system32`, `x86` in `syswow64`, matching the Wine ABI.
-- **Android rules:** all Android-side native `.so` libs and APK zip entries
-  stay 16 KB-aligned (`-Wl,-z,max-page-size=16384`). Gate at run time on
-  `sysconf(_SC_PAGESIZE)`.
-- Translators are Windows PE DLLs loaded by new WoW64. Not Linux ELF processes.
-  No `FEXServer`, no Linux rootfs.
+- **Core ABI:** Wine ARM64EC + new WoW64 PE modules (`wow64.dll`,
+  `wow64win.dll`, `wow64cpu.dll`); no 32-bit Unix libraries. Android Vulkan
+  stays native through `VK_KHR_android_surface` / `VK_KHR_swapchain`.
+- **Primary translator:** Box64 v0.4.6 (`box64ec.dll` for x64, `wowbox64.dll`
+  for i386), MIT.
+- **Secondary translator:** FEX-2612.1 (`libarm64ecfex.dll` via HODLL64,
+  `libwow64fex.dll` via HODLL), MIT, 4 KB kernels only; 16 KB kernels route to
+  Box64EC/WoWBox64.
+- **Milestone 4 alignment:** DXVK 3.2+ (Zlib) and VKD3D-Proton 3.2 (LGPL-2.1)
+  PE DLLs: `arm64ec`/`x64` in `system32`, `x86` in `syswow64`.
+- **Android rules:** all Android-side `.so` files and APK zip entries stay
+  16 KB-aligned (`-Wl,-z,max-page-size=16384`); gate at runtime on
+  `sysconf(_SC_PAGESIZE)`; app-private load paths only.
 
-**Layers.** App + `libpocketnt_gpu_vk.so` (Android ELF `.so`, `arm64-v8a`,
-16 KB LOAD alignment) owns the window/swapchain (proved on emulator). Wine Unix
-layer (to port to bionic; Android ELF `.so`, 16 KB LOAD alignment) is the only
-layer calling bionic/NDK APIs and must map 4 KB Windows pages on a 16 KB host.
-Wine PE side + new WoW64 (Windows PE, ARM64EC) is the core ABI with native
-ARM64 syscalls/unixcalls and loads the translator PE DLLs. Wine's Vulkan bridge
-keeps Android Vulkan native and forwards DXVK (M4) calls. DXVK is Milestone 4
-only: Windows PE DLLs, `arm64ec`/`x64` in `system32`, `x86` in `syswow64`.
+**Hard rules.** (1) No fake stubs: real upstream source built in CI or absent.
+(2) No committed vendor binaries (APKs, DLLs, driver blobs, rootfs images) or
+secrets; build outputs stay in ignored `build/`. (3) 16 KB alignment for every
+Android `.so` and APK zip entry. (4) On 16 KB kernels route to Box64EC/WoWBox64
+(not FEX); no shim for 4 KB sub-page emulation. (5) CPU gate stays
+(`src/cpu-gate/`: ARMv8.0-A + FEAT_FP + FEAT_CRC32). (6) Shared storage
+(`/sdcard`, `/storage`, `/mnt`, `/media`, `/data/media`) stays blocked for
+loadable code. (7) Surface path must stay green. (8) Truthful status: M3 stays
+**Blocked** until real gates pass.
 
-**Hard rules.**
+**Acceptance gates.** G1 Build all real components from pinned source in CI
+with 16 KB alignment. G2 Real x64/i386 console `.exe` files, compiled in CI and
+never committed, print expected stdout and exit codes under Box64 (and FEX on
+4 KB). G3 Real PE test DLL loads via `LoadLibrary`/`GetProcAddress`. G4 Page
+size/memory rules: NTSync only if present, no forbidden RWX JIT mapping, CPU
+gate reported. G5 Repo rules: no stubs/binaries/rootfs/secrets; modes and 16 KB
+alignment green. Smoke contract: one ASCII line and known exit code per `.exe`,
+assert exact stdout/exit code plus `+loaddll` evidence; failures are explicit,
+never replayed logs.
 
-1. No fake stubs: every module is real upstream source built in CI or absent.
-2. No committed vendor binaries (APKs, prebuilt Windows DLLs, driver blobs,
-   rootfs images) and no secrets. Build outputs stay in ignored `build/`.
-3. 16 KB rule: every Android-side native `.so` and every APK zip entry stays
-   16 KB-aligned (`-Wl,-z,max-page-size=16384`; uncompressed `.so` entries in
-   the APK). PE DLLs load through Wine, not the Android linker.
-4. 16 KB host pages: gate at run time on `sysconf(_SC_PAGESIZE)`. 16 KB kernels
-   cannot run FEX natively (issue #3496: 4 KB host pages only; 153 hardcoded
-   4096 sites in 43 files); route to Box64EC/WoWBox64. Box64 v0.4.6 does not
-   claim 100% of 4 KB games work on 16 KB yet. No shim.
-5. CPU gate stays (`src/cpu-gate/`: ARMv8.0-A + FEAT_FP + FEAT_CRC32). Preflight
-   only; re-check against ARM64EC and the translator.
-6. Load paths: app-private storage only. Shared storage (`/sdcard`, `/storage`,
-   `/mnt`, `/media`, `/data/media`) stays blocked for loadable code.
-7. Surface path: `VK_KHR_android_surface` + `VK_KHR_swapchain` must stay green
-   (the app's on-screen triangle proves it).
-8. Truthful status: Milestone 3 stays **Blocked** until the gates pass with
-   real code.
+**Open blockers.**
 
-**Acceptance gates for Milestone 3.** A gate passes only with real code and
-real runs:
-
-- G1 Build. Wine ARM64EC + new WoW64 PE modules, Wine Unix libraries, Box64
-  v0.4.6 PE DLLs (`box64ec.dll`, `wowbox64.dll`), and FEX PE DLLs
-  (`libarm64ecfex.dll`, `libwow64fex.dll`) build from pinned source in CI;
-  Android `.so` files and APK zip entries are 16 KB-aligned.
-- G2 Guest `.exe`. Real x86_64 and i386 console `.exe` files, built from source
-  in CI (never committed), run under Wine ARM64EC/new WoW64 with each backend's
-  real PE DLLs, print expected stdout, and return exit codes (smoke-test
-  contract below).
-- G3 PE DLL load. A real Windows PE test DLL, built from source in CI, loads in
-  the same process (`LoadLibrary`/`GetProcAddress`) and returns expected
-  results.
-- G4 Page-size rules and memory. The run checks `sysconf(_SC_PAGESIZE)`. On a
-  16 KB kernel it uses Box64EC/WoWBox64 (not FEX), has no RWX JIT mapping that
-  Android blocks, and reports the CPU gate.
-- G5 Repo rules. No stubs, vendor binaries, rootfs images, or secrets; 16 KB
-  alignment, APK entry alignment, and script-mode checks stay green.
-
-After Milestone 3, Milestone 4 adds DXVK PE DLLs and a D3D11 triangle on the
-Android surface using the same PE load and surface path.
-
-**Future CI smoke-test contract (Milestone 3):**
-
-- Build one minimal x86_64 console `.exe` and one minimal i386 console `.exe`
-  from source in CI. Never commit them; keep output in ignored `build/`. Each
-  prints one known ASCII line to stdout and exits with a known code.
-- Run each `.exe` under Wine ARM64EC + new WoW64 on an ARM64 runner with one
-  backend at a time: Box64 primary (`box64ec.dll` for x86_64, `wowbox64.dll`
-  for i386); FEX secondary, 4 KB-kernel only (`libarm64ecfex.dll` for x86_64,
-  `libwow64fex.dll` for i386).
-- Assert exact stdout line, exact exit code, and log evidence that the expected
-  translator DLL loaded. Capture raw stdout, stderr, and exit status as build
-  artifacts. No stub DLLs, no replayed logs. A missing toolchain or Wine build
-  fails or skips with an explicit reason. Do not claim success without a real
-  run. Current x86_64 Android emulator CI cannot run ARM64EC/WoW64 PE DLLs, so
-  this needs new ARM64 CI capacity.
-
-**Open blockers (facts, not solved):**
-
-- GameNative `proton-wine` `ad1a826e` publishes an ARM64EC `.wcp`, but no
-  Android host in this repo runs it; the release ships no CPU translator DLLs,
-  disables `wineandroid.drv`, and needs GameNative's app runtime (X11 server,
-  `libandroid-sysvshm`, Vulkan) plus registry setup. Manual
-  `m3-bionic-bundle.yml` now stages the `.wcp` + Box64 DLLs + hello `.exe` +
-  Wow64 reg as `m3-bionic-smoke-bundle`, and `scripts/run-m3-device-smoke.sh`
-  is the adb runner, but it has not been run on hardware. The `.wcp`'s
-  `lib/wine/aarch64-unix/wine-preloader` is only 4 KB aligned (`0x1000`), so
-  the workflow's 16 KB ELF gate fails; dynamic ELFs also need Termux libraries
-  via RUNPATH `/data/data/com.termux/files/usr/lib` that a stock phone lacks.
-  The Android app sandbox, preloader execution on 16 KB pages, and 4 KB
-  Windows guest pages on a 16 KB host are unproven; no on-device run exists.
-- No translator PE DLL is committed or loaded by an Android host. Box64 v0.4.6
-  PE DLLs build on `ubuntu-22.04-arm` in `m3-box64-pe.yml`; `m3-wine-smoke.yml`
-  uses them on a Linux ARM64 host. FEX PE DLLs need LLVM-MinGW
-  `arm64ec-w64-mingw32-*` and `aarch64-w64-mingw32-*` on an ARM64 host; this
-  x86_64 host has neither. FEX supports only 4 KB host pages.
-- Box64 v0.4.6 PE DLLs set `box64_pagesize = 4096` and delegate memory
-  mapping/protection to Wine (`Nt*VirtualMemory`); the non-4K workarounds are
-  in the Linux Box64 executable path. Wine's `ad1a826e` handling merges 4 KB
-  guest protections per 16 KB host page (OR union), so sub-page protection,
-  guard, and write-watch granularity is not fully emulated. Real 16 KB
-  behavior with Box64 DLLs is unproven.
-- GameNative x64/ARM64EC translator selection is registry-only (no `HODLL64`);
-  i386 supports `HODLL` (active patch) or the `Wow64\x86` registry value. No
-  source or release evidence shows this Wine loading `box64ec.dll` /
-  `wowbox64.dll`; both registry defaults name FEX DLLs, which the release does
-  not ship.
-- No Windows `.exe` or PE test DLL is committed. CI builds the two smoke
-  `.exe` files from `tests/m3-smoke/` sources (run `53027783920` passed on
-  Linux ARM64); the G3 PE test DLL is still absent.
-- DXVK (Milestone 4) is not integrated. `src/translator/` has notes only.
+- `proton-wine` `ad1a826e` `.wcp` has no Android host in this repo, ships no
+  translator DLLs, disables `wineandroid.drv`, and needs X11/server,
+  `libandroid-sysvshm`, Vulkan, and registry setup. Manual
+  `m3-bionic-bundle.yml` and `scripts/run-m3-device-smoke.sh` exist, but no
+  hardware run has been done. `lib/wine/aarch64-unix/wine-preloader` is only
+  4 KB aligned (`0x1000`), so the workflow's 16 KB gate fails; dynamic ELFs
+  need Termux libraries via RUNPATH `/data/data/com.termux/files/usr/lib` that
+  a stock phone lacks. App sandbox, preloader execution on 16 KB pages, and
+  4 KB guest pages on a 16 KB host are unproven.
+- No translator PE DLL is loaded by an Android host. Box64 DLLs build in
+  `m3-box64-pe.yml`; `m3-wine-smoke.yml` proves them on a Linux ARM64 host.
+  FEX PE DLLs need LLVM-MinGW ARM64EC/AArch64 toolchains; this x86_64 host has
+  neither. FEX supports only 4 KB host pages.
+- Box64 v0.4.6 PE DLLs hardcode `box64_pagesize = 4096` and delegate mapping
+  to Wine; Wine's `ad1a826e` OR-merges 4 KB guest protections per 16 KB host
+  page, so sub-page protection/guard/write-watch is not fully emulated.
+- Translator selection is registry-only for x64/ARM64EC (no `HODLL64`); i386
+  supports `HODLL` (active patch) or `Wow64\x86`. Release evidence does not
+  show this Wine loading Box64 DLLs; defaults name FEX DLLs, which are absent.
+- No Windows `.exe` or PE test DLL is committed; the G3 PE test DLL is still
+  absent. DXVK 3.2+, VKD3D-Proton 3.2, and SDL3 are not integrated.
 
 ## Historical Milestone 3 spike evidence
 

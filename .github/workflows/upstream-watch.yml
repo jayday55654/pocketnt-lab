@@ -1,0 +1,114 @@
+name: Upstream Watch
+
+on:
+  schedule:
+    - cron: '0 12 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  upstream-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check pinned upstream releases
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/check-upstreams.py --json > upstream-results.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          data = json.loads(Path("upstream-results.json").read_text(encoding="utf-8"))
+          results = data["results"]
+          lines = [
+              "# Upstream component check",
+              "",
+              "| Component | Pinned version | Latest upstream version | Status | Release URL |",
+              "| --- | --- | --- | --- | --- |",
+          ]
+          for item in results:
+              name = item["name"]
+              if item.get("repo"):
+                  name += f" (`{item['repo']}`)"
+              latest = item["latest_tag"] or "-"
+              url = item["latest_release_url"] or ""
+              url_cell = f"[release]({url})" if url else "-"
+              lines.append(
+                  f"| {name} | `{item['pinned_tag']}` | `{latest}` | {item['status']} | {url_cell} |"
+              )
+          failures = [item for item in results if item["status"] == "CHECK_FAILED"]
+          if failures:
+              lines.extend(["", "## Check failures", ""])
+              for item in failures:
+                  lines.append(f"- **{item['name']}**: {item['error']}")
+          summary = "\n".join(lines) + "\n"
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as fh:
+                  fh.write(summary)
+          print(summary)
+
+          updates = [item for item in results if item["status"] == "UPDATE_AVAILABLE"]
+          if updates:
+              body = [
+                  "The weekly upstream check found component updates. This issue is updated in place; no bump is committed automatically.",
+                  "",
+                  f"Checked at `{data['generated_at']}` against `config/upstreams.json`.",
+                  "",
+                  "## Outdated components",
+                  "",
+                  "| Component | Pinned tag | Latest tag | Release notes |",
+                  "| --- | --- | --- | --- |",
+              ]
+              for item in updates:
+                  body.append(
+                      f"| {item['name']} (`{item['repo']}`) | `{item['pinned_tag']}` | `{item['latest_tag']}` | {item['latest_release_url']} |"
+                  )
+              body.extend(
+                  [
+                      "",
+                      "## Update checklist",
+                      "",
+                      "- [ ] Verify the new tag and commit SHA; bump `pinned_tag` and `pinned_sha` in `config/upstreams.json`.",
+                      "- [ ] Rebuild and verify affected artifacts in temp/build directories; never commit binaries, `.exe`, `.dll`, `.wcp`, or build outputs.",
+                      "- [ ] Run all 4 main CI jobs (`verify`, `android`, `emulator`, `emulator-16k`) and the M3 Bionic smoke tests on a device.",
+                      "- [ ] Merge only if every check is green. Never auto-merge or auto-push unverified upstream bumps.",
+                  ]
+              )
+              if failures:
+                  details = ", ".join(
+                      f"**{item['name']}** ({item['error']})" for item in failures
+                  )
+                  body.extend(
+                      ["", "Check failures in this run (resolve before trusting the report): " + details]
+                  )
+              Path("upstream-issue.md").write_text("\n".join(body) + "\n", encoding="utf-8")
+          else:
+              Path("upstream-issue.md").write_text("", encoding="utf-8")
+          PY
+      - name: Create or update the single tracking issue
+        if: steps.check.outputs.has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh label list --limit 100 --json name --jq '.[].name' | grep -Fxq 'upstream-update'; then
+            gh label create upstream-update --color 0e8a16 --description "Automated upstream component update report"
+          fi
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+            --jq '.[] | select(.title == "Upstream Component Updates Available") | .number' | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --title "Upstream Component Updates Available" --add-label upstream-update --body-file upstream-issue.md
+            echo "Updated issue #$existing"
+          else
+            gh issue create --title "Upstream Component Updates Available" --label upstream-update --body-file upstream-issue.md
+          fi

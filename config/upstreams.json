@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-12-31",
+  "notes": "Single source of truth for pinned upstream components. pinned_sha is null until a SHA is verified and integrated. Advisory entries have no single GitHub release feed and are tracked manually. The watcher never commits, merges, or pushes bumps.",
+  "components": [
+    {
+      "id": "box64",
+      "name": "Box64",
+      "repo": "ptitSeb/box64",
+      "pinned_tag": "v0.4.6",
+      "pinned_sha": "585183f5d39a8d19a62ca65f8f7ac8d5acda6703",
+      "license": "MIT",
+      "milestone": "M3",
+      "update_channel": "stable",
+      "advisory": false
+    },
+    {
+      "id": "fex",
+      "name": "FEX-Emu",
+      "repo": "FEX-Emu/FEX",
+      "pinned_tag": "FEX-2612.1",
+      "pinned_sha": "89de358992ff7d14a789010f320d067866d9697d",
+      "license": "MIT",
+      "milestone": "M3 (optional 4 KB backend)",
+      "update_channel": "stable",
+      "advisory": false
+    },
+    {
+      "id": "proton-wine",
+      "name": "GameNative proton-wine",
+      "repo": "GameNative/proton-wine",
+      "pinned_tag": "proton-11.0-3-20261229",
+      "pinned_sha": "ad1a826e2c9932c0a4478450ffecf8ba79245e52",
+      "license": "LGPL-2.1-or-later",
+      "milestone": "M3",
+      "update_channel": "stable",
+      "advisory": false
+    },
+    {
+      "id": "dxvk",
+      "name": "DXVK",
+      "repo": "doitsujin/dxvk",
+      "pinned_tag": "v3.2.1",
+      "pinned_sha": null,
+      "license": "Zlib",
+      "milestone": "M4",
+      "update_channel": "stable",
+      "target": "v3.2+",
+      "advisory": false
+    },
+    {
+      "id": "vkd3d-proton",
+      "name": "VKD3D-Proton",
+      "repo": "HansKristian-Work/vkd3d-proton",
+      "pinned_tag": "v3.2",
+      "pinned_sha": null,
+      "license": "LGPL-2.1",
+      "milestone": "M4",
+      "update_channel": "stable",
+      "target": "v3.2",
+      "advisory": false
+    },
+    {
+      "id": "sdl3",
+      "name": "SDL3",
+      "repo": "libsdl-org/SDL",
+      "pinned_tag": "release-3.4.22",
+      "pinned_sha": null,
+      "license": "Zlib",
+      "milestone": "M5",
+      "update_channel": "stable",
+      "target": "SDL3 3.4.x",
+      "advisory": false
+    },
+    {
+      "id": "mesa-turnip-panvk",
+      "name": "Mesa Turnip / PanVK",
+      "repo": null,
+      "pinned_tag": "27.0-devel (26.2+ tracking)",
+      "pinned_sha": null,
+      "license": "MIT",
+      "milestone": "M2/M4",
+      "update_channel": "stable",
+      "advisory": true,
+      "tracking_url": "https://gitlab.freedesktop.org/mesa/mesa/-/tags",
+      "note": "Advisory: no single GitHub release repository. Track Mesa 26.2+ stable and 27.0-devel tags manually for custom Turnip (Adreno) and PanVK (Mali) ICDs."
+    },
+    {
+      "id": "ntsync-android",
+      "name": "ntsync-android",
+      "repo": "GameNative/ntsync-android",
+      "pinned_tag": "v0.2.0",
+      "pinned_sha": null,
+      "license": "LGPL-3.0",
+      "milestone": "M3",
+      "update_channel": "stable",
+      "advisory": true,
+      "tracking_url": "https://github.com/GameNative/ntsync-android",
+      "note": "Advisory: no GitHub Releases; v0.2.0 is the newest observed tag. Kernel-gated NTSync on 6.12/6.14+ kernels with standard Wine sync fallback."
+    }
+  ]
+}

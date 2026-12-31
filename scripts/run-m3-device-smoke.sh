@@ -112,6 +112,7 @@ run_gt "$LOG_DIR/device-page-size.txt" "getconf PAGE_SIZE"
 run_gt "$LOG_DIR/device-model.txt" "getprop ro.product.model"
 run_gt "$LOG_DIR/device-sdk.txt" "getprop ro.build.version.sdk"
 run_gt "$LOG_DIR/device-release.txt" "getprop ro.build.version.release"
+run_gt "$LOG_DIR/device-ntsync.txt" "if [ -e /dev/ntsync ]; then echo '/dev/ntsync=present'; else echo '/dev/ntsync=absent'; fi"
 echo
 
 PAGE_SIZE="$(grep -E '^[0-9]+$' "$LOG_DIR/device-page-size.txt" | head -n 1 || true)"
