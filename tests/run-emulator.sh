@@ -19,11 +19,14 @@ esac
 
 APK="${APK:-build/apk-emu/pocketnt-lab-debug.apk}"
 SCREEN="${SCREEN:-build/apk-emu/screen.raw}"
+PNG="${PNG:-build/apk-emu/screen.png}"
 CHECK_LOG="${CHECK_LOG:-build/apk-emu/screen-check.log}"
 LOGCAT="${LOGCAT:-build/apk-emu/pocketnt-logcat.txt}"
+ALIVE_WAIT="${ALIVE_WAIT:-10}"
 
 status=""
 screen_result="not run"
+alive_result="not run"
 summary_written=0
 
 write_summary() {
@@ -39,13 +42,20 @@ write_summary() {
       echo "- PocketNT line: missing"
     fi
     echo "- Screen check: $screen_result"
+    echo "- App alive after ${ALIVE_WAIT}s: $alive_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
-    echo "- Artifact files: screen.raw, screen-check.log, pocketnt-logcat.txt"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
+
+capture_artifacts() {
+  adb logcat -d -s PocketNT:I > "$LOGCAT" 2>/dev/null || true
+  adb exec-out screencap -p > "$PNG" 2>/dev/null || true
+  [ -s "$PNG" ] || rm -f "$PNG"
+}
 
 adb install -r "$APK"
 adb shell svc power stayon true || true
@@ -63,6 +73,7 @@ done
 adb logcat -d -s PocketNT:I | tee "$LOGCAT" || true
 if [ -z "$status" ]; then
   echo "FAIL: missing PocketNT status line: $PATTERN" >&2
+  capture_artifacts
   exit 1
 fi
 echo "status line: $status"
@@ -100,5 +111,23 @@ if [ "$screen_ok" -ne 1 ]; then
   echo "FAIL: app screen not visible after 15 attempts" >&2
   adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
   adb logcat -d -s PocketNT:I | tail -n 5 || true
+  capture_artifacts
   exit 1
 fi
+
+sleep "$ALIVE_WAIT"
+pid="$(adb shell pidof com.pocketnt.lab | tr -d '\r' || true)"
+focus="$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)"
+if [ -n "$pid" ] && echo "$focus" | grep -q "com.pocketnt.lab" &&
+   ! echo "$focus" | grep -q "Application Not Responding"; then
+  alive_result="PASS"
+else
+  alive_result="FAIL"
+fi
+capture_artifacts
+if [ "$alive_result" != "PASS" ]; then
+  echo "FAIL: app not alive after ${ALIVE_WAIT}s: pid='$pid' focus='$focus'" >&2
+  adb logcat -d -s PocketNT:I | tail -n 5 || true
+  exit 1
+fi
+echo "app alive after ${ALIVE_WAIT}s: pid=$pid"

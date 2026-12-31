@@ -79,6 +79,7 @@ jobs:
         with:
           name: emulator-screen
           path: |
+            build/apk-emu/screen.png
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
@@ -119,6 +120,7 @@ jobs:
         with:
           name: emulator-16k-screen
           path: |
+            build/apk-emu/screen.png
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
