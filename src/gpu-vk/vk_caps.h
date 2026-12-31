@@ -6,10 +6,16 @@ extern "C" {
 /* Result of the Vulkan capability probe and ICD selection. */
 typedef struct PocketntVkCaps {
   int status;                 /* 0 = ready, negative = error */
-  char provider[24];          /* adreno, panvk, xclipse, powervr, swiftshader, vendor, system, custom */
+  char provider[24];          /* adreno, panvk, xclipse, powervr, swiftshader, vendor, system, custom, turnip */
   char path[192];             /* ICD path or libvulkan.so */
   char driver[96];            /* driver name, or ro.hardware.vulkan when unnamed */
   char device[96];            /* VkPhysicalDeviceProperties.deviceName */
+  char vendor[32];            /* GPU vendor name from vendorID (qualcomm, arm, ...) */
+  char gpu_family[16];        /* adreno, mali, xclipse, powervr, swiftshader, unknown */
+  char fallback_reason[160];  /* why the preferred provider was not used, or "none" */
+  unsigned int vendor_id;
+  unsigned int device_id;
+  unsigned int driver_id;
   unsigned int api_major;
   unsigned int api_minor;
   unsigned int api_patch;
@@ -18,6 +24,11 @@ typedef struct PocketntVkCaps {
   int dmabuf;                 /* VK_EXT_external_memory_dma_buf */
   int gpl;                    /* VK_EXT_graphics_pipeline_library */
   int graphics_queue;
+  int android_surface;        /* VK_KHR_surface + VK_KHR_android_surface */
+  int single_process;         /* android_surface && graphics_queue */
+  int cross_process;          /* external memory fd + dma_buf (cross-process sharing only) */
+  int software;               /* VK_PHYSICAL_DEVICE_TYPE_CPU (SwiftShader/lavapipe) */
+  int turnip_installed;       /* user Turnip driver found and passed ELF checks */
   long host_page_bytes;
   int requires_16k_shim;
 } PocketntVkCaps;
@@ -27,6 +38,13 @@ int pocketnt_vk_triangle_run(char* report, int cap);
 const char* pocketnt_vk_abi_name(void);
 int pocketnt_vk_abi_bits(void);
 const char* pocketnt_vk_status_text(int status);
+
+/* App-private data dirs used to install and load user Turnip ZIP drivers. */
+void pocketnt_vk_set_data_dirs(const char* internal_dir, const char* external_dir);
+/* Optional explicit Turnip ZIP path (probe tests). Empty clears the override. */
+void pocketnt_vk_turnip_source(const char* zip_path);
+/* Imports/validates the Turnip ZIP. Returns 0 when a driver is ready. */
+int pocketnt_vk_turnip_prepare(char* report, int cap);
 
 #ifdef __cplusplus
 }

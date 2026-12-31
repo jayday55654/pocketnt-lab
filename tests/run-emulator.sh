@@ -25,12 +25,16 @@ LOGCAT="${LOGCAT:-build/apk-emu/pocketnt-logcat.txt}"
 PROBE="${PROBE:-build/apk-emu/pocketnt_probe}"
 PROBE_LIB="${PROBE_LIB:-build/apk-emu/libpocketnt_gpu_vk.so}"
 VK_PROBE_LOG="${VK_PROBE_LOG:-build/apk-emu/vk-probe.log}"
+NEG_LOG="${NEG_LOG:-build/apk-emu/vk-probe-negative.log}"
+BAD_ICD="${BAD_ICD:-build/apk-emu/libpocketnt_bad_icd.so}"
+BAD_ICD_4K="${BAD_ICD_4K:-build/apk-emu/libpocketnt_bad_icd_4k.so}"
 ALIVE_WAIT="${ALIVE_WAIT:-10}"
 
 status=""
 screen_result="not run"
 alive_result="not run"
 vk_result="not run"
+negative_result="not run"
 summary_written=0
 
 write_summary() {
@@ -48,10 +52,11 @@ write_summary() {
     echo "- Screen check: $screen_result"
     echo "- App alive after ${ALIVE_WAIT}s: $alive_result"
     echo "- Vulkan triangle: $vk_result"
+    echo "- Negative ICD fallback: $negative_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt, vk-probe.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -60,6 +65,24 @@ capture_artifacts() {
   adb logcat -d -s PocketNT:I > "$LOGCAT" 2>/dev/null || true
   adb exec-out screencap -p > "$PNG" 2>/dev/null || true
   [ -s "$PNG" ] || rm -f "$PNG"
+}
+
+run_negative_case() {
+  local name="$1" envs="$2" pattern="$3" out="" rc=0
+  out="$(adb shell "LD_LIBRARY_PATH=/data/local/tmp $envs /data/local/tmp/pocketnt_probe" 2>&1 | tr -d '\r')" || rc=$?
+  {
+    echo "== $name (rc=$rc) =="
+    echo "$out"
+  } >> "$NEG_LOG"
+  if [ "$rc" -ne 0 ] || ! grep -q "PocketNT vk: status=0" <<<"$out" ||
+     ! grep -q "PocketNT triangle: PASS" <<<"$out" ||
+     ! grep -qF "$pattern" <<<"$out"; then
+    echo "FAIL: negative ICD case '$name' did not fall back cleanly (rc=$rc)" >&2
+    echo "$out" >&2
+    return 1
+  fi
+  echo "negative case ok: $name"
+  return 0
 }
 
 adb install -r "$APK"
@@ -159,7 +182,49 @@ else
   echo "Vulkan probe binary not found; skipping"
   vk_result="NOT RUN"
 fi
+
+negative_rc=0
+if [ "$vk_result" = "PASS" ]; then
+  if [ -f "$BAD_ICD" ] && [ -f "$BAD_ICD_4K" ]; then
+    : > "$NEG_LOG"
+    adb push "$BAD_ICD" /data/local/tmp/libpocketnt_bad_icd.so > /dev/null 2>&1 || true
+    adb push "$BAD_ICD_4K" /data/local/tmp/libpocketnt_bad_icd_4k.so > /dev/null 2>&1 || true
+    adb shell 'printf "not an elf" > /data/local/tmp/pocketnt_bad_icd.bin; printf "not a zip" > /data/local/tmp/pocketnt_bad_turnip.zip; rm -rf /data/local/tmp/pocketnt-data' || true
+    negative_ok=1
+    run_negative_case "corrupt-icd" \
+      "POCKETNT_VK_ICD=/data/local/tmp/pocketnt_bad_icd.bin" \
+      'fallback_reason="custom=not a valid ELF64 file"' || negative_ok=0
+    run_negative_case "bad-icd-init" \
+      "POCKETNT_VK_ICD=/data/local/tmp/libpocketnt_bad_icd.so" \
+      'fallback_reason="custom=ICD interface negotiation failed"' || negative_ok=0
+    run_negative_case "four-k-icd" \
+      "POCKETNT_VK_ICD=/data/local/tmp/libpocketnt_bad_icd_4k.so" \
+      'fallback_reason="custom=bad 16K ELF alignment"' || negative_ok=0
+    run_negative_case "sdcard-icd" \
+      "POCKETNT_VK_ICD=/sdcard/pocketnt_evil.so" \
+      'fallback_reason="custom=blocked shared-storage path"' || negative_ok=0
+    run_negative_case "corrupt-turnip-zip" \
+      "POCKETNT_DATA_DIR=/data/local/tmp/pocketnt-data POCKETNT_TURNIP_ZIP=/data/local/tmp/pocketnt_bad_turnip.zip" \
+      'PocketNT turnip: NONE' || negative_ok=0
+    cat "$NEG_LOG" || true
+    if [ "$negative_ok" -eq 1 ]; then
+      negative_result="PASS"
+    else
+      negative_result="FAIL"
+      negative_rc=1
+    fi
+  else
+    echo "FAIL: negative ICD fixtures missing ($BAD_ICD, $BAD_ICD_4K)" >&2
+    negative_result="FAIL"
+    negative_rc=1
+  fi
+elif [ "$vk_result" = "NOT RUN" ]; then
+  negative_result="NOT RUN"
+fi
 capture_artifacts
 if [ "$probe_rc" -ne 0 ]; then
+  exit 1
+fi
+if [ "$negative_rc" -ne 0 ]; then
   exit 1
 fi

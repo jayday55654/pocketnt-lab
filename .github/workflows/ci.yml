@@ -14,22 +14,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
       - name: Install Android NDK r27c
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
       - name: Build arm64-v8a library
         run: ./scripts/build-pocketnt-lab.sh build/android
       - name: Check 16KB LOAD alignment
-        run: |
-          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          aligns=$("$readelf" -lW build/android/libpocketnt_gpu_vk.so | awk '$1 == "LOAD" { print $NF }')
-          [ -n "$aligns" ] || { echo "no LOAD segments found"; exit 1; }
-          for a in $aligns; do
-            echo "LOAD align: $a"
-            (( a >= 16384 && a % 16384 == 0 )) || { echo "FAIL: LOAD segment not aligned to 16KB: $a"; exit 1; }
-          done
+        run: ./tests/ci-check.sh so-align build/android
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
@@ -53,11 +54,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
       - name: Install Android NDK r27c
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64'
@@ -84,6 +93,7 @@ jobs:
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
+            build/apk-emu/vk-probe-negative.log
           if-no-files-found: ignore
   emulator-16k:
     runs-on: ubuntu-latest
@@ -95,11 +105,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
       - name: Install Android NDK r27c
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis_ps16k;x86_64'
@@ -126,4 +144,5 @@ jobs:
             build/apk-emu/screen-check.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
+            build/apk-emu/vk-probe-negative.log
           if-no-files-found: ignore

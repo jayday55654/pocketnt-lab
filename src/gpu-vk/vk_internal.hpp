@@ -18,7 +18,11 @@ struct Core {
   bool system_loader = false;
 };
 
-int core_create(const Candidate& candidate, Core* core);
+/* Creates instance/physical device. On failure writes a short reason to why. */
+int core_create(const Candidate& candidate, Core* core, char* why, int why_cap);
+inline int core_create(const Candidate& candidate, Core* core) {
+  return core_create(candidate, core, nullptr, 0);
+}
 void core_destroy(Core* core);
 
 }  // namespace pocketnt::vk

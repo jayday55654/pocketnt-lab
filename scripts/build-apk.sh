@@ -19,17 +19,37 @@ if [ -z "$SDK" ] || [ ! -d "$BT" ] || [ ! -f "$ANDROID_JAR" ]; then
   exit 1
 fi
 
+TARGETS="pocketnt_app pocketnt_gpu_vk pocketnt_probe"
+case "$ABI" in
+  arm64-v8a) TARGETS="$TARGETS main_hook hook_impl" ;;
+  x86_64) TARGETS="$TARGETS pocketnt_bad_icd pocketnt_bad_icd_4k" ;;
+esac
+
 cmake -S . -B "$BUILD_DIR/native" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK_PATH/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="$PLATFORM"
-cmake --build "$BUILD_DIR/native" -j --target pocketnt_app pocketnt_gpu_vk pocketnt_probe
+cmake --build "$BUILD_DIR/native" -j --target $TARGETS
 cp "$BUILD_DIR/native/pocketnt_probe" "$BUILD_DIR/pocketnt_probe"
 cp "$BUILD_DIR/native/libpocketnt_gpu_vk.so" "$BUILD_DIR/libpocketnt_gpu_vk.so"
+if [ "$ABI" = "x86_64" ]; then
+  cp "$BUILD_DIR/native/libpocketnt_bad_icd.so" "$BUILD_DIR/libpocketnt_bad_icd.so"
+  cp "$BUILD_DIR/native/libpocketnt_bad_icd_4k.so" "$BUILD_DIR/libpocketnt_bad_icd_4k.so"
+fi
 
 STAGE="$BUILD_DIR/stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib/$ABI"
 cp "$BUILD_DIR/native/libpocketnt_app.so" "$BUILD_DIR/native/libpocketnt_gpu_vk.so" "$STAGE/lib/$ABI/"
+if [ "$ABI" = "arm64-v8a" ]; then
+  for hook in libmain_hook.so libhook_impl.so; do
+    if [ ! -f "$BUILD_DIR/native/adrenohooks/$hook" ]; then
+      echo "missing adrenotools hook: $hook" >&2
+      exit 1
+    fi
+    cp "$BUILD_DIR/native/adrenohooks/$hook" "$STAGE/lib/$ABI/"
+    cp "$BUILD_DIR/native/adrenohooks/$hook" "$BUILD_DIR/$hook"
+  done
+fi
 
 "$BT/aapt2" compile --dir app/res -o "$BUILD_DIR/res.zip"
 "$BT/aapt2" link -o "$BUILD_DIR/unsigned.apk" \

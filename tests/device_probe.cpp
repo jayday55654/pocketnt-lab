@@ -51,22 +51,37 @@ int main() {
               pocketnt_vk_abi_name(), pocketnt_vk_abi_bits(), page,
               page > 4096 ? 1 : 0, align, elf16k ? "yes" : "no");
 
+  char treport[192] = {};
+  int trc = pocketnt_vk_turnip_prepare(treport, sizeof(treport));
+  std::printf("PocketNT turnip: %s (%s)\n", trc == 0 ? "READY" : "NONE",
+              treport[0] ? treport : "no Turnip ZIP installed");
+
   int rc = pocketnt_vk_probe_caps(&caps);
   if (rc != 0) {
-    std::printf("PocketNT vk: status=%d (%s) page=%ld shim=%d\n", caps.status,
-                pocketnt_vk_status_text(caps.status), caps.host_page_bytes,
-                caps.requires_16k_shim);
+    std::printf("PocketNT vk: status=%d (%s) page=%ld shim=%d family=%s "
+                "fallback_reason=\"%s\"\n",
+                caps.status, pocketnt_vk_status_text(caps.status),
+                caps.host_page_bytes, caps.requires_16k_shim,
+                caps.gpu_family[0] ? caps.gpu_family : "unknown",
+                caps.fallback_reason[0] ? caps.fallback_reason : "none");
     std::printf("PocketNT triangle: SKIP no Vulkan backend\n");
     std::fflush(stdout);
     return elf16k ? 2 : 1;
   }
 
   std::printf("PocketNT vk: status=0 provider=%s path=%s driver=\"%s\" device=\"%s\" "
-              "api=%u.%u.%u bcn=%d extmem_fd=%d dmabuf=%d gpl=%d gfx=%d page=%ld shim=%d\n",
+              "vendor=%s vendor_id=0x%04x device_id=0x%04x driver_id=%u "
+              "api=%u.%u.%u bcn=%d extmem_fd=%d dmabuf=%d gpl=%d gfx=%d "
+              "android_surface=%d single_process=%d cross_process=%d software=%d "
+              "gpu_family=%s turnip=%d page=%ld shim=%d fallback_reason=\"%s\"\n",
               caps.provider, caps.path, caps.driver, caps.device,
+              caps.vendor, caps.vendor_id, caps.device_id, caps.driver_id,
               caps.api_major, caps.api_minor, caps.api_patch,
               caps.bcn, caps.extmem_fd, caps.dmabuf, caps.gpl, caps.graphics_queue,
-              caps.host_page_bytes, caps.requires_16k_shim);
+              caps.android_surface, caps.single_process, caps.cross_process,
+              caps.software, caps.gpu_family, caps.turnip_installed,
+              caps.host_page_bytes, caps.requires_16k_shim,
+              caps.fallback_reason[0] ? caps.fallback_reason : "none");
 
   char report[256] = {};
   int tr = pocketnt_vk_triangle_run(report, sizeof(report));

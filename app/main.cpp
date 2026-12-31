@@ -93,34 +93,64 @@ void render_status(android_app* app) {
   }
 
   const PocketntVkCaps& caps = st->caps;
-  char lines[8][64];
-  uint32_t colors[8];
+  char lines[14][96];
+  uint32_t colors[14];
   int count = 0;
   colors[count] = pack_color(0x7FD1FF, b.format);
-  snprintf(lines[count++], 64, "POCKETNT LAB");
+  snprintf(lines[count++], 96, "POCKETNT LAB");
   colors[count] = pack_color(0xEAF2FF, b.format);
-  snprintf(lines[count++], 64, "PAGE SIZE: %ld BYTES", caps.host_page_bytes);
+  snprintf(lines[count++], 96, "PAGE SIZE: %ld BYTES", caps.host_page_bytes);
   colors[count] = pack_color(caps.requires_16k_shim ? 0xFFE066 : 0xEAF2FF, b.format);
-  snprintf(lines[count++], 64, "16 KB SHIM NEEDED: %s", yes_no(caps.requires_16k_shim));
+  snprintf(lines[count++], 96, "16 KB SHIM NEEDED: %s", yes_no(caps.requires_16k_shim));
   colors[count] = pack_color(caps.status == 0 ? 0x7CE38B : 0xFFB454, b.format);
-  snprintf(lines[count++], 64, "VULKAN PROBE: %s", pocketnt_vk_status_text(caps.status));
+  snprintf(lines[count++], 96, "VULKAN PROBE: %s", pocketnt_vk_status_text(caps.status));
   if (caps.status == 0) {
     colors[count] = pack_color(0xEAF2FF, b.format);
-    snprintf(lines[count++], 64, "DRIVER: %s", caps.driver[0] ? caps.driver : "UNKNOWN");
-    bool full = caps.bcn && caps.extmem_fd && caps.dmabuf && caps.gpl;
-    colors[count] = pack_color(full ? 0x7CE38B : 0xFFB454, b.format);
-    snprintf(lines[count++], 64, "API %u.%u.%u BC:%s FD:%s DMABUF:%s GPL:%s",
-             caps.api_major, caps.api_minor, caps.api_patch,
-             yes_no(caps.bcn), yes_no(caps.extmem_fd),
-             yes_no(caps.dmabuf), yes_no(caps.gpl));
+    snprintf(lines[count++], 96, "DRIVER: %s", caps.driver[0] ? caps.driver : "UNKNOWN");
+    snprintf(lines[count++], 96, "VENDOR: %s 0X%04X",
+             caps.vendor[0] ? caps.vendor : "UNKNOWN", caps.vendor_id);
+    snprintf(lines[count++], 96, "GPU: %s", caps.device[0] ? caps.device : "UNKNOWN");
+    snprintf(lines[count++], 96, "API %u.%u.%u  PROVIDER: %s",
+             caps.api_major, caps.api_minor, caps.api_patch, caps.provider);
+    colors[count] = pack_color(caps.single_process ? 0x7CE38B : 0xFFB454, b.format);
+    snprintf(lines[count++], 96, "SINGLE-PROCESS: %s", yes_no(caps.single_process));
+    colors[count] = pack_color(0xEAF2FF, b.format);
+    snprintf(lines[count++], 96, "CROSS-PROCESS: %s  GPU FAMILY: %s",
+             yes_no(caps.cross_process), caps.gpu_family);
+    snprintf(lines[count++], 96, "BC:%s FD:%s DMABUF:%s GPL:%s",
+             yes_no(caps.bcn), yes_no(caps.extmem_fd), yes_no(caps.dmabuf),
+             yes_no(caps.gpl));
+    if (caps.software) {
+      colors[count] = pack_color(0xFFB454, b.format);
+      snprintf(lines[count++], 96, "SOFTWARE VULKAN ACTIVE");
+    }
+    if (caps.fallback_reason[0] && strcmp(caps.fallback_reason, "none") != 0) {
+      colors[count] = pack_color(0xFFE066, b.format);
+      snprintf(lines[count++], 96, "FALLBACK: %s", caps.fallback_reason);
+    }
+  } else {
+    colors[count] = pack_color(0xFFB454, b.format);
+    snprintf(lines[count++], 96, "NO USABLE VULKAN GPU");
+    snprintf(lines[count++], 96, "SOFTWARE FALLBACK MODE");
+    colors[count] = pack_color(0xEAF2FF, b.format);
+    snprintf(lines[count++], 96, "FALLBACK: %s",
+             caps.fallback_reason[0] ? caps.fallback_reason : "NO VULKAN DRIVER");
   }
   colors[count] = pack_color(0xEAF2FF, b.format);
-  snprintf(lines[count++], 64, "CPU: %s %d-BIT", pocketnt_vk_abi_name(),
+  snprintf(lines[count++], 96, "CPU: %s %d-BIT", pocketnt_vk_abi_name(),
            pocketnt_vk_abi_bits());
 
   int margin = w / 24;
   if (margin < 12) margin = 12;
   size_t max_len = 0;
+  for (int i = 0; i < count; ++i) {
+    size_t len = strlen(lines[i]);
+    if (len > max_len) max_len = len;
+    if (len > 40) lines[i][40] = '\0';
+    len = strlen(lines[i]);
+    if (len > max_len) max_len = len;
+  }
+  max_len = 0;
   for (int i = 0; i < count; ++i) {
     size_t len = strlen(lines[i]);
     if (len > max_len) max_len = len;
@@ -145,6 +175,9 @@ void handle_cmd(android_app* app, int32_t cmd) {
   auto* st = static_cast<State*>(app->userData);
   if (cmd == APP_CMD_INIT_WINDOW) {
     if (st && !st->ready) {
+      const char* internal_dir = app->activity ? app->activity->internalDataPath : nullptr;
+      const char* external_dir = app->activity ? app->activity->externalDataPath : nullptr;
+      pocketnt_vk_set_data_dirs(internal_dir, external_dir);
       pocketnt_vk_probe_caps(&st->caps);
       st->ready = true;
       __android_log_print(ANDROID_LOG_INFO, "PocketNT",
@@ -152,12 +185,22 @@ void handle_cmd(android_app* app, int32_t cmd) {
                           st->caps.host_page_bytes,
                           st->caps.requires_16k_shim, st->caps.status);
       __android_log_print(ANDROID_LOG_INFO, "PocketNT",
-                          "caps: provider=%s driver=%s api=%u.%u.%u bcn=%d "
-                          "extmem_fd=%d dmabuf=%d gpl=%d cpu=%s",
-                          st->caps.provider, st->caps.driver,
+                          "caps: provider=%s driver=\"%s\" vendor=%s vendor_id=0x%04x "
+                          "device=\"%s\" api=%u.%u.%u bcn=%d extmem_fd=%d dmabuf=%d "
+                          "gpl=%d android_surface=%d single_process=%d cross_process=%d "
+                          "software=%d gpu_family=%s turnip=%d cpu=%s bits=%d page=%ld "
+                          "shim=%d fallback_reason=\"%s\"",
+                          st->caps.provider, st->caps.driver, st->caps.vendor,
+                          st->caps.vendor_id, st->caps.device,
                           st->caps.api_major, st->caps.api_minor, st->caps.api_patch,
                           st->caps.bcn, st->caps.extmem_fd, st->caps.dmabuf,
-                          st->caps.gpl, pocketnt_vk_abi_name());
+                          st->caps.gpl, st->caps.android_surface,
+                          st->caps.single_process, st->caps.cross_process,
+                          st->caps.software, st->caps.gpu_family,
+                          st->caps.turnip_installed, pocketnt_vk_abi_name(),
+                          pocketnt_vk_abi_bits(), st->caps.host_page_bytes,
+                          st->caps.requires_16k_shim,
+                          st->caps.fallback_reason[0] ? st->caps.fallback_reason : "none");
     }
     render_status(app);
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||

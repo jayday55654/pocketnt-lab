@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | screen <raw> [shim-yes]" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | screen <raw> [shim-yes]" >&2
   exit 2
 }
 
@@ -95,6 +95,49 @@ check_app_lib() {
     return 1
   fi
   echo "app lib check ok: $size bytes, no libc++ dependency"
+}
+
+check_so_align() {
+  local dir="${1:-}" readelf files f aligns a count=0 failed=0
+  if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+    echo "FAIL: directory not found: ${dir:-<none>}" >&2
+    return 1
+  fi
+  readelf="$(command -v readelf || true)"
+  if [ -z "$readelf" ] && [ -n "${ANDROID_NDK_HOME:-}" ]; then
+    readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+  fi
+  if [ ! -x "$readelf" ]; then
+    echo "FAIL: readelf not found" >&2
+    return 1
+  fi
+  files="$(find "$dir" -type f -name '*.so' | sort)"
+  if [ -z "$files" ]; then
+    echo "FAIL: no .so files under $dir" >&2
+    return 1
+  fi
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    count=$((count + 1))
+    aligns="$("$readelf" -lW "$f" | awk '$1 == "LOAD" { print $NF }')"
+    if [ -z "$aligns" ]; then
+      echo "FAIL: no LOAD segments in $f" >&2
+      failed=1
+      continue
+    fi
+    while IFS= read -r a; do
+      [ -n "$a" ] || continue
+      if ! (( a >= 16384 && a % 16384 == 0 )); then
+        echo "FAIL: LOAD segment not aligned to 16KB: $a ($f)" >&2
+        failed=1
+      fi
+    done <<< "$aligns"
+    echo "LOAD align: $(sort -u <<< "$aligns" | tr '\n' ' ' | sed 's/ $//') ($f)"
+  done <<< "$files"
+  if [ "$failed" -ne 0 ]; then
+    return 1
+  fi
+  echo "16 KB LOAD alignment check ok: $count libraries"
 }
 
 check_screen() {
@@ -191,6 +234,10 @@ case "$1" in
   app-lib)
     [ "$#" -eq 2 ] || usage
     check_app_lib "$2"
+    ;;
+  so-align)
+    [ "$#" -eq 2 ] || usage
+    check_so_align "$2"
     ;;
   screen)
     [ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
