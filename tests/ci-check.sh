@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | screen <raw>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | screen <raw> [shim-yes]" >&2
   exit 2
 }
 
@@ -98,16 +98,21 @@ check_app_lib() {
 }
 
 check_screen() {
-  local raw="${1:-}"
+  local raw="${1:-}" mode="${2:-}"
   if [ -z "$raw" ] || [ ! -f "$raw" ]; then
     echo "FAIL: screencap not found: ${raw:-<none>}" >&2
     return 1
   fi
-  python3 - "$raw" <<'PY'
+  if [ -n "$mode" ] && [ "$mode" != "shim-yes" ]; then
+    echo "FAIL: unknown screen mode: $mode" >&2
+    return 1
+  fi
+  python3 - "$raw" "$mode" <<'PY'
 import struct
 import sys
 
 path = sys.argv[1]
+mode = sys.argv[2] if len(sys.argv) > 2 else ""
 data = open(path, "rb").read()
 parsed = None
 for hdr in (16, 12):
@@ -128,6 +133,7 @@ targets = {
     "body": (0xEA, 0xF2, 0xFF),
     "ok": (0x7C, 0xE3, 0x8B),
     "warning": (0xFF, 0xB4, 0x54),
+    "shim_yes": (0xFF, 0xE0, 0x66),
 }
 counts = {name: 0 for name in targets}
 tol = 16
@@ -161,11 +167,14 @@ if counts["body"] < 100:
     failures.append(f"body text pixels too few: {counts['body']}")
 if status < 20:
     failures.append(f"Vulkan status pixels too few: {status}")
+if mode == "shim-yes" and counts["shim_yes"] < 20:
+    failures.append(f"16 KB SHIM NEEDED: YES not visible on screen: "
+                    f"{counts['shim_yes']} pixels")
 if failures:
     sys.exit("FAIL: screen output check: " + "; ".join(failures))
 print(f"screen output check ok: {w}x{h} format={fmt} "
       f"bg={counts['background']} title={counts['title']} "
-      f"body={counts['body']} status={status}")
+      f"body={counts['body']} status={status} shim_yes={counts['shim_yes']}")
 PY
 }
 
@@ -184,8 +193,8 @@ case "$1" in
     check_app_lib "$2"
     ;;
   screen)
-    [ "$#" -eq 2 ] || usage
-    check_screen "$2"
+    [ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
+    check_screen "$2" "${3:-}"
     ;;
   *)
     usage

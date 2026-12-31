@@ -130,7 +130,7 @@ void render_status(android_app* app) {
   snprintf(lines[count++], 48, "POCKETNT LAB");
   colors[count] = pack_color(0xEAF2FF, b.format);
   snprintf(lines[count++], 48, "PAGE SIZE: %ld BYTES", st->page);
-  colors[count] = pack_color(0xEAF2FF, b.format);
+  colors[count] = pack_color(st->shim ? 0xFFE066 : 0xEAF2FF, b.format);
   snprintf(lines[count++], 48, "16 KB SHIM NEEDED: %s",
            st->shim ? "YES" : "NO");
   colors[count] = pack_color(st->vk == 0 ? 0x7CE38B : 0xFFB454, b.format);
