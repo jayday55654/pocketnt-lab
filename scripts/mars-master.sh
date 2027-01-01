@@ -74,6 +74,21 @@ run_router_case "X64_EXE" "$X64_EXE"
 echo "=== [4/4] Readiness Gate Summary ==="
 ITEM1_READY=0; ITEM5_READY=0; ITEM11_REAL=0
 [ "${PAGESIZE:-0}" -eq 16384 ] && [ "$ICD_FOUND" -eq 1 ] && ITEM1_READY=1
-[ -n "${VK_ICD_FILENAMES:-${VK_DRIVER_FILES:-}}" ] && ITEM5_READY=1
+ICD_ENV_FILES="${VK_ICD_FILENAMES:-${VK_DRIVER_FILES:-}}"
+if [ -n "$ICD_ENV_FILES" ]; then
+  IFS=':' read -r -a ICD_ENV_LIST <<< "$ICD_ENV_FILES"
+  ICD_ENV_SEEN=0; ICD_ENV_ALL_OK=1
+  for icd_file in "${ICD_ENV_LIST[@]}"; do
+    [ -n "$icd_file" ] || continue
+    ICD_ENV_SEEN=1
+    if [ -f "$icd_file" ]; then
+      echo "ICD_ENV_FILE_OK=$icd_file"
+    else
+      echo "ICD_ENV_FILE_MISSING=$icd_file"
+      ICD_ENV_ALL_OK=0
+    fi
+  done
+  [ "$ICD_ENV_SEEN" -eq 1 ] && [ "$ICD_ENV_ALL_OK" -eq 1 ] && ITEM5_READY=1
+fi
 [ -n "$ARM64_EXE" ] && [ -f "$ARM64_EXE" ] && [ -x "$POCKETNT_ARM64_BIN" ] && ITEM11_REAL=1
 echo "GATE item1_16kb_icd=$ITEM1_READY item5_icd_env=$ITEM5_READY item11_real_arm64=$ITEM11_REAL report=$REPORT"
