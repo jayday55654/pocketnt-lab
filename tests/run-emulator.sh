@@ -364,9 +364,8 @@ run_ui_nav_smoke() {
 run_ui_intent_screen() {
   local name="$1" expect_screen="$2" out_png="$3"
   local label="--es screen $name"
-  local line="" ready_line="" pid="" check_out="" ss_before=""
+  local line="" ready_line="" pid="" check_out=""
   ui_log "== UI screen launch: $label =="
-  ss_before="$(system_server_pid)"
   adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
   for _ in $(seq 1 10); do
     [ -z "$(app_pid)" ] && break
@@ -376,22 +375,9 @@ run_ui_intent_screen() {
   rm -f "$out_png"
   adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
   if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
-    if ! system_restart_detected "$ss_before"; then
-      ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
-      dump_ui_diag "$label start"
-      return 1
-    fi
-    ui_log "info: $label: emulator system process restarted during launch; retrying once"
-    if ! recover_after_system_restart "$label"; then
-      dump_ui_diag "$label recovery"
-      return 1
-    fi
-    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
-    if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
-      ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen' after system restart retry"
-      dump_ui_diag "$label start retry"
-      return 1
-    fi
+    ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
+    dump_ui_diag "$label start"
+    return 1
   fi
   ui_log "ok: $label: $line"
   ready_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'ui: ready games=' | tail -n 1 || true)"
@@ -437,9 +423,8 @@ run_ui_intent_screen() {
 run_shell_intent_screen() {
   local name="$1" expect_log="$2" out_png="$3"
   local label="--es screen $name (Java shell)"
-  local line="" ready_line="" pid="" check_out="" ss_before=""
+  local line="" ready_line="" pid="" check_out=""
   ui_log "== UI shell launch: $label =="
-  ss_before="$(system_server_pid)"
   adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
   for _ in $(seq 1 10); do
     [ -z "$(app_pid)" ] && break
@@ -449,22 +434,9 @@ run_shell_intent_screen() {
   rm -f "$out_png"
   adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
   if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
-    if ! system_restart_detected "$ss_before"; then
-      ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
-      dump_ui_diag "$label start"
-      return 1
-    fi
-    ui_log "info: $label: emulator system process restarted during launch; retrying once"
-    if ! recover_after_system_restart "$label"; then
-      dump_ui_diag "$label recovery"
-      return 1
-    fi
-    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
-    if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
-      ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log' after system restart retry"
-      dump_ui_diag "$label start retry"
-      return 1
-    fi
+    ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
+    dump_ui_diag "$label start"
+    return 1
   fi
   ui_log "ok: $label: $line"
   ready_line=""
@@ -892,6 +864,8 @@ run_shell_multitasking_smoke() {
   done
   if [ "$rest_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser restore from maximize did not fire"
+    ui_log "info: $label: last Browser rect='$rect' tap=$mx,$my"
+    dump_ui_diag "$label browser restore"
     return 1
   fi
   sleep 2
@@ -910,6 +884,8 @@ run_shell_multitasking_smoke() {
   done
   if [ "$close_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser close button did not close the window"
+    ui_log "info: $label: last Browser rect='$rect' tap=$cx,$cy"
+    dump_ui_diag "$label browser close"
     return 1
   fi
   if ! verify_app_healthy "$label after browser close" "$pid"; then
@@ -1108,11 +1084,60 @@ recover_after_system_restart() {
   return 0
 }
 
+run_with_restart_retry() {
+  local label="$1"
+  shift
+  local ss_before="" rc=0 attempt
+  for attempt in 1 2; do
+    ss_before="$(system_server_pid)"
+    rc=0
+    "$@" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      return 0
+    fi
+    if [ "$attempt" -lt 2 ] && system_restart_detected "$ss_before"; then
+      ui_log "info: $label: emulator system process restarted; retrying this step once"
+      if recover_after_system_restart "$label"; then
+        continue
+      fi
+    fi
+    return 1
+  done
+  return 1
+}
+
+apply_16k_lmkd_workaround() {
+  local page="" value=""
+  if [ "$MODE" != "shim-yes" ]; then
+    return 0
+  fi
+  page="$(adb shell getconf PAGESIZE 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
+  if [ "$page" != "16384" ]; then
+    return 0
+  fi
+  adb root >/dev/null 2>&1 || true
+  adb wait-for-device >/dev/null 2>&1 || true
+  if ! wait_for_android_services 180; then
+    echo "WARN: Android services not ready after adb root" >&2
+    return 0
+  fi
+  adb shell setprop persist.device_config.lmkd_native.pressure_after_kill_min_score 201 >/dev/null 2>&1 || true
+  adb shell setprop lmkd.reinit 1 >/dev/null 2>&1 || true
+  value="$(adb shell getprop persist.device_config.lmkd_native.pressure_after_kill_min_score 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
+  if [ "$value" = "201" ]; then
+    echo "16K emulator: lmkd pressure_after_kill_min_score=201 workaround active"
+  else
+    echo "WARN: 16K emulator lmkd workaround not active (value='$value')" >&2
+  fi
+  return 0
+}
+
 if ! wait_for_android_services 180; then
   echo "FAIL: Android activity/package services not ready after boot" >&2
   capture_artifacts
   exit 1
 fi
+apply_16k_lmkd_workaround
 ss_pid="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' | awk '{print $1}' || true)"
 install_rc=0
 adb install -r "$APK" || install_rc=$?
@@ -1443,20 +1468,20 @@ if [ "$negative_rc" -ne 0 ]; then
 fi
 
 ui_rc=0
-if run_ui_nav_smoke; then
+if run_with_restart_retry "UI navigation smoke" run_ui_nav_smoke; then
   ui_nav_result="PASS"
 else
   ui_nav_result="FAIL"
   ui_rc=1
 fi
-if run_ui_intent_screen ui 0 "$UI_PNG"; then ui_ui_result="PASS"; else ui_ui_result="FAIL"; ui_rc=1; fi
-if run_ui_intent_screen home 0 "$UI_HOME_PNG"; then ui_home_result="PASS"; else ui_home_result="FAIL"; ui_rc=1; fi
-if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; else ui_setup_result="FAIL"; ui_rc=1; fi
-if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
-if run_shell_intent_screen splash splash "$UI_SPLASH_PNG"; then ui_splash_result="PASS"; else ui_splash_result="FAIL"; ui_rc=1; fi
-if run_shell_intent_screen start start "$UI_START_PNG"; then ui_start_result="PASS"; else ui_start_result="FAIL"; ui_rc=1; fi
-if run_shell_intent_screen guide guide "$UI_GUIDE_PNG"; then ui_guide_result="PASS"; else ui_guide_result="FAIL"; ui_rc=1; fi
-if run_shell_multitasking_smoke; then shell_multi_result="PASS"; else shell_multi_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen ui" run_ui_intent_screen ui 0 "$UI_PNG"; then ui_ui_result="PASS"; else ui_ui_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen home" run_ui_intent_screen home 0 "$UI_HOME_PNG"; then ui_home_result="PASS"; else ui_home_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen setup" run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; else ui_setup_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen desktop" run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen splash" run_shell_intent_screen splash splash "$UI_SPLASH_PNG"; then ui_splash_result="PASS"; else ui_splash_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen start" run_shell_intent_screen start start "$UI_START_PNG"; then ui_start_result="PASS"; else ui_start_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "--es screen guide" run_shell_intent_screen guide guide "$UI_GUIDE_PNG"; then ui_guide_result="PASS"; else ui_guide_result="FAIL"; ui_rc=1; fi
+if run_with_restart_retry "shell multitasking smoke" run_shell_multitasking_smoke; then shell_multi_result="PASS"; else shell_multi_result="FAIL"; ui_rc=1; fi
 if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
   ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
   exit 1
