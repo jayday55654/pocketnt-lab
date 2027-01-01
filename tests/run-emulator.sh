@@ -364,8 +364,9 @@ run_ui_nav_smoke() {
 run_ui_intent_screen() {
   local name="$1" expect_screen="$2" out_png="$3"
   local label="--es screen $name"
-  local line="" ready_line="" pid="" check_out=""
+  local line="" ready_line="" pid="" check_out="" ss_before=""
   ui_log "== UI screen launch: $label =="
+  ss_before="$(system_server_pid)"
   adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
   for _ in $(seq 1 10); do
     [ -z "$(app_pid)" ] && break
@@ -373,11 +374,24 @@ run_ui_intent_screen() {
   done
   adb logcat -c >/dev/null 2>&1 || true
   rm -f "$out_png"
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
   if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
-    ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
-    dump_ui_diag "$label start"
-    return 1
+    if ! system_restart_detected "$ss_before"; then
+      ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
+      dump_ui_diag "$label start"
+      return 1
+    fi
+    ui_log "info: $label: emulator system process restarted during launch; retrying once"
+    if ! recover_after_system_restart "$label"; then
+      dump_ui_diag "$label recovery"
+      return 1
+    fi
+    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
+    if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
+      ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen' after system restart retry"
+      dump_ui_diag "$label start retry"
+      return 1
+    fi
   fi
   ui_log "ok: $label: $line"
   ready_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'ui: ready games=' | tail -n 1 || true)"
@@ -423,8 +437,9 @@ run_ui_intent_screen() {
 run_shell_intent_screen() {
   local name="$1" expect_log="$2" out_png="$3"
   local label="--es screen $name (Java shell)"
-  local line="" ready_line="" pid="" check_out=""
+  local line="" ready_line="" pid="" check_out="" ss_before=""
   ui_log "== UI shell launch: $label =="
+  ss_before="$(system_server_pid)"
   adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
   for _ in $(seq 1 10); do
     [ -z "$(app_pid)" ] && break
@@ -432,11 +447,24 @@ run_shell_intent_screen() {
   done
   adb logcat -c >/dev/null 2>&1 || true
   rm -f "$out_png"
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
   if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
-    ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
-    dump_ui_diag "$label start"
-    return 1
+    if ! system_restart_detected "$ss_before"; then
+      ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
+      dump_ui_diag "$label start"
+      return 1
+    fi
+    ui_log "info: $label: emulator system process restarted during launch; retrying once"
+    if ! recover_after_system_restart "$label"; then
+      dump_ui_diag "$label recovery"
+      return 1
+    fi
+    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
+    if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
+      ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log' after system restart retry"
+      dump_ui_diag "$label start retry"
+      return 1
+    fi
   fi
   ui_log "ok: $label: $line"
   ready_line=""
@@ -1042,6 +1070,42 @@ wait_for_android_services() {
     sleep 1
   done
   return 1
+}
+
+system_server_pid() {
+  adb shell pidof system_server 2>/dev/null | tr -d '\r' | awk '{print $1}' || true
+}
+
+system_restart_detected() {
+  local before="${1:-}" now crash
+  now="$(system_server_pid)"
+  if [ -n "$before" ] && [ -n "$now" ] && [ "$before" != "$now" ]; then
+    return 0
+  fi
+  crash="$(adb logcat -d -b crash -t 200 2>/dev/null || true)"
+  if grep -qE 'FATAL EXCEPTION IN SYSTEM PROCESS' <<<"$crash"; then
+    return 0
+  fi
+  return 1
+}
+
+recover_after_system_restart() {
+  local label="$1"
+  ui_log "info: $label: waiting for Android services after system process restart"
+  if ! wait_for_android_services 180; then
+    ui_log "FAIL: $label: Android services not ready after system process restart"
+    return 1
+  fi
+  for _ in $(seq 1 30); do
+    adb shell pm path com.pocketnt.lab >/dev/null 2>&1 && break
+    sleep 2
+  done
+  adb shell svc power stayon true >/dev/null 2>&1 || true
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+  sleep 2
+  adb logcat -c >/dev/null 2>&1 || true
+  return 0
 }
 
 if ! wait_for_android_services 180; then
