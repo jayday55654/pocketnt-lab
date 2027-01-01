@@ -4,6 +4,7 @@ import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
@@ -20,21 +21,26 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.util.List;
+
 /**
  * PocketNT Lab activity host. Extends NativeActivity so the existing native
- * app glue + libpocketnt_app.so entry point stays unchanged. The polished
- * visual shell is a separate Java Canvas dialog window when not in smoke mode;
- * smoke mode keeps the native Vulkan triangle, input queue, and UI navigation
- * path untouched.
+ * app glue + libpocketnt_app.so entry point stays unchanged. The visual shell
+ * is a separate Java Canvas dialog window when not in smoke mode; smoke mode
+ * keeps the native Vulkan triangle, input queue, and UI navigation untouched.
  */
 public class PocketntActivity extends NativeActivity
         implements PocketShellView.Host {
     private static final int REQ_SAF_TREE = 4107;
+    private static final int REQ_SAF_FILE_WCP = 4110;
+    private static final int REQ_SAF_FILE_EXE = 4111;
     private boolean crispIconsRequested = false;
     private boolean shellActive = false;
     private PocketShellView shellView;
     private ShellDialog shellDialog;
+    private String safUri = "";
     private String safLabel = "Not mapped";
+    private String pendingFileKind = "";
 
     static {
         // NativeActivity loads the library natively; loadLibrary also
@@ -42,11 +48,22 @@ public class PocketntActivity extends NativeActivity
         System.loadLibrary("pocketnt_app");
     }
 
-    private static native void nativeSafTreeResult(String uri);
     private static native String nativeShellInfo();
     private static native void nativeShellSetActive(boolean active);
     private static native void nativeShellSetSafeMode(boolean on);
     private static native int nativeShellBootstrap();
+    private static native String nativeShellBootstrapReport();
+    private static native String nativeShellProbe();
+    private static native String nativeShellLaunch(String exePath);
+    private static native String nativeShellPollLaunch();
+    private static native String nativeShellGamepadKey(int keycode,
+                                                       boolean down);
+    private static native String nativeShellGamepadAxis(int axis,
+                                                         float value);
+    private static native int nativeShellTrackpad(int action, int pointers,
+                                                   float x, float y,
+                                                   float x2, float y2,
+                                                   long timeMs);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,10 +96,37 @@ public class PocketntActivity extends NativeActivity
         if (shellActive) setupShell();
     }
 
+    private boolean hasPersistedRead(String uri) {
+        if (uri == null || uri.isEmpty()) return false;
+        try {
+            List<UriPermission> list = getContentResolver()
+                    .getPersistedUriPermissions();
+            for (UriPermission p : list) {
+                if (p != null && p.isReadPermission()
+                        && uri.equals(p.getUri().toString())) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     private void setupShell() {
         SharedPreferences prefs = getSharedPreferences("pocket_shell",
                 MODE_PRIVATE);
-        safLabel = prefs.getString("saf_label", "Not mapped");
+        String storedUri = prefs.getString("saf_tree_uri", "");
+        if (hasPersistedRead(storedUri)) {
+            safUri = storedUri;
+            safLabel = ShellFiles.treeDisplayLabel(storedUri);
+        } else {
+            safUri = "";
+            safLabel = "Not mapped";
+            if (!storedUri.isEmpty()) {
+                prefs.edit().remove("saf_tree_uri")
+                        .putString("saf_label", safLabel).apply();
+            }
+        }
         Intent intent = getIntent();
         String screenExtra = intent == null ? null
                 : intent.getStringExtra("screen");
@@ -109,11 +153,17 @@ public class PocketntActivity extends NativeActivity
         }
         boolean hudOn = false;
         String initialSearch = "";
+        String initialWindow = "";
+        String launchExe = "";
         try {
             if (intent != null) {
                 hudOn = intent.getBooleanExtra("hud", false);
                 String q = intent.getStringExtra("search");
                 if (q != null) initialSearch = q;
+                String w = intent.getStringExtra("window");
+                if (w != null) initialWindow = w;
+                String e = intent.getStringExtra("launch_exe");
+                if (e != null) launchExe = e;
             }
         } catch (Exception ignored) {
         }
@@ -129,7 +179,23 @@ public class PocketntActivity extends NativeActivity
         shellDialog.applyImmersiveSticky();
         nativeShellSetActive(true);
         Log.i("PocketNT", "shell: opened screen="
-                + shellView.getLogScreenName());
+                + shellView.getLogScreenName() + " task=" + getTaskId());
+        final String fWindow = initialWindow;
+        final String fExe = launchExe;
+        if (!fWindow.isEmpty() || !fExe.isEmpty()) {
+            shellView.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (shellView == null) return;
+                    if (!fWindow.isEmpty()) {
+                        shellView.openWindowByName(fWindow);
+                    }
+                    if (!fExe.isEmpty()) {
+                        shellView.launchExeFromShortcut(fExe);
+                    }
+                }
+            });
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -223,7 +289,7 @@ public class PocketntActivity extends NativeActivity
         }
     }
 
-    /** Opens the Android Storage Access Framework folder picker. */
+    /** Opens the Android Storage Access Framework folder picker for D:. */
     public void startSafFolderPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -233,92 +299,211 @@ public class PocketntActivity extends NativeActivity
         try {
             startActivityForResult(intent, REQ_SAF_TREE);
         } catch (Exception e) {
-            nativeSafTreeResult("");
-            applySafLabel("");
+            applySafUri(safUri, false);
         }
     }
 
-    /** Starts a separate recent-apps task card for the desktop shell. */
-    public void requestOwnWindow() {
+    /** Opens the SAF document picker for one .wcp bundle or .exe/.msi file. */
+    @Override
+    public void startSafFilePicker(String kind) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+        pendingFileKind = kind == null ? "exe" : kind;
+        int req = "wcp".equals(pendingFileKind) ? REQ_SAF_FILE_WCP
+                : REQ_SAF_FILE_EXE;
+        try {
+            startActivityForResult(intent, req);
+        } catch (Exception e) {
+            if (shellView != null) {
+                shellView.onSafImportFailed(pendingFileKind,
+                        "No system document picker available");
+            }
+        }
+    }
+
+    /** Starts a separate document-task window for the desktop shell. */
+    @Override
+    public void requestOwnWindow(String exePath) {
         Intent intent = new Intent(this, PocketntActivity.class);
         intent.setAction(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
         intent.putExtra("screen", "desktop");
+        if (exePath != null && !exePath.isEmpty()) {
+            intent.putExtra("launch_exe", exePath);
+        }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
                 | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                 | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(intent);
+            Log.i("PocketNT", "shell: own_window requested exe="
+                    + (exePath == null ? "none" : exePath));
         } catch (Exception e) {
-            // Best effort; the task card contract remains available via intent.
+            Log.w("PocketNT", "shell: own_window failed: " + e.getMessage());
+            Toast.makeText(this, "Could not open a separate window",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
     /** Requests a pinned launcher shortcut ("Add to Home screen"). */
-    public void requestPinShortcut() {
-        if (Build.VERSION.SDK_INT < 26) return;
+    @Override
+    public void requestPinShortcut(String id, String label, String exePath) {
+        final String safeId = "pocketnt_" + ShellFiles.sanitizeName(
+                id == null || id.isEmpty() ? "desktop" : id)
+                .replace(' ', '_').replace('(', '_').replace(')', '_');
+        final String shortLabel = label == null || label.isEmpty()
+                ? "Pocket desktop" : label;
+        if (Build.VERSION.SDK_INT < 26) {
+            onShortcutResult(false, "Pinned shortcuts need Android 8+");
+            return;
+        }
         ShortcutManager manager = getSystemService(ShortcutManager.class);
         if (manager == null || !manager.isRequestPinShortcutSupported()) {
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    Toast.makeText(PocketntActivity.this,
-                            "Launcher does not support pinned shortcuts",
-                            Toast.LENGTH_SHORT).show();
-                }
-            });
+            onShortcutResult(false, "Launcher does not support pinned shortcuts");
             return;
         }
         Intent launch = new Intent(this, PocketntActivity.class);
         launch.setAction(Intent.ACTION_MAIN);
         launch.addCategory(Intent.CATEGORY_LAUNCHER);
         launch.putExtra("screen", "desktop");
+        if (exePath != null && !exePath.isEmpty()) {
+            launch.putExtra("launch_exe", exePath);
+        }
+        String pinWindow = "";
+        if (safeId.endsWith("_sc_files")) {
+            pinWindow = "files";
+        } else if (safeId.endsWith("_sc_terminal")) {
+            pinWindow = "terminal";
+        } else if (safeId.endsWith("_sc_programs")) {
+            pinWindow = "programs";
+        } else if (safeId.endsWith("_sc_setup")
+                || safeId.equals("pocketnt_setup_checks")) {
+            pinWindow = "setup";
+        }
+        if (!pinWindow.isEmpty()) {
+            launch.putExtra("window", pinWindow);
+        }
         Icon icon = Icon.createWithResource(this, getApplicationInfo().icon);
-        ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "pocketnt_desktop")
-                .setShortLabel("Pocket desktop")
-                .setLongLabel("PocketNT Lab desktop")
+        ShortcutInfo shortcut = new ShortcutInfo.Builder(this, safeId)
+                .setShortLabel(shortLabel.length() > 20
+                        ? shortLabel.substring(0, 20) : shortLabel)
+                .setLongLabel("PocketNT Lab — " + shortLabel)
                 .setIcon(icon)
                 .setIntent(launch)
                 .build();
-        manager.requestPinShortcut(shortcut, null);
+        boolean requested = false;
+        try {
+            requested = manager.requestPinShortcut(shortcut, null);
+        } catch (Exception e) {
+            Log.w("PocketNT", "shell: pin_shortcut error: " + e.getMessage());
+        }
+        Log.i("PocketNT", "shell: pin_shortcut id=" + safeId + " requested="
+                + (requested ? "1" : "0"));
+        if (!requested) {
+            onShortcutResult(false, "Launcher rejected the pin request");
+        } else {
+            if (shellView != null) {
+                shellView.onPinShortcutResult(true,
+                        "Pin request sent for " + shortLabel);
+            }
+        }
+    }
+
+    private void onShortcutResult(final boolean ok, final String msg) {
+        Log.i("PocketNT", "shell: pin_shortcut result ok=" + (ok ? "1" : "0")
+                + " msg=" + msg);
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (shellView != null) {
+                    shellView.onPinShortcutResult(ok, msg);
+                }
+                Toast.makeText(PocketntActivity.this, msg,
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_SAF_TREE) return;
-        String uri = "";
-        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-            Uri tree = data.getData();
-            try {
-                int flags = data.getFlags()
-                        & (Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                getContentResolver().takePersistableUriPermission(tree, flags);
-            } catch (Exception e) {
-                // Persist may be unavailable for some providers; URI is still
-                // returned for this session only.
+        if (requestCode == REQ_SAF_TREE) {
+            String uri = "";
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    int flags = data.getFlags()
+                            & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    if (flags == 0) {
+                        flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                    }
+                    getContentResolver().takePersistableUriPermission(tree,
+                            flags);
+                } catch (Exception e) {
+                    Log.w("PocketNT", "shell: SAF persist warning: "
+                            + e.getMessage());
+                }
+                uri = tree.toString();
             }
-            uri = tree.toString();
+            if (uri.isEmpty()) {
+                Log.i("PocketNT", "shell: SAF picker canceled");
+                if (shellView != null) {
+                    shellView.onSafResult(!safUri.isEmpty(), safLabel, safUri);
+                }
+                return;
+            }
+            applySafUri(uri, true);
+            return;
         }
-        nativeSafTreeResult(uri);
-        applySafLabel(uri);
+        if (requestCode == REQ_SAF_FILE_WCP || requestCode == REQ_SAF_FILE_EXE) {
+            String kind = requestCode == REQ_SAF_FILE_WCP ? "wcp" : "exe";
+            String uri = "";
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                Uri doc = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(doc,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                }
+                uri = doc.toString();
+            }
+            Log.i("PocketNT", "shell: SAF file pick kind=" + kind
+                    + " picked=" + (uri.isEmpty() ? "0" : "1"));
+            if (uri.isEmpty()) {
+                if (shellView != null) {
+                    shellView.onSafImportFailed(kind, "File picker canceled");
+                }
+            } else if (shellView != null) {
+                shellView.onSafFilePicked(kind, uri);
+            }
+        }
     }
 
-    private void applySafLabel(String uri) {
-        boolean ok = false;
-        if (uri != null && uri.startsWith("content://")
-                && uri.startsWith("content://com.android.externalstorage.documents/tree/")
-                && (uri.contains("primary:") || uri.contains("primary%3A")
-                || uri.contains("primary%3a"))) {
-            ok = true;
+    private void applySafUri(String uri, boolean persist) {
+        if (uri != null && uri.startsWith("content://")) {
+            safUri = uri;
+            safLabel = ShellFiles.treeDisplayLabel(uri);
+            if (persist) {
+                getSharedPreferences("pocket_shell", MODE_PRIVATE).edit()
+                        .putString("saf_tree_uri", safUri)
+                        .putString("saf_label", safLabel).apply();
+            }
+            Log.i("PocketNT", "shell: SAF result mapped=1 uri=" + safUri);
+        } else {
+            safUri = "";
+            safLabel = "Not mapped";
+            Log.i("PocketNT", "shell: SAF result mapped=0");
         }
-        safLabel = ok ? "D: PHONE STORAGE (SAF)" : "Not mapped";
-        getSharedPreferences("pocket_shell", MODE_PRIVATE).edit()
-                .putString("saf_label", safLabel).apply();
-        Log.i("PocketNT", "shell: SAF result mapped=" + (ok ? 1 : 0));
         if (shellView != null) {
-            shellView.onSafResult(ok, safLabel);
+            shellView.onSafResult(!safUri.isEmpty(), safLabel, safUri);
         }
     }
 
@@ -337,6 +522,11 @@ public class PocketntActivity extends NativeActivity
     }
 
     @Override
+    public String getSafTreeUri() {
+        return safUri == null ? "" : safUri;
+    }
+
+    @Override
     public void startSafPicker() {
         startSafFolderPicker();
     }
@@ -347,6 +537,77 @@ public class PocketntActivity extends NativeActivity
             return nativeShellBootstrap();
         } catch (Throwable t) {
             return -3;
+        }
+    }
+
+    @Override
+    public String getBootstrapReport() {
+        try {
+            String s = nativeShellBootstrapReport();
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public String launchM3(String exePath) {
+        try {
+            String s = nativeShellLaunch(exePath);
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "rc=-9\nstatus=JNI launch bridge unavailable\n";
+        }
+    }
+
+    @Override
+    public String pollM3Launch() {
+        try {
+            String s = nativeShellPollLaunch();
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public String getProbeInfo() {
+        try {
+            String s = nativeShellProbe();
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public String gamepadKey(int keycode, boolean down) {
+        try {
+            String s = nativeShellGamepadKey(keycode, down);
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public String gamepadAxis(int axis, float value) {
+        try {
+            String s = nativeShellGamepadAxis(axis, value);
+            return s == null ? "" : s;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public int trackpadEvent(int action, int pointers, float x, float y,
+                             float x2, float y2, long timeMs) {
+        try {
+            return nativeShellTrackpad(action, pointers, x, y, x2, y2,
+                    timeMs);
+        } catch (Throwable t) {
+            return 0;
         }
     }
 

@@ -48,8 +48,14 @@ int main(int argc, char** argv) {
     check(std::strcmp(e.license, "GPL-3.0") != 0 &&
               std::strcmp(e.license, "GPL-3.0-or-later") != 0,
           "no GPL-3.0 catalog entry");
-    check(e.sha256[0] == '\0' && e.size_bytes == 0,
-          "no unverified hash or fake size");
+    if (e.sha256[0] != '\0') {
+      check(pocketnt_programs_valid_sha256(e.sha256) == 1 &&
+                std::strlen(e.sha256) == 64,
+            "pinned SHA-256 is 64 hex chars");
+      check(e.size_bytes > 0, "pinned entry has an exact size");
+    } else {
+      check(e.size_bytes == 0, "unpinned entry has no fake size");
+    }
     if (std::strstr(e.official_url, "microsoft.com") != nullptr ||
         std::strstr(e.download_url, "microsoft.com") != nullptr) {
       check(false, "no Microsoft download URLs");
@@ -106,18 +112,32 @@ int main(int argc, char** argv) {
                                            notice, sizeof(notice)) != 0,
         "reject too many entries");
 
-  // Catalog entries have no pinned hash: user request must not start a
-  // download until a reviewed pin exists.
+  // Unpinned catalog entries: user request must not start a download until
+  // a reviewed pin exists. The catalog also carries at least one pinned
+  // entry whose SHA-256 and exact size were verified against the vendor.
+  const PocketntProgramEntry* unpinned = nullptr;
+  int pinned_count = 0;
+  for (int i = 0; i < count; ++i) {
+    if (catalog[i].sha256[0] == '\0') {
+      if (!unpinned) unpinned = &catalog[i];
+    } else {
+      ++pinned_count;
+    }
+  }
+  check(unpinned != nullptr, "catalog has an unpinned entry");
+  check(pinned_count >= 1, "catalog has a pinned entry");
   PocketntProgramDownload dl{};
   pocketnt_programs_download_init(&dl);
   check(dl.state == POCKETNT_PROGRAM_IDLE, "download init idle");
-  int rc = pocketnt_programs_request_download(&dl, &catalog[0]);
-  check(rc == 1 && dl.state == POCKETNT_PROGRAM_IDLE,
-        "unpinned catalog request blocked");
-  check(std::strstr(dl.status, "SHA-256 NOT PINNED") != nullptr,
-        "unpinned status message");
-  check(pocketnt_programs_begin_download(&dl, &catalog[0]) != 0,
-        "unpinned begin blocked");
+  if (unpinned) {
+    int rc = pocketnt_programs_request_download(&dl, unpinned);
+    check(rc == 1 && dl.state == POCKETNT_PROGRAM_IDLE,
+          "unpinned catalog request blocked");
+    check(std::strstr(dl.status, "SHA-256 NOT PINNED") != nullptr,
+          "unpinned status message");
+    check(pocketnt_programs_begin_download(&dl, unpinned) != 0,
+          "unpinned begin blocked");
+  }
 
   // Synthetic pinned entry: full state machine with real SHA-256 verify.
   const char payload[] = "pocketnt-get-programs-test-payload";

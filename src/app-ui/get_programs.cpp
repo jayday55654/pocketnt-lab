@@ -10,9 +10,11 @@ namespace {
 
 const PocketntProgramEntry kCatalog[] = {
     {"7zip", "7-Zip", "Igor Pavlov", "Archive utility",
-     "https://www.7-zip.org/", "https://www.7-zip.org/download.html",
+     "https://www.7-zip.org/", "https://www.7-zip.org/a/7z2501-x64.exe",
      "LGPL-2.1-or-later",
-     "Official download page; user picks the Windows x64 build.", "", 0},
+     "Official 7-Zip 25.01 x64 installer. Pinned SHA-256 and size; user-initiated download only.",
+     "78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f",
+     1643509},
     {"putty", "PuTTY", "Simon Tatham", "SSH and serial client",
      "https://www.putty.org/",
      "https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html", "MIT",

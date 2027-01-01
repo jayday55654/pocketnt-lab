@@ -36,6 +36,13 @@ UI_DESKTOP_PNG="${UI_DESKTOP_PNG:-build/apk-emu/screen-desktop.png}"
 UI_SPLASH_PNG="${UI_SPLASH_PNG:-build/apk-emu/screen-splash.png}"
 UI_START_PNG="${UI_START_PNG:-build/apk-emu/screen-start.png}"
 UI_LOG="${UI_LOG:-build/apk-emu/ui-smoke.log}"
+SHELL_FILES_PNG="${SHELL_FILES_PNG:-build/apk-emu/screen-files.png}"
+SHELL_SETUP_PNG="${SHELL_SETUP_PNG:-build/apk-emu/screen-setup.png}"
+SHELL_PROGRAMS_PNG="${SHELL_PROGRAMS_PNG:-build/apk-emu/screen-programs.png}"
+SHELL_TERMINAL_PNG="${SHELL_TERMINAL_PNG:-build/apk-emu/screen-terminal.png}"
+SHELL_LAUNCHLOG_PNG="${SHELL_LAUNCHLOG_PNG:-build/apk-emu/screen-launchlog.png}"
+SHELL_WINDOWS_PNG="${SHELL_WINDOWS_PNG:-build/apk-emu/screen-windows.png}"
+SHELL_TASKVIEW_PNG="${SHELL_TASKVIEW_PNG:-build/apk-emu/screen-taskview.png}"
 UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
 UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
 UI_SETTLE="${UI_SETTLE:-2}"
@@ -58,6 +65,7 @@ ui_setup_result="not run"
 ui_desktop_result="not run"
 ui_splash_result="not run"
 ui_start_result="not run"
+shell_multi_result="not run"
 summary_written=0
 
 write_summary() {
@@ -79,13 +87,14 @@ write_summary() {
     echo "- Negative ICD fallback: $negative_result"
     echo "- UI navigation (tap/Back/Menu enter, Back exit): $ui_nav_result"
     echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result splash=$ui_splash_result start=$ui_start_result"
+    echo "- Shell multitasking smoke (floating windows, Files, Setup, Programs, Terminal, Launch Log, Task View): $shell_multi_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
     if [ -s "$UI_LOG" ]; then
       grep -E '^(ui screen check ok|ui landscape check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -469,6 +478,313 @@ run_shell_intent_screen() {
   return 0
 }
 
+density_px_per_dp() {
+  local d=""
+  d="$(adb shell wm density 2>/dev/null | tr -d '\r' | grep -oE 'density: [0-9]+' | grep -oE '[0-9]+' | tail -n 1 || true)"
+  [ -n "$d" ] || d=420
+  awk -v d="$d" 'BEGIN { printf "%.4f", d / 160.0 }'
+}
+
+px_dp() {
+  awk -v v="$1" -v d="$2" 'BEGIN { printf "%d", v * d + 0.5 }'
+}
+
+sc_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E "shell: desktop shortcut $1 cx=[0-9]+ cy=[0-9]+" | tail -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+taskbar_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: taskbar ' | tail -n 1 |
+    grep -oE "taskview cx=[0-9]+ cy=[0-9]+|start cx=[0-9]+ cy=[0-9]+|win=$1 cx=[0-9]+ cy=[0-9]+" |
+    tail -n 1 | sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+taskview_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: taskbar ' | tail -n 1 |
+    grep -oE 'taskview cx=[0-9]+ cy=[0-9]+' | head -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+start_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: taskbar ' | tail -n 1 |
+    grep -oE 'start cx=[0-9]+ cy=[0-9]+' | head -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+rect_line() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E "shell: window rect id=$1 " | tail -n 1 || true
+}
+
+parse_rect() {
+  RX=0
+  RY=0
+  RW=0
+  RH=0
+  if [[ "$1" =~ x=([0-9]+)\ y=([0-9]+)\ w=([0-9]+)\ h=([0-9]+) ]]; then
+    RX="${BASH_REMATCH[1]}"
+    RY="${BASH_REMATCH[2]}"
+    RW="${BASH_REMATCH[3]}"
+    RH="${BASH_REMATCH[4]}"
+  fi
+}
+
+setup_launchlog_xy() {
+  local rect="$1" d="$2" rx ry rw rh innerl innert innerr innerb gap colw rowgap rowh celll cellr bw bx by minrow
+  parse_rect "$rect"
+  rx=$RX
+  ry=$RY
+  rw=$RW
+  rh=$RH
+  gap=$(px_dp 7 "$d")
+  innerl=$((rx + $(px_dp 2 "$d") + $(px_dp 8 "$d")))
+  innert=$((ry + $(px_dp 30 "$d") + $(px_dp 2 "$d") + $(px_dp 8 "$d")))
+  innerr=$((rx + rw - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
+  innerb=$((ry + rh - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
+  colw=$(((innerr - innerl - 2 * gap) / 3))
+  rowgap=$(px_dp 4 "$d")
+  rowh=$(((innerb - innert - 5 * rowgap) / 6))
+  minrow=$(px_dp 34 "$d")
+  [ "$rowh" -lt "$minrow" ] && rowh=$minrow
+  celll=$((innerl + 2 * (colw + gap)))
+  cellr=$((celll + colw))
+  bw=$(((cellr - celll - $(px_dp 12 "$d") - $(px_dp 5 "$d")) / 2))
+  bx=$((cellr - $(px_dp 6 "$d") - bw / 2))
+  by=$((innert + 4 * (rowh + rowgap) + rowh / 2))
+  printf '%s %s\n' "$bx" "$by"
+}
+
+smoke_png() {
+  local label="$1" out="$2" check
+  adb exec-out screencap -p > "$out" 2>/dev/null || true
+  if [ ! -s "$out" ]; then
+    ui_log "FAIL: $label: screenshot missing or empty: $out"
+    return 1
+  fi
+  if ! check="$(./tests/ci-check.sh ui-screen "$out" 2>&1)"; then
+    ui_log "FAIL: $label: $check"
+    return 1
+  fi
+  if ! check="$(./tests/ci-check.sh ui-landscape "$out" 2>&1)"; then
+    ui_log "FAIL: $label: $check"
+    return 1
+  fi
+  ui_log "ok: $label: $check"
+  return 0
+}
+
+run_shell_multitasking_smoke() {
+  local label="shell multitasking smoke" d line rect rx ry rw rh x y w h cx cy mx my bx by pid oldx oldy oldw oldh
+  ui_log "== Shell multitasking smoke: floating windows, Files, Setup, Programs, Terminal, Launch Log, Task View =="
+  adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ -z "$(app_pid)" ] && break
+    sleep 1
+  done
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop >/dev/null 2>&1 || true
+  if ! line="$(wait_for_pocketnt_log 'shell: ready [0-9]+x[0-9]+ orientation=landscape' 20)"; then
+    ui_log "FAIL: $label: missing shell ready line"
+    dump_ui_diag "$label start"
+    return 1
+  fi
+  ui_log "ok: $label start: $line"
+  wait_for_pocketnt_log 'ui: ready games=' 20 >/dev/null || true
+  sleep 1
+  wait_for_pocketnt_log 'shell: desktop shortcut files cx=[0-9]+ cy=[0-9]+' 15 >/dev/null || {
+    ui_log "FAIL: $label: missing desktop shortcut layout log"
+    dump_ui_diag "$label shortcuts"
+    return 1
+  }
+  sleep 1
+  pid="$(app_pid)"
+  d="$(density_px_per_dp)"
+  ui_log "info: density px/dp=$d"
+
+  # 1. Open Files window from the real desktop shortcut.
+  read -r cx cy <<<"$(sc_xy files)"
+  if [ -z "${cx:-}" ] || [ -z "${cy:-}" ]; then
+    ui_log "FAIL: $label: missing files shortcut coordinates"
+    return 1
+  fi
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! line="$(wait_for_pocketnt_log 'shell: window open id=files' 15)"; then
+    ui_log "FAIL: $label: Files window did not open"
+    dump_ui_diag "$label files open"
+    return 1
+  fi
+  ui_log "ok: $label files window: $line"
+  if ! line="$(wait_for_pocketnt_log 'shell: files c count=[0-9]+' 15)"; then
+    ui_log "FAIL: $label: C: listing did not log a real entry count"
+    return 1
+  fi
+  ui_log "ok: $label C: listing: $line"
+  sleep 1
+  if ! smoke_png "Files floating window" "$SHELL_FILES_PNG"; then return 1; fi
+
+  # 2. Maximize and restore the Files window via its title bar buttons.
+  rect="$(rect_line files)"
+  parse_rect "$rect"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  mx=$((rx + rw - $(px_dp 46 "$d")))
+  my=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=files maximized' 10 >/dev/null; then
+    ui_log "FAIL: $label: maximize did not fire at $mx,$my"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line files)"
+  parse_rect "$rect"
+  if [ "$RW" -le "$rw" ] || [ "$RH" -le "$rh" ]; then
+    ui_log "FAIL: $label: maximize did not grow window ($rw x $rh -> $RW x $RH)"
+    return 1
+  fi
+  ui_log "ok: $label maximize: ${rw}x${rh} -> ${RW}x${RH}"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  mx=$((rx + rw - $(px_dp 46 "$d")))
+  my=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=files restored' 10 >/dev/null; then
+    ui_log "FAIL: $label: restore from maximize did not fire"
+    return 1
+  fi
+  sleep 1
+  ui_log "ok: $label restore from maximize"
+
+  # 3. Drag the window by its title bar.
+  rect="$(rect_line files)"
+  parse_rect "$rect"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  x=$((rx + rw / 2))
+  y=$((ry + $(px_dp 15 "$d")))
+  mx=$((x + $(px_dp 48 "$d")))
+  my=$((y + $(px_dp 36 "$d")))
+  adb shell input swipe "$x" "$y" "$mx" "$my" 500 >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window moved id=files' 10 >/dev/null; then
+    ui_log "FAIL: $label: title bar drag did not move the window"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line files)"
+  parse_rect "$rect"
+  if [ "$RX" = "$rx" ] && [ "$RY" = "$ry" ]; then
+    ui_log "FAIL: $label: window rect unchanged after drag ($RX,$RY)"
+    return 1
+  fi
+  ui_log "ok: $label drag: ($rx,$ry) -> ($RX,$RY)"
+
+  # 4. Resize the window from its bottom-right grip.
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  x=$((rx + rw - $(px_dp 30 "$d")))
+  y=$((ry + rh - $(px_dp 30 "$d")))
+  mx=$((x - $(px_dp 36 "$d")))
+  my=$((y - $(px_dp 24 "$d")))
+  adb shell input swipe "$x" "$y" "$mx" "$my" 500 >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window resized id=files' 10 >/dev/null; then
+    ui_log "FAIL: $label: resize grip drag did not resize the window"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line files)"
+  parse_rect "$rect"
+  if [ "$RW" -ge "$rw" ] || [ "$RH" -ge "$rh" ]; then
+    ui_log "FAIL: $label: resize did not shrink window ($rw x $rh -> $RW x $RH)"
+    return 1
+  fi
+  ui_log "ok: $label resize: ${rw}x${rh} -> ${RW}x${RH}"
+
+  # 5. Minimize via title bar and restore via the taskbar window icon.
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  mx=$((rx + rw - $(px_dp 74 "$d")))
+  my=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=files minimized' 10 >/dev/null; then
+    ui_log "FAIL: $label: minimize did not fire"
+    return 1
+  fi
+  sleep 1
+  read -r cx cy <<<"$(taskbar_xy files)"
+  if [ -z "${cx:-}" ] || [ -z "${cy:-}" ]; then
+    ui_log "FAIL: $label: files taskbar button coordinates missing"
+    return 1
+  fi
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window focused id=files' 10 >/dev/null; then
+    ui_log "FAIL: $label: taskbar restore did not focus Files"
+    return 1
+  fi
+  sleep 1
+  ui_log "ok: $label minimize + taskbar restore"
+
+  # 6. Open Setup & Checks, Get Programs and Terminal as floating windows.
+  read -r cx cy <<<"$(sc_xy setup)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window open id=setup' 10 >/dev/null; then
+    ui_log "FAIL: $label: Setup window did not open from desktop shortcut ($cx,$cy)"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Setup & Checks floating window" "$SHELL_SETUP_PNG"; then return 1; fi
+  read -r cx cy <<<"$(sc_xy programs)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window open id=programs' 10 >/dev/null; then
+    ui_log "FAIL: $label: Get Programs window did not open from desktop shortcut ($cx,$cy)"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Get Programs floating window" "$SHELL_PROGRAMS_PNG"; then return 1; fi
+  read -r cx cy <<<"$(sc_xy terminal)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window open id=terminal' 10 >/dev/null; then
+    ui_log "FAIL: $label: Terminal window did not open from desktop shortcut ($cx,$cy)"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Terminal floating window" "$SHELL_TERMINAL_PNG"; then return 1; fi
+
+  # 7. Focus Setup via taskbar, tap its Launch Log button; capture multi-window desktop.
+  read -r cx cy <<<"$(taskbar_xy setup)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window focused id=setup' 10 >/dev/null; then
+    ui_log "FAIL: $label: taskbar focus Setup failed"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line setup)"
+  read -r bx by <<<"$(setup_launchlog_xy "$rect" "$d")"
+  adb shell input tap "$bx" "$by" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window open id=launchlog' 10 >/dev/null; then
+    ui_log "FAIL: $label: Launch Log window did not open from Setup button ($bx,$by)"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Launch Log floating window" "$SHELL_LAUNCHLOG_PNG"; then return 1; fi
+  if ! smoke_png "Floating windows desktop" "$SHELL_WINDOWS_PNG"; then return 1; fi
+
+  # 8. Task View lists open windows and switches focus.
+  read -r cx cy <<<"$(taskview_xy)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: screen=home' 10 >/dev/null; then
+    ui_log "FAIL: $label: Task View did not open"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Task View" "$SHELL_TASKVIEW_PNG"; then return 1; fi
+
+  if ! verify_app_healthy "$label after screenshots" "$pid"; then
+    dump_ui_diag "$label end"
+    return 1
+  fi
+  ui_log "ok: shell multitasking smoke passed (Files, drag, resize, maximize, minimize, taskbar restore, Setup, Programs, Terminal, Launch Log, Task View)"
+  return 0
+}
+
 run_negative_case() {
   local name="$1" envs="$2" pattern="$3" out="" rc=0
   out="$(adb shell "LD_LIBRARY_PATH=/data/local/tmp $envs /data/local/tmp/pocketnt_probe" 2>&1 | tr -d '\r')" || rc=$?
@@ -847,6 +1163,7 @@ if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; el
 if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
 if run_shell_intent_screen splash splash "$UI_SPLASH_PNG"; then ui_splash_result="PASS"; else ui_splash_result="FAIL"; ui_rc=1; fi
 if run_shell_intent_screen start start "$UI_START_PNG"; then ui_start_result="PASS"; else ui_start_result="FAIL"; ui_rc=1; fi
+if run_shell_multitasking_smoke; then shell_multi_result="PASS"; else shell_multi_result="FAIL"; ui_rc=1; fi
 if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
   ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
   exit 1

@@ -334,17 +334,77 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
 
-## Visual shell v0.1.1-alpha (native Android Java)
+## Visual shell v0.2.0-alpha (native Android Java)
 
-`v0.1.1-alpha` adds an original landscape visual shell in native Android Java
-Views/Canvas (`app/java/com/pocketnt/lab/PocketShellView.java`,
-`ShellDialog.java`, `PocketntActivity.java`). `libpocketnt_app.so` stays under
-the 102,400 B limit (52,312 B on the x86_64 build), links no libc++, and is
-untouched by font blobs; all text uses Android system anti-aliased fonts.
-Art is original: procedural purple/indigo + magenta/orange wallpaper drawn
-with gradients, Canvas vector icons, and an original pocketnt-lab splash
-emblem. No Microsoft/Windows icons or wallpapers and no copied PocketNT
-GPL-3.0 code are included.
+`v0.2.0-alpha` extends the original landscape visual shell in native Android
+Java Views/Canvas (`app/java/com/pocketnt/lab/PocketShellView.java`,
+`ShellDialog.java`, `PocketntActivity.java`, `ShellFiles.java`,
+`ProgramDownloader.java`). `libpocketnt_app.so` stays under the 102,400 B
+limit (70,152 B arm64-v8a, 70,120 B x86_64 emulator build), links no libc++,
+and is untouched by font blobs; all text uses Android system anti-aliased
+fonts. Art is original: procedural purple/indigo + magenta/orange wallpaper
+drawn with gradients, Canvas vector icons, and an original pocketnt-lab
+splash emblem. No Microsoft/Windows icons or wallpapers and no copied
+PocketNT GPL-3.0 code are included.
+
+### v0.2.0-alpha live wiring (2027-01-01)
+
+Verified by a local x86_64 Android 35 emulator run (real phone behavior
+remains unverified; Milestone 3 is still **Blocked**):
+
+- **Floating multitasking windows:** Files, Setup & Checks, Get Programs,
+  Terminal / Console, and Launch Log are real draggable, resizable,
+  minimizable, maximizable, closable floating windows in the Desktop. The
+  taskbar shows a button per open window; Task View lists open windows; Alt+Tab
+  cycles the in-app window stack. Windows re-place safely on surface size
+  changes. Maximize/restore, drag, resize, minimize/restore, and window focus
+  were tapped and checked on the emulator.
+- **Real File Explorer (`C:` & `D:`):** `C:` browses the real app-private
+  `<data>/drive_c` directory (seeded README.txt, notes.txt, Games/ when
+  missing); `D:` browses the user-picked SAF document tree with persisted
+  `takePersistableUriPermission` (no broad storage permissions; survives
+  force-stop/reinstall). Files shows real names, sizes, folders, Up/scroll;
+  `.exe`/`.msi` taps start the gated M3 launch flow or the honest Setup
+  prompt.
+- **Real SAF hooks:** live `ACTION_OPEN_DOCUMENT_TREE` folder picker;
+  `.wcp`/`.exe` importer copies the SAF file into app-private storage with
+  progress/status and triggers real `libpocketnt_m3_bootstrap.so` extraction
+  (x86_64 honestly reports skipped, rc=1, no fake output); real
+  `ShortcutManager.requestPinShortcut` ("Files" shortcut confirmed on the
+  launcher); real `FLAG_ACTIVITY_NEW_DOCUMENT | FLAG_ACTIVITY_MULTIPLE_TASK`
+  "Window of its own" Activity.
+- **Real Get Programs downloader:** HTTPS background download with redirects,
+  live progress %, cancel, and SHA-256 + byte-size verification before saving
+  into app-private `downloads/`. Pinned 7-Zip 25.01 x64
+  (`7z2501-x64.exe`, 1,643,509 B, SHA-256
+  `78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f`) was
+  downloaded, verified on-device (device `sha256sum` matched the pin), and
+  showed "Ready to run" with a Launch button wired to the M3 launch flow.
+  No installer is bundled in the APK; other catalog entries open their
+  official site.
+- **M3 launch and Launch Log:** Desktop/Files/Get Programs "Launch" actions
+  call the native gated launch contract (`nativeShellLaunch` →
+  `pocketnt_m3_launch`, app-private paths, strict Wow64 registry, named-pipe
+  flags, single-UID). Missing bundle/runtime fails cleanly, opens Setup with a
+  one-tap Import Bundle (.wcp), and never fakes Windows `.exe` stdout. Real
+  stdout/stderr/exit code stream into Launch Log / Terminal when a real ARM64
+  bundle runs.
+- **Live input and diagnostics:** Android `MotionEvent`/`KeyEvent` gamepad
+  events route through the native normalization layer with a live Controller
+  Tester in Setup; Trackpad Mouse Mode draws a real movable pointer with
+  tap=click, long-press right-click, 1-finger scroll, 2-finger zoom; Setup
+  surfaces live `pocketnt_probe` audio (AAudio / OpenSL ES / SDL3 detection,
+  `integration=0`) and TCP/UDP loopback probe results (TCP/UDP/queued/bind/
+  DNS/dual-stack).
+- **Regression safety:** `--es mode smoke` (Vulkan triangle + JSON report) and
+  `--es screen home|setup|desktop|splash|start|ui` are unchanged. The new
+  `tests/run-emulator.sh` shell multitasking smoke captures
+  `screen-files.png`, `screen-programs.png`, `screen-terminal.png`,
+  `screen-launchlog.png`, `screen-windows.png`, and `screen-taskview.png`
+  and checks landscape/non-blank pixels; local emulator run passed. CI
+  verification of this release is tracked below.
+
+The base `v0.1.1-alpha` shell features remain:
 
 - **Boot:** landscape deep-navy splash with the original emblem and a short
   fade into the desktop. `--es screen splash` shows it directly for CI.
@@ -365,26 +425,31 @@ GPL-3.0 code are included.
   Registry/Config, Setup & Updates, Get Programs, Settings, plus D:/app
   tiles), Recently added 2-column list, and footer avatar/Power.
 - **Honest actions:** Setup & Checks shows real device data (page size,
-  GPU/Vulkan, storage, M3 bundle status) with Re-check, SAF `D:` folder
-  picker, Safe Mode, Thermal Guard, and Run M3 bootstrap; Get Programs loads
-  the curated `assets/config/get-programs.json` list (official URLs only);
-  desktop app tiles open the M3 launch-contract dialog with "Open Setup &
-  Checks" while the bundle/runtime is missing.
+  GPU/Vulkan, storage, M3 bundle status, live audio/network probe results,
+  last launch, Controller Tester) with Re-check, SAF `D:` folder picker,
+  Import .wcp/.exe, Run M3 bootstrap, Safe Mode, Thermal Guard, Terminal,
+  Launch Log, Own window, and Pin to Home; Get Programs loads the curated
+  `assets/config/get-programs.json` list (official URLs only) and downloads
+  verified items; desktop app tiles open the M3 launch-contract dialog with
+  "Open Setup & Checks" while the bundle/runtime is missing.
 - **Compatibility:** `--es mode smoke` keeps the native Vulkan swapchain
   triangle, UI navigation smoke, and JSON report path unchanged (Java shell
   dialog is not created in smoke mode; native rendering skips periodic UI
   draws only when the Java shell is active). `--es screen
   home|setup|desktop|splash|start|ui` still works. `--es screen start` opens
   the desktop with the Start menu visible for CI.
-- **Emulator checks:** `tests/run-emulator.sh` now sets
+- **Emulator checks:** `tests/run-emulator.sh` sets
   `immersive_mode_confirmations=confirmed`, waits for
   `shell: ready WxH orientation=landscape`, captures `screen-splash.png` and
-  `screen-start.png`, and checks every UI screenshot with both
-  `tests/ci-check.sh ui-screen` and `ui-landscape`. Local x86_64 Android 35
+  `screen-start.png`, checks every UI screenshot with both
+  `tests/ci-check.sh ui-screen` and `ui-landscape`, and runs the v0.2.0
+  shell multitasking smoke (floating windows, Files `C:`/`D:`, Setup,
+  Programs, Terminal, Launch Log, Task View). Local x86_64 Android 35
   emulator runs verified splash, desktop, Start menu, live search typing,
-  Quick Actions, context menu, M3 launch-contract prompt, Setup, Home, and
-  smoke triangle navigation. Real Galaxy S26+ / ARM64 phone behavior stays
-  unverified.
+  Quick Actions, context menu, M3 launch-contract prompt, Setup, Home,
+  floating window operations, SAF picker/import, pinned shortcut, 7-Zip
+  download/verify, trackpad, and smoke triangle navigation. Real Galaxy S26+
+  / ARM64 phone behavior stays unverified.
 
 ## App UI screens (2027-01-01, model/UI ready)
 
@@ -576,7 +641,7 @@ CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `cpu_gate_check`, `device_report_check`, `m3_bootstrap_check` 84 checks,
 `m3_launch_check` 50 checks, `gpu_compat_check` 54 checks,
 `input_layer_check` 46 checks, `m5_readiness_check` 49 checks,
-`launch_session_check` 61 checks, `get_programs_check` 77 checks,
+`launch_session_check` 61 checks, `get_programs_check` 80 checks,
 `bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
 `ui_model_check` 239 checks),
 `check-upstreams-test.py`, `arm64-v8a`
@@ -595,7 +660,10 @@ workflow audited 35/35 in run `53092395251`. The app UI screens passed both emul
 `screen-desktop.png` non-blank pixel checks. From `v0.1.1-alpha` the same
 emulator script also captures `screen-splash.png` and `screen-start.png` from
 the native Java shell and requires landscape (`ui-landscape`) plus non-blank
-pixel checks for all UI screenshots. In the smoke Vulkan view, UI
+pixel checks for all UI screenshots. From `v0.2.0-alpha` it also runs the
+shell multitasking smoke and captures `screen-files.png`,
+`screen-programs.png`, `screen-terminal.png`, `screen-launchlog.png`,
+`screen-windows.png`, and `screen-taskview.png`. In the smoke Vulkan view, UI
 frames are presented through the Vulkan swapchain (fullscreen textured
 triangle; no `ANativeWindow_lock` on the Vulkan-owned window and no
 `native_window_api_disconnect`); Back logs `ui: closed - back to Vulkan view`

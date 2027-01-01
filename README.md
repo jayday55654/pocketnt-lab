@@ -6,7 +6,11 @@ a real Vulkan triangle on screen through a `VK_KHR_android_surface` swapchain,
 runs an offscreen Vulkan triangle in the device probe, emits a machine-readable
 JSON device report, and tests driver selection and fallback paths.
 
-Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
+Milestone 1 and Milestone 2 are implemented. The `v0.2.0-alpha` Java shell adds
+real Android functionality (floating multitasking windows, real `C:`/SAF `D:`
+Files, SAF bundle import, HTTPS Get Programs downloader with SHA-256 verify,
+pinned shortcuts, own-window tasks, live gamepad/trackpad/audio/network probes,
+and a gated M3 launch runner with Launch Log). The PC-game runtime layers
 (Milestones 3 to 5) are not integrated yet; Milestone 4 has standalone,
 host-tested helper modules (BC1-BC7 software decode, GPU/compat metadata) and
 Milestone 5 has a host-tested input/gesture normalization layer. Milestone 3
@@ -38,9 +42,10 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 
 ## App UI screens (model/UI ready)
 
-**Desktop visual shell (v0.1.1-alpha, native Android Java Views/Canvas):**
-`PocketShellView.java` and `ShellDialog.java` render the normal non-smoke app
-launch as a fullscreen landscape shell. A deep navy load splash with an
+**Desktop visual shell (v0.2.0-alpha, native Android Java Views/Canvas):**
+`PocketShellView.java`, `ShellDialog.java`, `PocketntActivity.java`,
+`ShellFiles.java`, and `ProgramDownloader.java` render the normal non-smoke
+app launch as a fullscreen landscape shell. A deep navy load splash with an
 original pocketnt-lab emblem fades into a desktop with a procedural
 purple/indigo + magenta/orange wallpaper (no image blobs, no Microsoft or
 Windows art, no copied PocketNT GPL-3.0 code). Left-aligned shortcut grid
@@ -48,19 +53,53 @@ Windows art, no copied PocketNT GPL-3.0 code). Left-aligned shortcut grid
 user-pinned apps) shows labels with ellipsis, shortcut-arrow badges, and a
 long-press context menu. The 48dp taskbar has original 4-tile rounded Start,
 Task View, Menu (Quick Actions: Trackpad Mouse Mode, 100-350% Display Scaling,
-Setup & Updates, Performance HUD, Exit), tray icons, and a live stacked clock
-and date. The rounded dark Start menu has a working "Type here to search"
-filter, Pinned grid, Recently added list, and footer avatar/Power. Setup &
-Checks opens real device checks (page size, GPU/Vulkan, storage, M3 bundle
-status, SAF `D:` picker, Safe Mode, Thermal Guard, re-check, M3 bootstrap);
-Get Programs reads `assets/config/get-programs.json` (official URLs only);
-desktop app tiles show the honest M3 launch contract prompt. The shell uses
-`sensorLandscape`, immersive sticky fullscreen with cutout/inset padding, no
-top HOME/SETUP/DESKTOP tabs in Desktop mode, no empty band above the taskbar,
-and a small Performance HUD corner overlay that is OFF by default and toggled
-from Menu. System anti-aliased fonts are used for all text. `--es mode smoke`
-keeps the native Vulkan triangle path untouched, and `--es screen
-home|setup|desktop|splash|start` still works for screenshots.
+Setup & Updates, Performance HUD, Exit), tray icons, window buttons, and a
+live stacked clock and date. The rounded dark Start menu has a working "Type
+here to search" filter, Pinned grid, Recently added list, and footer
+avatar/Power.
+
+`v0.2.0-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
+real-phone behavior still unverified):
+- **Floating multitasking windows:** Files, Setup & Checks, Get Programs,
+  Terminal / Console, and Launch Log open as real draggable, resizable,
+  minimizable, maximizable, closable Canvas windows inside the Desktop;
+  taskbar window buttons restore/minimize them, Task View shows open windows,
+  and Alt+Tab cycles the in-app window stack. Window layout re-places safely
+  when the surface size changes.
+- **Files (`C:` & `D:`):** real app-private `drive_c/` listing with seeded
+  README/notes/Games and real SAF tree browsing on `D:` using persisted
+  `takePersistableUriPermission` (no broad storage permissions). Tapping an
+  `.exe`/`.msi` starts the gated M3 launch flow or opens Setup with the honest
+  "Install M3 bundle" prompt.
+- **SAF hooks:** live `ACTION_OPEN_DOCUMENT_TREE` picker for `D:`, live SAF
+  `.wcp`/`.exe` importer copying into app-private storage with progress/status
+  and real `libpocketnt_m3_bootstrap.so` extraction (x86_64 reports the honest
+  skipped result), real `ShortcutManager.requestPinShortcut` pinned shortcuts,
+  and real `FLAG_ACTIVITY_NEW_DOCUMENT | FLAG_ACTIVITY_MULTIPLE_TASK`
+  "Window of its own" document tasks.
+- **Get Programs:** background HTTPS downloader with redirect handling, live
+  progress %, cancel, and SHA-256 + byte-size verification before saving into
+  app-private `downloads/`. The pinned 7-Zip 25.01 x64 installer
+  (`7z2501-x64.exe`, 1,643,509 B, SHA-256
+  `78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f`) was
+  downloaded and verified end to end on the emulator and shows "Ready to run"
+  with a Launch button; no installer is bundled in the APK.
+- **M3 launch runner and Launch Log:** Desktop/Files/Get Programs Launch actions
+  call the native gated session launch contract (app-private paths, strict
+  Wow64 registry, named-pipe flags). Missing bundle/runtime fails cleanly,
+  opens Setup with a one-tap Import Bundle (.wcp), and never fakes Windows
+  stdout. When a real ARM64 bundle runs, process stdout/stderr and exit code
+  stream into the Launch Log / Terminal windows.
+- **Input and diagnostics:** Android `MotionEvent`/`KeyEvent` gamepad events
+  feed the native normalization layer with a live Controller Tester in Setup;
+  Trackpad Mouse Mode draws a real movable pointer with tap=click, long-press
+  right-click, 1-finger scroll, and 2-finger zoom; Setup shows live audio
+  (AAudio/OpenSL ES/SDL3 detection) and TCP/UDP loopback probe results.
+- **Compatibility:** `sensorLandscape`, immersive sticky fullscreen with
+  cutout/inset padding, no top HOME/SETUP/DESKTOP tab bar in Desktop mode,
+  system anti-aliased fonts, and the Performance HUD OFF by default.
+  `--es mode smoke` keeps the native Vulkan triangle path untouched, and
+  `--es screen home|setup|desktop|splash|start|ui` still works.
 
 The earlier C++ single-UID screens in `src/app-ui/` (`libpocketnt_ui.so`) remain
 the data/check backend and fallback: 
@@ -220,20 +259,28 @@ line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
 non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
 `screen-desktop.png`) plus landscape PNG checks, `--es screen splash|start`
 captures `screen-splash.png` and `screen-start.png` from the Java shell with
-non-blank landscape checks, and tap/Back/Menu UI enter and Back exit with the
-app alive and the screen drawn.
+non-blank landscape checks, the `v0.2.0-alpha` shell multitasking smoke
+(floating Files/Setup/Programs/Terminal/Launch Log windows with
+maximize/restore, drag, resize, minimize/taskbar restore, Task View, and
+`screen-files.png`, `screen-programs.png`, `screen-terminal.png`,
+`screen-launchlog.png`, `screen-windows.png`, `screen-taskview.png`), and
+tap/Back/Menu UI enter and Back exit with the app alive and the screen drawn.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through
 adrenotools and liblinkernsbypass, Mali/Xclipse/PowerVR drivers, PanVK opt-in,
 hardware capability flags (external memory fd, dma_buf, GPL, BCn), the
 on-screen Vulkan triangle on a real GPU, the JSON device report from a phone
 (`scripts/pull-device-report.sh`), device UI readability, and long-run
-stability. Milestones 3 to 5 runtime features are not in this build. The M3
-app-private bootstrap module, the non-executing launch contract and launch
-session wiring, the `wine-preloader` 16 KB rebuild workflow (manual run
-`53092395251` audited 35/35) and replacement/bypass, and the app UI screens
-are host/CI-tested with emulator screenshot checks on both 4 KB and 16 KB
-images (still need a real device check). The UI opened from the Vulkan view is
+stability. Milestone 3 runtime execution is still Blocked (no real `.exe`
+stdout on an ARM64 phone). The v0.2.0-alpha shell features above were verified
+on a local x86_64 Android 35 emulator; SAF/shortcut/task results, audio
+latency, phone networking, live controller/touch pass-through, and real
+`.exe` stdout remain unverified on hardware. The M3 app-private bootstrap
+module, the non-executing launch contract and launch session wiring, the
+`wine-preloader` 16 KB rebuild workflow (manual run `53092395251` audited
+35/35) and replacement/bypass, and the app UI screens are host/CI-tested with
+emulator screenshot checks on both 4 KB and 16 KB images (still need a real
+device check). The UI opened from the Vulkan view is
 presented through Vulkan (no `ANativeWindow_lock` on a Vulkan window) and Back
 restores the triangle; CI fails if `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` appears
 in `ui-smoke.log`. The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE`

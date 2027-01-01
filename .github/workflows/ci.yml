@@ -105,6 +105,12 @@ jobs:
             build/apk-emu/screen-desktop.png
             build/apk-emu/screen-splash.png
             build/apk-emu/screen-start.png
+            build/apk-emu/screen-files.png
+            build/apk-emu/screen-programs.png
+            build/apk-emu/screen-terminal.png
+            build/apk-emu/screen-launchlog.png
+            build/apk-emu/screen-windows.png
+            build/apk-emu/screen-taskview.png
             build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
@@ -164,6 +170,12 @@ jobs:
             build/apk-emu/screen-desktop.png
             build/apk-emu/screen-splash.png
             build/apk-emu/screen-start.png
+            build/apk-emu/screen-files.png
+            build/apk-emu/screen-programs.png
+            build/apk-emu/screen-terminal.png
+            build/apk-emu/screen-launchlog.png
+            build/apk-emu/screen-windows.png
+            build/apk-emu/screen-taskview.png
             build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log

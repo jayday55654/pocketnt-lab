@@ -12,7 +12,7 @@ on:
       tag:
         description: 'Existing v* tag to rebuild and re-upload'
         required: true
-        default: 'v0.1.1-alpha'
+        default: 'v0.2.0-alpha'
         type: string
 
 permissions:
@@ -80,11 +80,10 @@ jobs:
 
           - Built from tag ${tag} by .github/workflows/release.yml.
           - Verify checksums with: sha256sum --check SHA256SUMS.txt
-          - Live in this build: Vulkan triangle + JSON report, landscape native Android Java shell (load splash with fade, Windows 11-style desktop, taskbar, Start menu with live search, Quick Actions, Setup and Get Programs panels, corner Performance HUD off by default, immersive sticky fullscreen), UI screens presented through the Vulkan swapchain (no VK_ERROR_NATIVE_WINDOW_IN_USE_KHR in emulator smoke), audio/network readiness probes, and the gated launch session.
+          - Live in this build: real floating in-shell windows (Files, Setup & Checks, Get Programs, Terminal / Console, Launch Log) with drag, resize, minimize, maximize, close, taskbar window icons, Task View cards and in-app Alt+Tab; real File Explorer for app-private C: and SAF-picked D: with persisted folder permission; live SAF .wcp/.exe importer with progress feeding libpocketnt_m3_bootstrap.so; real pinned shortcuts (ShortcutManager.requestPinShortcut) and separate document-task windows (FLAG_ACTIVITY_NEW_DOCUMENT | FLAG_ACTIVITY_MULTIPLE_TASK); Get Programs HTTPS downloader with live progress, cancel and SHA-256 verification before Ready to run (7-Zip pinned, no installers bundled); gated M3 launch runner that streams real stdout/stderr and exit code into Launch Log / Terminal and fails cleanly into Setup with one-tap Import Bundle (.wcp) when the bundle is missing; live gamepad KeyEvent/MotionEvent normalization and Controller Tester; trackpad mouse pointer with tap click, long-press right-click, 1-finger scroll and 2-finger zoom; live AAudio/OpenSL ES/SDL3 and TCP/UDP loopback probe results in Setup; plus the Vulkan smoke triangle + JSON report and immersive sticky fullscreen landscape desktop with cutout padding and live clock/date.
           - Visual shell art is original (procedural wallpaper, vector icons); no Microsoft/Windows icons or wallpapers and no copied PocketNT GPL-3.0 code.
-          - Launch session, DXVK/VKD3D hooks, audio/net/input wiring: compiled/wired, pending real ARM64 phone test.
-          - Milestone 3 is Blocked until real ARM64 phone .exe stdout runs; no Wine/Box64 execution is faked. Desktop app tiles show the honest M3 launch contract until the bundle is staged and verified on hardware.
-          - Host/CI verified only: see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone."
+          - Milestone 3 is Blocked until a real ARM64 phone proves x64/i386 .exe stdout runs; no Wine/Box64 output is faked. Emulator checks run on x86_64, where the M3 CPU gate is n/a and bootstrap stays skipped.
+          - Verified on emulator only; see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone (M3 .exe stdout, audio latency, phone networking, live controller/touch, real SAF/shortcut results)."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$apk" "$sums" --clobber
             gh release edit "$tag" --notes "$notes" --prerelease

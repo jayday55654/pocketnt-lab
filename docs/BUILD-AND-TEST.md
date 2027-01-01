@@ -88,7 +88,8 @@ Tests:
   and Safe Mode disable; audio stub init/teardown; loopback/DNS network state;
   gamepad/trackpad input mapping; spawn gates (never spawns on the host); no
   fake Windows stdout.
-- `get_programs_check` (77 checks): curated official-URL Get programs manifest
+- `get_programs_check` (80 checks): curated official-URL Get programs manifest
+  (including the pinned 7-Zip 25.01 x64 entry and unpinned open-site entries)
   and user-initiated download state machine with SHA-256 verification.
 - `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
   contract (app-private paths, no `HODLL64`, exact Wow64 registry keys,
@@ -230,8 +231,17 @@ no Vulkan surface exists for them.
 
 Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 `screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
-`screen-splash.png`, `screen-start.png`, `ui-smoke.log`, `pocketnt-logcat.txt`,
-`vk-probe.log`, `vk-probe-negative.log`, `run-diagnostics.log`.
+`screen-splash.png`, `screen-start.png`, `screen-files.png`,
+`screen-programs.png`, `screen-terminal.png`, `screen-launchlog.png`,
+`screen-windows.png`, `screen-taskview.png`, `ui-smoke.log`,
+`pocketnt-logcat.txt`, `vk-probe.log`, `vk-probe-negative.log`,
+`run-diagnostics.log`.
+
+The v0.2.0 shell multitasking smoke in `tests/run-emulator.sh` opens the Files
+window, checks the real `C:` listing and maximize/restore, drag, resize,
+minimize/taskbar restore, opens Setup & Checks, Get Programs, Terminal, and
+Launch Log windows, captures the six new screenshots above (plus the existing
+UI screens), checks Task View, and verifies the app stays alive and focused.
 
 ## CI jobs
 
@@ -246,7 +256,10 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 
 Both emulator artifacts include `screen.png`, the UI screenshots
 (`screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
-`screen-splash.png`, `screen-start.png`), `ui-smoke.log`, and the probe logs. CI caches NDK r27c under
+`screen-splash.png`, `screen-start.png`, `screen-files.png`,
+`screen-programs.png`, `screen-terminal.png`, `screen-launchlog.png`,
+`screen-windows.png`, `screen-taskview.png`), `ui-smoke.log`, and the probe
+logs. CI caches NDK r27c under
 `~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build trees are not
 uploaded.
 

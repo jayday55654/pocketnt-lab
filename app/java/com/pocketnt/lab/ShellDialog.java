@@ -5,7 +5,9 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -87,6 +89,19 @@ public class ShellDialog extends Dialog {
         }
     }
 
+    private static boolean isGamepadKey(int key) {
+        return (key >= KeyEvent.KEYCODE_BUTTON_A
+                && key <= KeyEvent.KEYCODE_BUTTON_MODE)
+                || key == KeyEvent.KEYCODE_BUTTON_1
+                || key == KeyEvent.KEYCODE_BUTTON_2
+                || key == KeyEvent.KEYCODE_BUTTON_3
+                || key == KeyEvent.KEYCODE_BUTTON_4
+                || key == KeyEvent.KEYCODE_DPAD_UP
+                || key == KeyEvent.KEYCODE_DPAD_DOWN
+                || key == KeyEvent.KEYCODE_DPAD_LEFT
+                || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
@@ -107,20 +122,45 @@ public class ShellDialog extends Dialog {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (key == KeyEvent.KEYCODE_BACK) {
-                shell.handleBackKey();
-                return true;
-            }
-            if (key == KeyEvent.KEYCODE_MENU) {
-                shell.handleMenuKey();
-                return true;
-            }
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (key == KeyEvent.KEYCODE_BACK) {
+            if (down) shell.handleBackKey();
+            return true;
         }
-        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU) {
+        if (key == KeyEvent.KEYCODE_MENU) {
+            if (down) shell.handleMenuKey();
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_TAB && event.isAltPressed()) {
+            if (down) shell.handleAltTab(event.isShiftPressed());
+            return true;
+        }
+        if (isGamepadKey(key)
+                && (event.getSource() & InputDevice.SOURCE_GAMEPAD) != 0) {
+            shell.handleGamepadKey(key, down);
+            return true;
+        }
+        if (isGamepadKey(key) && down
+                && (event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0) {
+            shell.handleGamepadKey(key, true);
+            return true;
+        }
+        if (isGamepadKey(key) && !down
+                && (event.getSource() & InputDevice.SOURCE_JOYSTICK) != 0) {
+            shell.handleGamepadKey(key, false);
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        int source = event.getSource();
+        if ((source & InputDevice.SOURCE_JOYSTICK) != 0
+                || (source & InputDevice.SOURCE_GAMEPAD) != 0) {
+            if (shell.handleGamepadMotion(event)) return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
     }
 
     @Override

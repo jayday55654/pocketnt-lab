@@ -234,18 +234,25 @@ to system Vulkan without hiding the exact error.
 ## App UI screens (model/UI ready, no runtime execution)
 
 Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`)
-in the same APK. In `v0.1.1-alpha`+ the normal non-smoke launch shows the
-original native Android Java visual shell (`PocketShellView.java` /
-`ShellDialog.java`): landscape load splash with fade, Windows 11-style desktop
-with procedural wallpaper, left shortcut grid, 48dp taskbar with Start/Task
-View/Menu (Quick Actions), live search Start menu, Setup & Checks and Get
-Programs panels, honest M3 launch-contract prompts, immersive sticky fullscreen
-and a corner Performance HUD that is OFF by default. CI smoke mode
+in the same APK. In `v0.2.0-alpha` the normal non-smoke launch shows the
+original native Android Java visual shell (`PocketShellView.java`,
+`ShellDialog.java`, `PocketntActivity.java`, `ShellFiles.java`,
+`ProgramDownloader.java`): landscape load splash with fade, Windows 11-style
+desktop with procedural wallpaper, left shortcut grid, 48dp taskbar with
+Start/Task View/Menu (Quick Actions)/window buttons, live search Start menu,
+floating multitasking windows (Files, Setup & Checks, Get Programs,
+Terminal/Console, Launch Log), real `C:` (`drive_c`) and persisted SAF `D:`
+file browsing, live SAF `.wcp`/`.exe` import with bootstrap extraction, real
+pinned shortcuts and own-window tasks, background HTTPS Get Programs download
+with progress/cancel/SHA-256 verification, gated M3 launch with Launch Log and
+one-tap Import Bundle prompt, live gamepad Controller Tester, trackpad
+pointer, and live audio/network probe results in Setup. CI smoke mode
 `--es mode smoke` keeps the native Vulkan swapchain triangle and JSON device
 report unchanged, and `am start -n com.pocketnt.lab/.PocketntActivity --es
 screen ui` (`home`, `setup`, `desktop` also accepted) opens a screen directly.
-State, `C:\` (`<data>/drive_c`), backups, and diagnostics stay in app-private
-storage; shared storage (`/sdcard`) is never read or executed.
+State, `C:\` (`<data>/drive_c`), downloads, imports, backups, and diagnostics
+stay in app-private storage; shared storage (`/sdcard`) is never read or
+executed directly. M3 stays **Blocked**: no real ARM64 phone `.exe` stdout yet.
 
 ### Live today (UI/model, host-tested)
 - **Home / Game Library:** empty state with the SAF picker notice (never

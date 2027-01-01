@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Curated Get programs metadata only. Official HTTPS project pages; no binaries are bundled or mirrored. Downloads stay disabled until a reviewer pins a SHA-256 and size in this manifest.",
+  "note": "Curated Get programs metadata only. Official HTTPS project pages; no binaries are bundled or mirrored. Downloads stay disabled unless a reviewer pins a SHA-256 and exact size in this manifest.",
   "programs": [
     {
       "id": "7zip",
@@ -8,9 +8,11 @@
       "vendor": "Igor Pavlov",
       "category": "Archive utility",
       "official_url": "https://www.7-zip.org/",
-      "download_url": "https://www.7-zip.org/download.html",
+      "download_url": "https://www.7-zip.org/a/7z2501-x64.exe",
       "license": "LGPL-2.1-or-later",
-      "notes": "Official download page; user picks the Windows x64 build."
+      "notes": "Official 7-Zip 25.01 x64 installer. Pinned SHA-256 and size; user-initiated download only.",
+      "sha256": "78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f",
+      "size_bytes": 1643509
     },
     {
       "id": "putty",

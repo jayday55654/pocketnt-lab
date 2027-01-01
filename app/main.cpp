@@ -9,10 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include "audio_probe.h"
 #include "cpu_gate.h"
 #include "input_layer.h"
+#include "net_probe.h"
 #include "launch_session.h"
 #include "m3_bootstrap.h"
 #include "page_guard.hpp"
@@ -105,6 +108,67 @@ struct State {
 State* g_shell_state = nullptr;
 volatile int g_shell_active = 0;
 volatile int g_shell_safe_mode = 0;
+
+/* Java-shell bridge state: last M3 bootstrap report, tracked child, input. */
+PocketntM3BootstrapReport g_last_bootstrap{};
+int g_last_bootstrap_rc = 999;
+pid_t g_child_pid = -1;
+int g_child_running = 0;
+int g_child_started = 0;
+int g_child_exit = 0;
+pocketnt::input::GamepadState g_pad_state{};
+pocketnt::input::WinGiGamepadReading g_pad_win{};
+pocketnt::input::TrackpadState g_trackpad{};
+char g_pad_last_key[24] = "none";
+
+const char* pad_key_name(int code) {
+  switch (code) {
+    case 19: return "DPAD_UP";
+    case 20: return "DPAD_DOWN";
+    case 21: return "DPAD_LEFT";
+    case 22: return "DPAD_RIGHT";
+    case 96: return "A";
+    case 97: return "B";
+    case 99: return "X";
+    case 100: return "Y";
+    case 102: return "L1";
+    case 103: return "R1";
+    case 104: return "L2";
+    case 105: return "R2";
+    case 106: return "THUMB_L";
+    case 107: return "THUMB_R";
+    case 108: return "START";
+    case 109: return "SELECT";
+    case 110: return "MODE";
+    default: return "KEY";
+  }
+}
+
+void shell_kv(char* out, size_t cap, size_t* off, const char* key,
+              const char* val);
+void shell_kv_int(char* out, size_t cap, size_t* off, const char* key,
+                  long long val);
+
+void pad_snapshot(char* buf, size_t cap, size_t* off) {
+  pocketnt::input::gamepad_to_win_gi(&g_pad_state, &g_pad_win);
+  shell_kv_int(buf, cap, off, "pad_connected", g_pad_state.connected);
+  shell_kv_int(buf, cap, off, "pad_buttons", g_pad_state.buttons);
+  shell_kv_int(buf, cap, off, "pad_win_buttons", g_pad_win.buttons);
+  shell_kv(buf, cap, off, "pad_last", g_pad_last_key);
+  char num[64];
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.left_x);
+  shell_kv(buf, cap, off, "pad_lx", num);
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.left_y);
+  shell_kv(buf, cap, off, "pad_ly", num);
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.right_x);
+  shell_kv(buf, cap, off, "pad_rx", num);
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.right_y);
+  shell_kv(buf, cap, off, "pad_ry", num);
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.left_trigger);
+  shell_kv(buf, cap, off, "pad_lt", num);
+  snprintf(num, sizeof(num), "%.2f", g_pad_win.right_trigger);
+  shell_kv(buf, cap, off, "pad_rt", num);
+}
 
 void shell_kv(char* out, size_t cap, size_t* off, const char* key,
               const char* val) {
@@ -338,7 +402,7 @@ void fill_ui_device(android_app* app, State* st) {
   d.battery_pct = -1;
   d.thermal_status = -1;
   d.network_state = -1;
-  copy_text(d.app_version, sizeof(d.app_version), "0.1.1-alpha");
+  copy_text(d.app_version, sizeof(d.app_version), "0.2.0-alpha");
   if (app && app->activity) {
     pocketnt_ui_android_fill_runtime(app->activity, &d);
     pocketnt_ui_android_fill_insets(app->activity, &d);
@@ -993,7 +1057,7 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellInfo(JNIEnv* env, jclass) {
     return env ? env->NewStringUTF(buf) : nullptr;
   }
   if (st->ui) pocketnt_ui_refresh_live_checks(st->ui);
-  shell_kv(buf, sizeof(buf), &off, "version", "0.1.1-alpha");
+  shell_kv(buf, sizeof(buf), &off, "version", "0.2.0-alpha");
   shell_kv(buf, sizeof(buf), &off, "abi", pocketnt_vk_abi_name());
   shell_kv_int(buf, sizeof(buf), &off, "bits", pocketnt_vk_abi_bits());
   shell_kv_int(buf, sizeof(buf), &off, "page", st->caps.host_page_bytes);
@@ -1038,6 +1102,13 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellInfo(JNIEnv* env, jclass) {
     shell_kv_int(buf, sizeof(buf), &off, "games", 0);
   }
   shell_kv_int(buf, sizeof(buf), &off, "safe_mode", g_shell_safe_mode);
+  shell_kv_int(buf, sizeof(buf), &off, "m3_bootstrap_rc", g_last_bootstrap_rc);
+  shell_kv(buf, sizeof(buf), &off, "m3_preloader",
+           g_last_bootstrap.preloader_action);
+  shell_kv(buf, sizeof(buf), &off, "m3_bootstrap_error", g_last_bootstrap.error);
+  shell_kv_int(buf, sizeof(buf), &off, "launch_started", g_child_started);
+  shell_kv_int(buf, sizeof(buf), &off, "launch_running", g_child_running);
+  shell_kv_int(buf, sizeof(buf), &off, "launch_exit", g_child_exit);
   return env ? env->NewStringUTF(buf) : nullptr;
 }
 
@@ -1063,6 +1134,8 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellBootstrap(JNIEnv*, jclass) {
   if (!dir || !dir[0]) return -2;
   PocketntM3BootstrapReport rep{};
   int rc = pocketnt_m3_bootstrap_auto(dir, st->cpu.gate_ok, &rep);
+  g_last_bootstrap = rep;
+  g_last_bootstrap_rc = rc;
   if (st->ui) {
     st->ui->live.m3_bootstrap_ran = 1;
     st->ui->live.m3_bootstrap_rc = rc;
@@ -1087,4 +1160,254 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellBootstrap(JNIEnv*, jclass) {
                         rep.error[0] ? rep.error : "skipped");
   }
   return rc;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellBootstrapReport(
+    JNIEnv* env, jclass) {
+  char buf[1024];
+  size_t off = 0;
+  buf[0] = '\0';
+  shell_kv_int(buf, sizeof(buf), &off, "rc", g_last_bootstrap_rc);
+  shell_kv_int(buf, sizeof(buf), &off, "ok", g_last_bootstrap.ok);
+  shell_kv(buf, sizeof(buf), &off, "preloader",
+           g_last_bootstrap.preloader_action);
+  shell_kv(buf, sizeof(buf), &off, "error",
+           g_last_bootstrap.error[0]
+               ? g_last_bootstrap.error
+               : pocketnt_m3_result_text(g_last_bootstrap_rc));
+  shell_kv_int(buf, sizeof(buf), &off, "entries",
+               g_last_bootstrap.extracted_entries);
+  shell_kv_int(buf, sizeof(buf), &off, "files",
+               g_last_bootstrap.extracted_files);
+  shell_kv_int(buf, sizeof(buf), &off, "bytes",
+               (long long)g_last_bootstrap.extracted_bytes);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellProbe(JNIEnv* env, jclass) {
+  PocketntAudioProbe ap{};
+  PocketntNetProbe np{};
+  int arc = pocketnt_audio_probe_run(&ap);
+  int nrc = pocketnt_net_probe_run(&np);
+  char buf[2048];
+  size_t off = 0;
+  buf[0] = '\0';
+  shell_kv_int(buf, sizeof(buf), &off, "audio_rc", arc);
+  shell_kv_int(buf, sizeof(buf), &off, "aaudio", ap.aaudio);
+  shell_kv_int(buf, sizeof(buf), &off, "opensles", ap.opensles);
+  shell_kv_int(buf, sizeof(buf), &off, "sdl3", ap.sdl3);
+  shell_kv_int(buf, sizeof(buf), &off, "audio_platform", ap.platform_ok);
+  shell_kv_int(buf, sizeof(buf), &off, "audio_integration", ap.integration);
+  shell_kv(buf, sizeof(buf), &off, "audio_backend", ap.backend);
+  shell_kv_int(buf, sizeof(buf), &off, "audio_rate", ap.sample_rate);
+  shell_kv_int(buf, sizeof(buf), &off, "audio_buffer", ap.buffer_frames);
+  shell_kv_int(buf, sizeof(buf), &off, "net_rc", nrc);
+  shell_kv_int(buf, sizeof(buf), &off, "net_tcp", np.tcp_loopback);
+  shell_kv_int(buf, sizeof(buf), &off, "net_udp", np.udp_loopback);
+  shell_kv_int(buf, sizeof(buf), &off, "net_queued", np.udp_queued_send);
+  shell_kv_int(buf, sizeof(buf), &off, "net_ready", np.ready);
+  shell_kv_int(buf, sizeof(buf), &off, "net_ephemeral", np.ephemeral_bind);
+  shell_kv_int(buf, sizeof(buf), &off, "net_tcp_port", np.tcp_port);
+  shell_kv_int(buf, sizeof(buf), &off, "net_udp_port", np.udp_port);
+  shell_kv_int(buf, sizeof(buf), &off, "net_dns_v4", np.dns_ipv4);
+  shell_kv_int(buf, sizeof(buf), &off, "net_dns_v6", np.dns_ipv6);
+  shell_kv(buf, sizeof(buf), &off, "net_dns_state", np.dns_state);
+  shell_kv(buf, sizeof(buf), &off, "net_stack_state", np.stack_state);
+  shell_kv(buf, sizeof(buf), &off, "net_status", np.status);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellLaunch(
+    JNIEnv* env, jclass, jstring jexe) {
+  char buf[3072];
+  size_t off = 0;
+  buf[0] = '\0';
+  State* st = g_shell_state;
+  if (!st || !env || !jexe) {
+    shell_kv_int(buf, sizeof(buf), &off, "rc", -1);
+    shell_kv(buf, sizeof(buf), &off, "status", "no native state");
+    return env ? env->NewStringUTF(buf) : nullptr;
+  }
+  const char* exe_chars = env->GetStringUTFChars(jexe, nullptr);
+  char exe[POCKETNT_SESSION_PATH_MAX] = {};
+  if (exe_chars) {
+    snprintf(exe, sizeof(exe), "%s", exe_chars);
+    env->ReleaseStringUTFChars(jexe, exe_chars);
+  }
+  const char* dir = (st->app && st->app->activity)
+                        ? st->app->activity->internalDataPath
+                        : nullptr;
+  long page = st->caps.host_page_bytes > 0
+                  ? static_cast<long>(st->caps.host_page_bytes)
+                  : 4096;
+  pocketnt::m5::LaunchSessionConfig cfg{};
+  cfg.data_dir = dir;
+  cfg.exe_path = exe[0] ? exe : nullptr;
+  cfg.host_page_bytes = page;
+  cfg.allow_spawn = 1;
+  cfg.cpu_gate_ok = st->cpu.gate_ok;
+  cfg.is_arm64 = st->cpu.is_arm64;
+  cfg.safe_mode = g_shell_safe_mode ? 1 : 0;
+  if (st->ui) {
+    for (int i = 0; i < st->ui->game_count; ++i) {
+      if (st->ui->games[i].safe_mode) cfg.safe_mode = 1;
+    }
+  }
+  cfg.adapter_name = st->caps.device;
+  cfg.vendor = st->caps.vendor;
+  cfg.driver = st->caps.driver;
+  cfg.gpu_family = st->caps.gpu_family;
+  cfg.vendor_id = st->caps.vendor_id;
+  cfg.device_id = st->caps.device_id;
+  cfg.driver_id = st->caps.driver_id;
+  cfg.api_major = st->caps.api_major;
+  cfg.api_minor = st->caps.api_minor;
+  cfg.api_patch = st->caps.api_patch;
+  cfg.bcn_native = st->caps.bcn;
+  cfg.vulkan_ready = st->caps.status == 0 ? 1 : 0;
+  cfg.android_surface = st->caps.android_surface;
+  cfg.extmem_fd = st->caps.extmem_fd;
+  cfg.dmabuf = st->caps.dmabuf;
+  cfg.software = st->caps.software;
+  if (st->ui) {
+    cfg.total_ram_mb = st->ui->device.ram_total_mb > 0
+                           ? static_cast<uint64_t>(st->ui->device.ram_total_mb)
+                           : 0;
+    cfg.available_ram_mb =
+        st->ui->device.ram_avail_mb > 0
+            ? static_cast<uint64_t>(st->ui->device.ram_avail_mb)
+            : 0;
+  }
+  static pocketnt::m5::LaunchSession session;
+  memset(&session, 0, sizeof(session));
+  int rc = pocketnt::m5::session_launch(cfg, &session);
+  g_child_started = 0;
+  g_child_running = 0;
+  g_child_pid = -1;
+  g_child_exit = 0;
+  if (session.spawned && session.child_pid > 0) {
+    g_child_pid = static_cast<pid_t>(session.child_pid);
+    g_child_running = 1;
+    g_child_started = 1;
+  } else if (!session.setup_prompt) {
+    g_child_started = 1;
+  }
+  const char* lstatus = session.setup_prompt && session.setup_prompt_text[0]
+                            ? session.setup_prompt_text
+                            : (session.status[0]
+                                   ? session.status
+                                   : pocketnt::m5::session_result_text(rc));
+  shell_kv_int(buf, sizeof(buf), &off, "rc", rc);
+  shell_kv_int(buf, sizeof(buf), &off, "setup_prompt", session.setup_prompt);
+  shell_kv_int(buf, sizeof(buf), &off, "prepared", session.prepared);
+  shell_kv_int(buf, sizeof(buf), &off, "spawned", session.spawned);
+  shell_kv_int(buf, sizeof(buf), &off, "child_pid", session.child_pid);
+  shell_kv(buf, sizeof(buf), &off, "status", lstatus);
+  shell_kv(buf, sizeof(buf), &off, "stdout_log", session.stdout_log);
+  shell_kv(buf, sizeof(buf), &off, "wine_path", session.wine_path);
+  shell_kv_int(buf, sizeof(buf), &off, "safe_mode", session.safe_mode);
+  shell_kv_int(buf, sizeof(buf), &off, "registry_valid", session.registry_valid);
+  shell_kv_int(buf, sizeof(buf), &off, "no_hodll64", session.no_hodll64);
+  char hex[32];
+  snprintf(hex, sizeof(hex), "0x%08x", session.named_pipe_flags);
+  shell_kv(buf, sizeof(buf), &off, "pipe_flags", hex);
+  shell_kv_int(buf, sizeof(buf), &off, "dxvk", session.dxvk_hook);
+  shell_kv_int(buf, sizeof(buf), &off, "vkd3d", session.vkd3d_hook);
+  shell_kv_int(buf, sizeof(buf), &off, "audio_ready", session.audio_ready);
+  shell_kv_int(buf, sizeof(buf), &off, "net_ready", session.net_ready);
+  shell_kv(buf, sizeof(buf), &off, "net_status", session.net_status);
+  shell_kv_int(buf, sizeof(buf), &off, "plan_rc", session.plan_rc);
+  __android_log_print(
+      rc == pocketnt::m5::POCKETNT_SESSION_OK ? ANDROID_LOG_INFO
+                                               : ANDROID_LOG_WARN,
+      "PocketNT",
+      "shell m3 launch: rc=%d setup_prompt=%d spawned=%d pid=%d status=\"%s\"",
+      rc, session.setup_prompt, session.spawned, session.child_pid, lstatus);
+  return env->NewStringUTF(buf);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellPollLaunch(JNIEnv* env,
+                                                              jclass) {
+  char buf[256];
+  size_t off = 0;
+  buf[0] = '\0';
+  if (g_child_running && g_child_pid > 0) {
+    int status = 0;
+    pid_t r = waitpid(g_child_pid, &status, WNOHANG);
+    if (r == g_child_pid) {
+      g_child_running = 0;
+      g_child_exit = WIFEXITED(status) ? WEXITSTATUS(status)
+                                        : 128 + WTERMSIG(status);
+      g_child_pid = -1;
+    } else if (r < 0) {
+      g_child_running = 0;
+      g_child_exit = -1;
+      g_child_pid = -1;
+    }
+  }
+  shell_kv_int(buf, sizeof(buf), &off, "started", g_child_started);
+  shell_kv_int(buf, sizeof(buf), &off, "running", g_child_running);
+  shell_kv_int(buf, sizeof(buf), &off, "exit_code", g_child_exit);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellGamepadKey(
+    JNIEnv* env, jclass, jint code, jboolean down) {
+  pocketnt::input::gamepad_apply_android_key(&g_pad_state, code,
+                                             down ? 1 : 0);
+  snprintf(g_pad_last_key, sizeof(g_pad_last_key), "%s",
+           pad_key_name(code));
+  char buf[512];
+  size_t off = 0;
+  buf[0] = '\0';
+  pad_snapshot(buf, sizeof(buf), &off);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellGamepadAxis(
+    JNIEnv* env, jclass, jint axis, jfloat value) {
+  pocketnt::input::gamepad_apply_sdl_axis(&g_pad_state, axis, value);
+  snprintf(g_pad_last_key, sizeof(g_pad_last_key), "AXIS_%d", axis);
+  char buf[512];
+  size_t off = 0;
+  buf[0] = '\0';
+  pad_snapshot(buf, sizeof(buf), &off);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellTrackpad(
+    JNIEnv*, jclass, jint action, jint pointers, jfloat x, jfloat y,
+    jfloat x2, jfloat y2, jlong time_ms) {
+  pocketnt::input::TrackpadEvent ev{};
+  int emitted = 0;
+  switch (action) {
+    case 0:
+      pocketnt::input::trackpad_touch_down(&g_trackpad, pointers, x, y,
+                                           time_ms);
+      break;
+    case 2:
+      emitted = pocketnt::input::trackpad_touch_move(
+          &g_trackpad, pointers, x, y, x2, y2, time_ms, &ev);
+      if (!emitted) {
+        emitted = pocketnt::input::trackpad_tick(&g_trackpad, time_ms, &ev);
+      }
+      break;
+    case 1:
+      emitted = pocketnt::input::trackpad_touch_up(&g_trackpad, pointers,
+                                                   time_ms, &ev);
+      break;
+    case 3:
+      pocketnt::input::trackpad_reset(&g_trackpad);
+      break;
+    default:
+      break;
+  }
+  return emitted ? ev.type : 0;
 }
