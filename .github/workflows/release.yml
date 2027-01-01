@@ -27,12 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref_name }}
       - name: Cache Android NDK r27c
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/android-ndk-r27c
           key: android-ndk-r27c-linux-v1
@@ -44,7 +44,7 @@ jobs:
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
           fi
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build arm64-v8a APK

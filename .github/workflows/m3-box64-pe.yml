@@ -64,7 +64,7 @@ jobs:
           sha256sum "$out/box64ec.dll" "$out/wowbox64.dll" | tee "$out/sha256.txt"
           ls -l "$out/box64ec.dll" "$out/wowbox64.dll"
       - name: Upload PE DLL artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: box64-v0.4.6-pe-dlls
           path: ${{ runner.temp }}/box64-pe-artifacts

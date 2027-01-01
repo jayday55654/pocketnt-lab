@@ -43,10 +43,10 @@ def main():
             pocket["note"] == "feature-parity reference only — do not copy code",
             "PocketNT advisory note exact text",
         )
-        check(pocket["pinned_tag"] == "v0.6.2", "PocketNT pinned tag")
+        check(pocket["pinned_tag"] == "v0.6.3", "PocketNT pinned tag")
         check(
-            pocket["pinned_sha"] == "bca8a4948c8decd27fad4ef3e7fe2a94b69e658d",
-            "PocketNT exact v0.6.2 reference SHA",
+            pocket["pinned_sha"] == "687ea46f9ea19364b6173c3369731743614fa21f",
+            "PocketNT exact v0.6.3 reference SHA",
         )
     for cid in ("box64", "fex", "proton-wine", "dxvk", "vkd3d-proton", "sdl3"):
         check(cid in by_id and by_id[cid]["advisory"] is False, f"{cid} non-advisory")
@@ -92,8 +92,8 @@ def main():
             }, None
         if "/everettjf/PocketNT/" in path:
             return {
-                "tag_name": "v0.6.3",
-                "name": "PocketNT 0.6.3",
+                "tag_name": "v0.6.4",
+                "name": "PocketNT 0.6.4",
                 "body": "UDP socket stability fix and controller Bluetooth fixes.",
                 "html_url": "https://example.invalid/pocketnt-0.5.8",
             }, None

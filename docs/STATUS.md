@@ -140,15 +140,15 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 
 | Component | Pin | Status |
 | --- | --- | --- |
-| libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
-| liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
+| libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2027-01-01. |
+| liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2027-01-01. |
 | Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm`. `v0.3.0-alpha` adds `.github/workflows/m3-runtime-release.yml`, which stages the pinned CI-built Box64 v0.4.6 PE DLL artifacts and `wine-preloader-16k`, verifies their exact sizes and SHA-256 against `config/runtime-manifest.json`, publishes them as public release assets under tag `m3-runtime-v1` (the app uses only these public non-expiring release URLs, never Actions artifact URLs), and verifies public HTTP 200 + `SHA256SUMS.txt` without auth. No Box64 code or DLL is committed or bundled in the APK. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Bionic candidate: GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`), LGPL-2.1-or-later (fork; GitHub reports NOASSERTION). Linux ARM64 CI reference: Hangover `hangover-12.0-rc3` (`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`) | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). Candidate audited, not integrated; no committed binaries. NDK r27d + bylaws LLVM-MinGW 20250920 + Termux sysroot build; `wineandroid.drv` disabled; release `.wcp` verified (`proton-11.0-3-arm64ec.wcp` 119,112,401 B) but ships no CPU translator DLLs. Linux ARM64 CI smoke host: Hangover Wine submodule `4ddf1ba125d126a583e064172e1c114a3f0e6de0`. Details in `src/translator/README.md`. |
 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
-| VKD3D-Proton | target v3.2 (`v3.2` verified latest 2026-12-31; SHA not yet pinned) | LGPL-2.1. Planned for Milestone 4 (D3D12). Not integrated. Tracked in `config/upstreams.json`. |
-| SDL3 | target 3.4.x (`release-3.4.22` verified latest stable 2026-12-31; SHA not yet pinned) | Zlib. Planned for Milestone 5 (controllers, hotplug, IME, audio). Not integrated. Tracked in `config/upstreams.json`. |
-| Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel ([tags](https://gitlab.freedesktop.org/mesa/mesa/-/tags)) | MIT. Advisory only (no single GitHub release repo); custom ICDs for Adreno (Turnip) and Mali (PanVK). |
+| VKD3D-Proton | target v3.2 (`v3.2` verified latest 2027-01-01; SHA not yet pinned) | LGPL-2.1. Planned for Milestone 4 (D3D12). Not integrated. Tracked in `config/upstreams.json`. |
+| SDL3 | target 3.4.x (`release-3.4.22` verified latest stable 2027-01-01; SHA not yet pinned) | Zlib. Planned for Milestone 5 (controllers, hotplug, IME, audio). Not integrated. Tracked in `config/upstreams.json`. |
+| Mesa Turnip / PanVK | advisory: mesa-26.3.3 (27.0-devel tracking) ([tags](https://gitlab.freedesktop.org/mesa/mesa/-/tags)) | MIT. Advisory only (no single GitHub release repo); custom ICDs for Adreno (Turnip) and Mali (PanVK). |
 | ntsync-android | advisory: GameNative/ntsync-android `v0.2.0` (no GitHub releases) | LGPL-3.0. Advisory only; kernel-gated NTSync on 6.12/6.14+ with standard Wine sync fallback. |
 
 Known upstream constraints (check at the start of Milestone 3 and 4):
@@ -270,7 +270,7 @@ Android smoke-test bundle without rebuilding Wine:
 Status: **Blocked**. Prep work only; no on-device `.exe` run exists.
 
 - `src/m3-bootstrap/` (`libpocketnt_m3_bootstrap.so` in the APK) stages the M3
-  bundle inside app-private storage: Zstd+tar `.wcp` extraction (zstd `v1.5.7`
+  bundle inside app-private storage: Zstd+tar `.wcp` extraction (zstd `v1.6.0`
   pinned in `CMakeLists.txt`), PE checks for `box64ec.dll`/`wowbox64.dll`
   (ARM64EC/ARM64X/ARM64), `m3-box64-wow64.reg` checks (both Wow64 keys, no
   `HODLL64`), atomic `runtime/` install, and `prefix/m3-box64-wow64.reg`.
@@ -383,8 +383,8 @@ priority highlights; otherwise it does nothing. It never commits, merges or
 pushes; never auto-merge, and any bump needs 4/4 CI + 16 KB alignment + M3
 smoke checks. Current verified targets: DXVK `v3.2.1` (target v3.2+),
 VKD3D-Proton `v3.2`, SDL3 `release-3.4.22`, Box64 `v0.4.6`, FEX
-`FEX-2612.1`, proton-wine `proton-11.0-3-20261229`; Mesa 26.2+/27.0-devel
-(Turnip/PanVK), ntsync-android, and `everettjf/PocketNT` `v0.6.2` (`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`; GPL-3.0,
+`FEX-2612.1`, proton-wine `proton-11.0-3-20261229`; Mesa 26.3.3/27.0-devel
+(Turnip/PanVK), ntsync-android, and `everettjf/PocketNT` `v0.6.3` (`687ea46f9ea19364b6173c3369731743614fa21f`; GPL-3.0,
 feature-parity reference only — do not copy code) are advisory. See
 [ROADMAP.md](ROADMAP.md).
 

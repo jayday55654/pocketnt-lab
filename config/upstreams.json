@@ -76,14 +76,14 @@
       "id": "mesa-turnip-panvk",
       "name": "Mesa Turnip / PanVK",
       "repo": null,
-      "pinned_tag": "27.0-devel (26.2+ tracking)",
+      "pinned_tag": "mesa-26.3.3 (27.0-devel tracking)",
       "pinned_sha": null,
       "license": "MIT",
       "milestone": "M2/M4",
       "update_channel": "stable",
       "advisory": true,
       "tracking_url": "https://gitlab.freedesktop.org/mesa/mesa/-/tags",
-      "note": "Advisory: no single GitHub release repository. Track Mesa 26.2+ stable and 27.0-devel tags manually for custom Turnip (Adreno) and PanVK (Mali) ICDs."
+      "note": "Advisory: no single GitHub release repository. Latest stable tag verified 2027-01-01 is mesa-26.3.3; no 27.0 tag exists yet. Track Mesa 26.3.x stable and 27.0-devel tags manually for custom Turnip (Adreno) and PanVK (Mali) ICDs."
     },
     {
       "id": "ntsync-android",
@@ -102,8 +102,8 @@
       "id": "pocketnt-advisory",
       "name": "PocketNT (everettjf)",
       "repo": "everettjf/PocketNT",
-      "pinned_tag": "v0.6.2",
-      "pinned_sha": "bca8a4948c8decd27fad4ef3e7fe2a94b69e658d",
+      "pinned_tag": "v0.6.3",
+      "pinned_sha": "687ea46f9ea19364b6173c3369731743614fa21f",
       "license": "GPL-3.0",
       "milestone": "Reference (advisory)",
       "update_channel": "stable",

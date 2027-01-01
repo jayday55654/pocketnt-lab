@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -195,7 +195,7 @@ jobs:
           echo "PASS: Box64 v0.4.6 PE DLLs ran x86_64 and i386 Windows PE console programs under Hangover 12.0-rc3"
       - name: Upload smoke test logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: m3-wine-smoke
           path: ${{ runner.temp }}/m3-smoke/

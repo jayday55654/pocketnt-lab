@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
   check(has(runtime_wf, "SHA256SUMS.txt") &&
             has(runtime_wf, "Verify public HTTP 200") &&
             has(runtime_wf, "GH_REPO: ${{ github.repository }}") &&
-            has(runtime_wf, "actions/download-artifact@v4"),
+            has(runtime_wf, "actions/download-artifact@v8"),
         "runtime release workflow stages pinned CI artifacts and verifies public HTTP/checksums");
   std::string release_wf = read_file(root + "/.github/workflows/release.yml");
   check(has(release_wf, "default: 'v0.3.1-alpha'"),

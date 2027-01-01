@@ -36,10 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache Android NDK r27c
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/android-ndk-r27c
           key: android-ndk-r27c-linux-v1
@@ -114,7 +114,7 @@ jobs:
           PY
           sha256sum "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.sha256"
       - name: Upload wine-preloader-16k artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wine-preloader-16k
           path: |
@@ -130,9 +130,9 @@ jobs:
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download rebuilt 16 KB wine-preloader
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wine-preloader-16k
           path: ${{ runner.temp }}/preloader-16k
@@ -707,7 +707,7 @@ jobs:
             echo "- Device command: \`ANDROID_SERIAL=<serial> ./scripts/run-m3-device-smoke.sh <bundle-dir>\`"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload m3-bionic-smoke-bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: m3-bionic-smoke-bundle
           path: ${{ runner.temp }}/m3-bionics/bundle

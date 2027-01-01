@@ -8,7 +8,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: bash -n scripts/*.sh tests/*.sh
       - run: ./tests/ci-check.sh modes
       - run: ./tests/smoke-check.sh
@@ -17,10 +17,10 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache Android NDK r27c
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/android-ndk-r27c
           key: android-ndk-r27c-linux-v1
@@ -35,7 +35,7 @@ jobs:
         run: ./scripts/build-pocketnt-lab.sh build/android
       - name: Check 16KB LOAD alignment
         run: ./tests/ci-check.sh so-align build/android
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build debug APK
@@ -48,7 +48,7 @@ jobs:
         run: ./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so
       - name: Check launcher icon resources in APK
         run: ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pocketnt-lab-debug-apk
           path: build/apk/pocketnt-lab-debug.apk
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -64,7 +64,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Cache Android NDK r27c
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/android-ndk-r27c
           key: android-ndk-r27c-linux-v1
@@ -75,7 +75,7 @@ jobs:
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
           fi
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64'
       - name: Build x86_64 debug APK
@@ -92,7 +92,7 @@ jobs:
           script: ./tests/run-emulator.sh
       - name: Upload emulator screen and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: emulator-screen
           path: |
@@ -126,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -134,7 +134,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Cache Android NDK r27c
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/android-ndk-r27c
           key: android-ndk-r27c-linux-v1
@@ -145,7 +145,7 @@ jobs:
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
           fi
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis_ps16k;x86_64'
       - name: Build x86_64 debug APK
@@ -162,7 +162,7 @@ jobs:
           script: ./tests/run-emulator.sh shim-yes
       - name: Upload emulator screen and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: emulator-16k-screen
           path: |

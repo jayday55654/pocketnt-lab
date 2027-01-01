@@ -31,11 +31,11 @@ const PocketntUiComponent kComponents[] = {
     {"dxvk", "DXVK", "v3.2.1", "Zlib", "M4", 0, 0, nullptr},
     {"vkd3d-proton", "VKD3D-Proton", "v3.2", "LGPL-2.1", "M4", 0, 0, nullptr},
     {"sdl3", "SDL3", "release-3.4.22", "Zlib", "M5", 0, 0, nullptr},
-    {"mesa-turnip-panvk", "Mesa Turnip/PanVK", "27.0-devel (26.2+ tracking)",
+    {"mesa-turnip-panvk", "Mesa Turnip/PanVK", "mesa-26.3.3 (27.0-devel tracking)",
      "MIT", "M2/M4", 0, 1, "advisory: manual tag tracking"},
     {"ntsync-android", "ntsync-android", "v0.2.0", "LGPL-3.0", "M3", 0, 1,
      "advisory: kernel-gated NTSync"},
-    {"pocketnt-advisory", "PocketNT (everettjf)", "v0.5.7", "GPL-3.0",
+    {"pocketnt-advisory", "PocketNT (everettjf)", "v0.6.3", "GPL-3.0",
      "REFERENCE ONLY", 0, 1,
      "feature-parity reference only \xe2\x80\x94 do not copy code"},
 };

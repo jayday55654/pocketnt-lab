@@ -123,7 +123,7 @@ void test_components(const char* source_dir) {
                             "feature-parity reference only") != nullptr &&
                 std::strstr(comps[j].note, "do not copy code") != nullptr,
             "PocketNT note");
-      CHECK(std::strcmp(comps[j].pinned_tag, "v0.5.7") == 0,
+      CHECK(std::strcmp(comps[j].pinned_tag, "v0.6.3") == 0,
             "PocketNT advisory tag");
     }
   }

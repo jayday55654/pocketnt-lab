@@ -17,8 +17,8 @@ own-window tasks, live
 gamepad/trackpad/audio/network probes with active/VPN DNS reporting, trackpad
 pointer speed/captured-mouse delta/one-finger-draws controls, self-healing
 shader/runtime cache, RTL mirroring, and a gated M3 launch runner with Launch
-Log). PocketNT is tracked only as advisory feature-parity reference at `v0.6.2`
-(`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`); no upstream code is copied. The PC-game runtime layers
+Log). PocketNT is tracked only as advisory feature-parity reference at `v0.6.3`
+(`687ea46f9ea19364b6173c3369731743614fa21f`); no upstream code is copied. The PC-game runtime layers
 (Milestones 3 to 5) are not integrated yet; Milestone 4 has standalone,
 host-tested helper modules (BC1-BC7 software decode, GPU/compat metadata) and
 Milestone 5 has a host-tested input/gesture normalization layer. Milestone 3
@@ -193,8 +193,8 @@ backups, thermal guard, controller layouts, and the safe-PR watcher rule.
 
 | Component | Pin | Use in this repo | Status |
 | --- | --- | --- | --- |
-| libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Turnip loader for `arm64-v8a` (CMake FetchContent) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
-| liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Linker namespace hooks (submodule of libadrenotools) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
+| libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Turnip loader for `arm64-v8a` (CMake FetchContent) | Used by Milestone 2. Matches upstream HEAD on 2027-01-01. |
+| liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Linker namespace hooks (submodule of libadrenotools) | Used by Milestone 2. Matches upstream HEAD on 2027-01-01. |
 | Box64 v0.4.6 PE DLLs + `wine-preloader-16k` | public release `m3-runtime-v1` (`.github/workflows/m3-runtime-release.yml`, Box64 commit `585183f5d39a8d19a62ca65f8f7ac8d5acda6703`, preloader source GameNative/proton-wine `ad1a826e`) | One-tap M3 runtime downloader (`config/runtime-manifest.json`) | Pinned by exact size + SHA-256 in the manifest and published on the non-expiring public runtime release tag. Not bundled in the APK. No DLL/WCP is committed. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Standalone Bionic `Bin/FEX` spike | Superseded for Milestone 3 (spike commit `287b5b89`). Not integrated. |
 | Wine (ARM64EC + new WoW64) | GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`) | Planned Milestone 3 runtime | Audited candidate, not integrated. Milestone 3 is Blocked. |

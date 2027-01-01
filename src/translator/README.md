@@ -312,7 +312,7 @@ gate reports `n/a` (`gate_ok=0`), so the existing Vulkan triangle and JSON
 report behavior stay untouched.
 
 - `.wcp` extraction (`src/m3-bootstrap/m3_wcp.cpp`): Zstd streaming decode
-  (facebook/zstd `v1.5.7`, pinned tarball SHA-256 in `CMakeLists.txt`, static
+  (facebook/zstd `v1.6.0`, pinned tarball SHA-256 in `CMakeLists.txt`, static
   link only into the M3 library) and a POSIX/PAX/GNU tar parser. It supports
   regular files, directories, relative symlinks, PAX `path`/`linkpath`/`size`
   headers, and GNU long names. It rejects absolute paths, `..`, symlink targets

@@ -276,7 +276,7 @@ UI screens), checks Task View, and verifies the app stays alive and focused.
 
 | Job | What it does |
 | --- | --- |
-| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (15 tests) |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.6.0 FetchContent), `ctest` (15 tests) |
 | `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so`, `libpocketnt_session.so`, and `libpocketnt_ui.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
@@ -419,8 +419,8 @@ no online game networking, external DNS, or TLS runtime code exists yet.
 
 `config/upstreams.json` pins every core component (repo, tag, verified 40-char
 SHA or null, license, milestone, channel) plus advisory entries for Mesa
-26.2+/27.0-devel (Turnip/PanVK) and `ntsync-android` (manual tracking) and
-`everettjf/PocketNT` (`v0.6.2`, commit `bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`, GPL-3.0, `advisory: true`,
+26.3.3/27.0-devel (Turnip/PanVK) and `ntsync-android` (manual tracking) and
+`everettjf/PocketNT` (`v0.6.3`, commit `687ea46f9ea19364b6173c3369731743614fa21f`, GPL-3.0, `advisory: true`,
 `watch_releases: true`, note `feature-parity reference only — do not copy code`).
 `scripts/check-upstreams.py` uses only the Python 3 standard library, reads
 the manifest, and checks each non-advisory repo against GitHub Releases

@@ -25,7 +25,7 @@ real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
   weekly watcher flags new PocketNT releases for feature review only; PocketNT
   is never a dependency and no code or binary is imported from it.
 
-## Verified stack pins (2026-12-31)
+## Verified stack pins (2027-01-01)
 
 | Layer | Component | Pin / target | License | Milestone |
 | --- | --- | --- | --- | --- |
@@ -35,15 +35,15 @@ real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
 | D3D8/9/10/11 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib | M4 |
 | D3D12 | VKD3D-Proton | `v3.2` (SHA not yet pinned) | LGPL-2.1 | M4 |
 | Controllers/audio/IME | SDL3 | `release-3.4.22` (target 3.4.x; SHA not yet pinned) | Zlib | M5 |
-| Vulkan ICDs | Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel | MIT | M2/M4 |
+| Vulkan ICDs | Mesa Turnip / PanVK | advisory: mesa-26.3.3 (27.0-devel tracking) | MIT | M2/M4 |
 | Kernel sync | GameNative `ntsync-android` | advisory: `v0.2.0` (no GitHub Releases) | LGPL-3.0 | M3 kernel-gated |
-| Feature reference | `everettjf/PocketNT` | advisory watch: `v0.6.2` (`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`; feature-parity reference only — do not copy code) | GPL-3.0 | advisory only |
+| Feature reference | `everettjf/PocketNT` | advisory watch: `v0.6.3` (`687ea46f9ea19364b6173c3369731743614fa21f`; feature-parity reference only — do not copy code) | GPL-3.0 | advisory only |
 
 2026 stack targets: DXVK 3.2+ (low-VRAM eviction, Wayland pacing),
 VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap` when supported),
-Mesa 27.0-devel Turnip (Vulkan 1.4, mesh shaders, native BCn on Adreno 840),
+Mesa 26.3.3 / 27.0-devel Turnip (Vulkan 1.4, mesh shaders, native BCn on Adreno 840),
 PanVK for Mali, Box64 v0.4.6, FEX-2612.1, and SDL3 3.4.x. The latest release
-tags were verified through the GitHub API on 2026-12-31.
+tags were verified through the GitHub API on 2027-01-01.
 
 ## Universal core (every ARM64 phone, 4 KB and 16 KB kernels)
 
@@ -170,7 +170,7 @@ M3/M4. Never auto-execute unsigned code.
 - **One-tap Rollback** to the previous working version to prevent
   GameHub 7.0.2-style regressions.
 - **Clean 2026 targets:** DXVK 3.2 (low-VRAM eviction, Wayland pacing),
-  VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap`), Mesa 27.0-devel
+  VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap`), Mesa 26.3.3 / 27.0-devel
   Turnip (Vulkan 1.4, mesh shaders, native BCn on Adreno 840) + PanVK (Mali),
   Box64 v0.4.6, FEX-2612.1, SDL3 3.4.x.
 
@@ -203,8 +203,8 @@ M3/M4. Never auto-execute unsigned code.
 
 | GPU family | Default custom ICD | Fallback | Notes |
 | --- | --- | --- | --- |
-| Adreno | Turnip (Mesa 27.0-devel) | System Vulkan | Vulkan 1.4, mesh shaders, native BCn when supported; example Adreno 840 |
-| Mali | PanVK (Mesa 26.2+) | System Vulkan | Includes zero-copy path |
+| Adreno | Turnip (Mesa 26.3.3 / 27.0-devel) | System Vulkan | Vulkan 1.4, mesh shaders, native BCn when supported; example Adreno 840 |
+| Mali | PanVK (Mesa 26.3.3+) | System Vulkan | Includes zero-copy path |
 | Xclipse / PowerVR | System Vulkan | Optional custom ICD import | Keep custom import behind crash fallback |
 
 Every path must probe the driver, detect load/negotiation errors, and fall back
