@@ -535,8 +535,8 @@ quickmenu_trackpad_xy() {
 trackpad_ctl_xy() {
   adb logcat -d -s PocketNT:I 2>/dev/null |
     grep -E 'shell: trackpad overlay ' | tail -n 1 |
-    grep -oE "$1 [0-9]+,[0-9]+" | head -n 1 |
-    sed -nE 's/.* ([0-9]+),([0-9]+).*/\1 \2/p' || true
+    grep -oE "$1=[0-9]+,[0-9]+" | head -n 1 |
+    sed -nE 's/.*=([0-9]+),([0-9]+).*/\1 \2/p' || true
 }
 
 rect_line() {
@@ -660,8 +660,16 @@ run_shell_multitasking_smoke() {
   rx=$RX; ry=$RY; rw=$RW; rh=$RH
   mx=$((rx + rw - $(px_dp 46 "$d")))
   my=$((ry + $(px_dp 15 "$d")))
-  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
-  if ! wait_for_pocketnt_log 'shell: window state id=files maximized' 10 >/dev/null; then
+  max_ok=0
+  for attempt in 1 2 3; do
+    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+    if wait_for_pocketnt_log 'shell: window state id=files maximized' 4 >/dev/null; then
+      max_ok=1
+      break
+    fi
+    sleep 1
+  done
+  if [ "$max_ok" -ne 1 ]; then
     ui_log "FAIL: $label: maximize did not fire at $mx,$my"
     return 1
   fi
