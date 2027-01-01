@@ -14,6 +14,17 @@ void copy_str(char* dst, size_t cap, const char* src) {
   std::snprintf(dst, cap, "%s", src ? src : "");
 }
 
+int clamp_int(int value, int lo, int hi) {
+  if (value < lo) return lo;
+  if (value > hi) return hi;
+  return value;
+}
+
+int buffer_ms_for(int sample_rate, int buffer_frames) {
+  if (sample_rate <= 0 || buffer_frames <= 0) return 0;
+  return (buffer_frames * 1000 + sample_rate - 1) / sample_rate;
+}
+
 int lib_present(const char* name) {
 #if defined(__linux__) || defined(__ANDROID__)
   void* handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
@@ -37,6 +48,10 @@ extern "C" void pocketnt_audio_probe_eval(int aaudio, int opensles, int sdl3,
   out->opensles = opensles ? 1 : 0;
   out->sdl3 = sdl3 ? 1 : 0;
   out->integration = 0;
+  out->sample_rate = POCKETNT_AUDIO_DEFAULT_SAMPLE_RATE;
+  out->buffer_frames = POCKETNT_AUDIO_DEFAULT_BUFFER_FRAMES;
+  out->buffer_ms = buffer_ms_for(out->sample_rate, out->buffer_frames);
+  out->underruns = 0;
   const char* backend = "none";
   const char* summary = "NO PLATFORM AUDIO LIBRARY FOUND - OBOE/SDL3 NOT LINKED";
   if (out->aaudio) {
@@ -61,4 +76,50 @@ extern "C" int pocketnt_audio_probe_run(PocketntAudioProbe* out) {
   int sdl3 = lib_present("libSDL3.so");
   pocketnt_audio_probe_eval(aaudio, opensles, sdl3, out);
   return out->platform_ok ? 0 : -1;
+}
+
+extern "C" int pocketnt_audio_stub_init(PocketntAudioSession* out,
+                                         const char* backend, int sample_rate,
+                                         int buffer_frames) {
+  if (!out) return -1;
+  std::memset(out, 0, sizeof(*out));
+  out->integration = 0;
+  out->sample_rate = sample_rate > 0
+                         ? clamp_int(sample_rate,
+                                     POCKETNT_AUDIO_MIN_SAMPLE_RATE,
+                                     POCKETNT_AUDIO_MAX_SAMPLE_RATE)
+                         : POCKETNT_AUDIO_DEFAULT_SAMPLE_RATE;
+  out->buffer_frames = buffer_frames > 0
+                           ? clamp_int(buffer_frames,
+                                       POCKETNT_AUDIO_MIN_BUFFER_FRAMES,
+                                       POCKETNT_AUDIO_MAX_BUFFER_FRAMES)
+                           : POCKETNT_AUDIO_DEFAULT_BUFFER_FRAMES;
+  out->buffer_ms = buffer_ms_for(out->sample_rate, out->buffer_frames);
+  out->channels = 2;
+  out->initialized = 1;
+  out->teardown_ok = 0;
+  copy_str(out->backend, sizeof(out->backend),
+           backend && backend[0] ? backend : "none");
+  return 0;
+}
+
+extern "C" void pocketnt_audio_stub_underrun(PocketntAudioSession* out,
+                                              int frames) {
+  if (!out || !out->initialized || frames <= 0) return;
+  ++out->underruns;
+  out->underrun_frames += frames;
+}
+
+extern "C" void pocketnt_audio_stub_render(PocketntAudioSession* out,
+                                            int frames) {
+  if (!out || !out->initialized || frames <= 0) return;
+  out->frames_rendered += static_cast<unsigned long long>(frames);
+}
+
+extern "C" int pocketnt_audio_stub_teardown(PocketntAudioSession* out) {
+  if (!out) return -1;
+  out->initialized = 0;
+  out->teardown_ok = 1;
+  out->integration = 0;
+  return 0;
 }

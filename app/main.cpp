@@ -12,8 +12,8 @@
 
 #include "cpu_gate.h"
 #include "input_layer.h"
+#include "launch_session.h"
 #include "m3_bootstrap.h"
-#include "m3_launch.h"
 #include "page_guard.hpp"
 #include "ui_android.h"
 #include "ui_model.h"
@@ -97,6 +97,7 @@ struct State {
   int ui_h = 0;
   PocketntUiState* ui = nullptr;
   pocketnt::input::GamepadState gamepad{};
+  pocketnt::m5::LaunchSession launch{};
 };
 
 void stop_surface(State* st) {
@@ -557,19 +558,80 @@ bool process_ui_requests(android_app* app, State* st) {
     long page = st->caps.host_page_bytes > 0
                     ? static_cast<long>(st->caps.host_page_bytes)
                     : 4096;
-    PocketntM3LaunchPlan plan{};
-    int rc = pocketnt_m3_launch_plan_build(dir, nullptr, page, &plan);
+    pocketnt::m5::LaunchSessionConfig cfg{};
+    cfg.data_dir = dir;
+    char exe[POCKETNT_SESSION_PATH_MAX] = {};
+    if (app && app->activity &&
+        pocketnt_ui_android_requested_exe(app->activity, exe,
+                                          static_cast<int>(sizeof(exe))) &&
+        exe[0]) {
+      cfg.exe_path = exe;
+    }
+    cfg.host_page_bytes = page;
+    cfg.allow_spawn = 1;
+    cfg.cpu_gate_ok = st->cpu.gate_ok;
+    cfg.is_arm64 = st->cpu.is_arm64;
+    for (int i = 0; i < ui->game_count; ++i) {
+      if (ui->games[i].safe_mode) cfg.safe_mode = 1;
+    }
+    cfg.adapter_name = st->caps.device;
+    cfg.vendor = st->caps.vendor;
+    cfg.driver = st->caps.driver;
+    cfg.gpu_family = st->caps.gpu_family;
+    cfg.vendor_id = st->caps.vendor_id;
+    cfg.device_id = st->caps.device_id;
+    cfg.driver_id = st->caps.driver_id;
+    cfg.api_major = st->caps.api_major;
+    cfg.api_minor = st->caps.api_minor;
+    cfg.api_patch = st->caps.api_patch;
+    cfg.bcn_native = st->caps.bcn;
+    cfg.vulkan_ready = st->caps.status == 0 ? 1 : 0;
+    cfg.android_surface = st->caps.android_surface;
+    cfg.extmem_fd = st->caps.extmem_fd;
+    cfg.dmabuf = st->caps.dmabuf;
+    cfg.software = st->caps.software;
+    cfg.total_ram_mb = ui->device.ram_total_mb > 0
+                           ? static_cast<uint64_t>(ui->device.ram_total_mb)
+                           : 0;
+    cfg.available_ram_mb = ui->device.ram_avail_mb > 0
+                               ? static_cast<uint64_t>(ui->device.ram_avail_mb)
+                               : 0;
+    int rc = pocketnt::m5::session_launch(cfg, &st->launch);
+    pocketnt::m5::LaunchSession& ls = st->launch;
+    const char* lstatus =
+        ls.setup_prompt && ls.setup_prompt_text[0]
+            ? ls.setup_prompt_text
+            : (ls.status[0] ? ls.status
+                            : pocketnt::m5::session_result_text(rc));
     snprintf(ui->m3_launch_status, sizeof(ui->m3_launch_status), "%s",
-             plan.status[0] ? plan.status : pocketnt_m3_launch_result_text(rc));
-    snprintf(ui->notice, sizeof(ui->notice), "M3 LAUNCH PLAN: %s",
-             pocketnt_m3_launch_result_text(rc));
-    __android_log_print(rc == POCKETNT_M3_LAUNCH_OK ? ANDROID_LOG_INFO
-                                                    : ANDROID_LOG_WARN,
-                        "PocketNT",
-                        "m3 launch plan: rc=%d status=\"%s\" registry=%d "
-                        "execution_allowed=%d",
-                        rc, ui->m3_launch_status, plan.registry_valid,
-                        plan.execution_allowed);
+             lstatus);
+    if (ls.setup_prompt) {
+      snprintf(ui->notice, sizeof(ui->notice), "%s", lstatus);
+      __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                          "m3 session: rc=%d setup_prompt=1 plan_rc=%d "
+                          "status=\"%s\"",
+                          rc, ls.plan_rc, lstatus);
+    } else {
+      snprintf(ui->notice, sizeof(ui->notice), "M3 LAUNCH: %s", lstatus);
+      __android_log_print(rc == pocketnt::m5::POCKETNT_SESSION_OK
+                              ? ANDROID_LOG_INFO
+                              : ANDROID_LOG_WARN,
+                          "PocketNT",
+                          "m3 session: rc=%d prepared=%d safe_mode=%d "
+                          "registry_valid=%d no_hodll64=%d pipe_flags=0x%08x "
+                          "dxvk=%d vkd3d=%d software_bcn=%d cache=%d "
+                          "audio_ready=%d audio_integration=%d audio_teardown=%d "
+                          "net_ready=%d net_status=\"%s\" net_dns=\"%s\" "
+                          "net_stack=\"%s\" spawned=%d child_pid=%d "
+                          "status=\"%s\"",
+                          rc, ls.prepared, ls.safe_mode, ls.registry_valid,
+                          ls.no_hodll64, ls.named_pipe_flags, ls.dxvk_hook,
+                          ls.vkd3d_hook, ls.software_bcn, ls.shader_cache_ok,
+                          ls.audio_ready, ls.audio_integration,
+                          ls.audio_teardown_ok, ls.net_ready, ls.net_status,
+                          ls.net_dns, ls.net_stack, ls.spawned, ls.child_pid,
+                          lstatus);
+    }
     changed = true;
   }
   char saf_uri[POCKETNT_UI_URI_MAX + 8];
@@ -615,6 +677,20 @@ int32_t handle_input(android_app* app, AInputEvent* event) {
     int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
     int x = static_cast<int>(AMotionEvent_getX(event, 0));
     int y = static_cast<int>(AMotionEvent_getY(event, 0));
+    if (st->launch.prepared) {
+      int pointer_count = static_cast<int>(AMotionEvent_getPointerCount(event));
+      if (pointer_count < 1) pointer_count = 1;
+      float second_x = static_cast<float>(x);
+      float second_y = static_cast<float>(y);
+      if (pointer_count > 1) {
+        second_x = AMotionEvent_getX(event, 1);
+        second_y = AMotionEvent_getY(event, 1);
+      }
+      pocketnt::m5::session_record_touch(
+          &st->launch, action, pointer_count, static_cast<float>(x),
+          static_cast<float>(y), second_x, second_y,
+          static_cast<long long>(AMotionEvent_getEventTime(event)));
+    }
     if (!st->ui_mode) {
       if (action == AMOTION_EVENT_ACTION_UP && app->window) {
         enter_ui(app, st, "tap", POCKETNT_UI_SCREEN_HOME);
@@ -647,6 +723,10 @@ int32_t handle_input(android_app* app, AInputEvent* event) {
     int32_t key_action = AKeyEvent_getAction(event);
     pocketnt::input::gamepad_apply_android_key(
         &st->gamepad, key, key_action == AKEY_EVENT_ACTION_DOWN ? 1 : 0);
+    if (st->launch.prepared) {
+      pocketnt::m5::session_record_gamepad_key(
+          &st->launch, key, key_action == AKEY_EVENT_ACTION_DOWN ? 1 : 0);
+    }
     if (key_action != AKEY_EVENT_ACTION_DOWN) {
       return st->ui_mode ? 1 : 0;
     }

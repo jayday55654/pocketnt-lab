@@ -259,6 +259,60 @@ extern "C" int pocketnt_ui_android_requested_mode(
   return smoke;
 }
 
+extern "C" int pocketnt_ui_android_requested_exe(
+    ANativeActivity* activity, char* out, int cap) {
+  if (!out || cap <= 0) return 0;
+  out[0] = '\0';
+  if (!activity || !activity->clazz) return 0;
+  bool attached = false;
+  JNIEnv* env = get_env(activity, &attached);
+  if (!env) return 0;
+  int found = 0;
+  if (env->PushLocalFrame(24) == 0) {
+    jobject act = activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    jmethodID get_intent =
+        cls ? env->GetMethodID(cls, "getIntent", "()Landroid/content/Intent;")
+            : nullptr;
+    jobject intent =
+        get_intent ? env->CallObjectMethod(act, get_intent) : nullptr;
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      intent = nullptr;
+    }
+    if (intent) {
+      jclass icls = env->GetObjectClass(intent);
+      jmethodID get_extra =
+          icls ? env->GetMethodID(icls, "getStringExtra",
+                                  "(Ljava/lang/String;)Ljava/lang/String;")
+               : nullptr;
+      jstring key = get_extra ? env->NewStringUTF("exe") : nullptr;
+      jstring val = (key && get_extra)
+                        ? static_cast<jstring>(
+                              env->CallObjectMethod(intent, get_extra, key))
+                        : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        val = nullptr;
+      }
+      if (val) {
+        const char* text = env->GetStringUTFChars(val, nullptr);
+        if (text) {
+          if (text[0]) {
+            std::snprintf(out, static_cast<size_t>(cap), "%s", text);
+            found = 1;
+          }
+          env->ReleaseStringUTFChars(val, text);
+        }
+      }
+      if (key) env->DeleteLocalRef(key);
+    }
+    env->PopLocalFrame(nullptr);
+  }
+  if (attached) activity->vm->DetachCurrentThread();
+  return found;
+}
+
 extern "C" void pocketnt_ui_android_fill_insets(ANativeActivity* activity,
                                               PocketntUiDevice* device) {
   if (!device) return;

@@ -70,16 +70,24 @@ int main() {
   PocketntAudioProbe audio{};
   int audio_rc = pocketnt_audio_probe_run(&audio);
   std::printf("PocketNT audio: platform_ok=%d backend=%s aaudio=%d opensles=%d "
-              "sdl3=%d integration=%d rc=%d summary=\"%s\"\n",
+              "sdl3=%d integration=%d sample_rate=%d buffer_frames=%d "
+              "buffer_ms=%d underruns=%d rc=%d summary=\"%s\"\n",
               audio.platform_ok, audio.backend, audio.aaudio, audio.opensles,
-              audio.sdl3, audio.integration, audio_rc, audio.summary);
+              audio.sdl3, audio.integration, audio.sample_rate,
+              audio.buffer_frames, audio.buffer_ms, audio.underruns, audio_rc,
+              audio.summary);
 
   PocketntNetProbe net{};
   int net_rc = pocketnt_net_probe_run(&net);
-  std::printf("PocketNT net: ready=%d tcp=%d udp=%d queued_send=%d rc=%d "
-              "status=\"%s\" summary=\"%s\"\n",
+  std::printf("PocketNT net: ready=%d tcp=%d udp=%d queued_send=%d "
+              "ephemeral_bind=%d tcp_port=%d udp_port=%d dns_ipv4=%d "
+              "dns_ipv6=%d ipv6_loopback=%d dual_stack=%d dns=\"%s\" "
+              "stack=\"%s\" rc=%d status=\"%s\" summary=\"%s\"\n",
               net.ready, net.tcp_loopback, net.udp_loopback,
-              net.udp_queued_send, net_rc, net.status, net.summary);
+              net.udp_queued_send, net.ephemeral_bind, net.tcp_port,
+              net.udp_port, net.dns_ipv4, net.dns_ipv6, net.ipv6_loopback,
+              net.dual_stack, net.dns_state, net.stack_state, net_rc,
+              net.status, net.summary);
 
   int rc = pocketnt_vk_probe_caps(&caps);
   if (rc != 0) {

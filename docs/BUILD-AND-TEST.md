@@ -73,10 +73,21 @@ Tests:
   normalization (ready for Windows.Gaming.Input-style pass-through) and
   trackpad mouse mode (tap click, long-press right-click, 1-finger scroll,
   2-finger zoom).
-- `m5_readiness_check` (26 checks): minimal audio platform probe (AAudio,
-  OpenSL ES, SDL3 library selection with `integration=0`) and loopback TCP/UDP
+- `m5_readiness_check` (49 checks): audio platform probe (AAudio, OpenSL ES,
+  SDL3 selection with `integration=0`), isolated audio stub init/teardown
+  (48000 Hz / 192-frame / 4 ms defaults, rate/buffer clamping, underrun and
+  rendered-frame tracking, idempotent clean teardown), and loopback TCP/UDP
   readiness probe (TCP echo, UDP send/receive, two queued UDP sends before the
-  first receive), plus pure result/status evaluation.
+  first receive, ephemeral port binding, localhost DNS, IPv4/IPv6 dual-stack
+  state reporting), plus pure result/status/stack text evaluation.
+- `launch_session_check` (61 checks): launch session wiring behind the
+  app-private M3 bundle/runtime/prefix gate: Setup prompt on missing bundle,
+  runtime, prefix, or registry; app-private path and `.exe` policy; prepared
+  GPU/compat metadata, software BC1-BC7 flag, DxDiag-style VRAM tier, budget
+  caps, GPU/driver-keyed shader cache dir; DXVK/VKD3D DLL override attachment
+  and Safe Mode disable; audio stub init/teardown; loopback/DNS network state;
+  gamepad/trackpad input mapping; spawn gates (never spawns on the host); no
+  fake Windows stdout.
 - `get_programs_check` (77 checks): curated official-URL Get programs manifest
   and user-initiated download state machine with SHA-256 verification.
 - `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
@@ -157,7 +168,9 @@ Before the run, place these files in `build/apk-emu` (from
 
 The script installs and starts the app, checks the logcat status line and the
 `PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`)
-and the minimal `PocketNT audio:` / `PocketNT net:` readiness lines,
+and the `PocketNT audio:` / `PocketNT net:` readiness lines (backend plus
+48000 Hz / 192-frame / 4 ms config and underruns; loopback TCP/UDP, queued
+sends, ephemeral ports, localhost DNS, IPv4/IPv6 dual-stack state),
 waits for the on-screen Vulkan swapchain line (`surface: PASS provider=...
 device="..." size=... format=... present=... images=... frame=...`),
 reassembles the app's chunked `PocketNT report:` logcat lines and validates the
@@ -217,8 +230,8 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 
 | Job | What it does |
 | --- | --- |
-| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (14 tests) |
-| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so` and `libpocketnt_ui.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (15 tests) |
+| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so`, `libpocketnt_session.so`, and `libpocketnt_ui.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
 
@@ -336,9 +349,22 @@ storage, validates and copies the Box64 PE DLLs, and validates/copies
 `m3-box64-wow64.reg`. `scripts/run-m3-device-smoke.sh` remains the adb runner.
 The `wine-preloader` 16 KB rebuild fix and the bootstrap replacement/bypass
 fallback are documented in [src/translator/README.md](../src/translator/README.md).
+The launch session module `src/m5/launch_session.{h,cpp}`
+(`libpocketnt_session.so`, host-tested by `launch_session_check`) wires the
+validated M3 launch plan to GPU/compat metadata, DXVK/VKD3D hook env (only
+when the DLLs exist in the app-private prefix), GPU-keyed shader cache path,
+RAM/VRAM caps, audio stub init/teardown, loopback/DNS network state, and
+gamepad/trackpad input. Missing bundle/runtime/prefix shows a Setup prompt.
+A real `.exe` spawn needs an app-private target passed with the `exe` string
+intent extra (`--es exe <app-private path>`), ARM64, and a passing CPU gate;
+child output goes to `<data>/m3/run/last-launch.log` and is never faked. This
+is compiled/wired only and pending a real ARM64 phone test; Milestone 3 stays
+Blocked.
+
 The app manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for the live
-network status in the desktop HUD and future online multiplayer; no runtime
-networking code exists yet, and the M3/M4 helpers need none.
+network status in the desktop HUD and future online multiplayer; the loopback
+TCP/UDP probe reports localhost DNS/dual-stack state and ephemeral ports, but
+no online game networking, external DNS, or TLS runtime code exists yet.
 
 ## Upstream watcher
 

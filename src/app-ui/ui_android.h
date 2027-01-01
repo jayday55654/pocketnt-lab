@@ -22,6 +22,11 @@ int pocketnt_ui_android_requested_screen(struct ANativeActivity* activity);
  * triangle + JSON report smoke path). Normal launch (0) defaults to Home. */
 int pocketnt_ui_android_requested_mode(struct ANativeActivity* activity);
 
+/* Returns 1 and copies an optional "exe" string extra (app-private .exe path)
+ * for the M3 launch session. The launch plan rejects shared-storage paths. */
+int pocketnt_ui_android_requested_exe(struct ANativeActivity* activity,
+                                      char* out, int cap);
+
 /* Reads real status/navigation bar insets from PocketntActivity. */
 void pocketnt_ui_android_fill_insets(struct ANativeActivity* activity,
                                      PocketntUiDevice* device);

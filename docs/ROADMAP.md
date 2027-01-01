@@ -55,7 +55,11 @@ tags were verified through the GitHub API on 2026-12-31.
    `/data/data/com.termux/files/usr/lib` cleanly: stage required Termux
    libraries or provide a documented app-private library path, add
    `libandroid-sysvshm` support, and report exact linker/dlopen stderr instead
-   of ignoring errors.
+   of ignoring errors. The Setup/Home launch action is wired to
+   `src/m5/launch_session.*` (compiled/wired, pending real ARM64 phone test):
+   it requires the app-private bundle/runtime/prefix, shows a Setup prompt
+   when missing, and spawns only an app-private `.exe` on ARM64 with a passing
+   CPU gate.
 2. **Pluggable CPU translators.** Box64 v0.4.6 (`box64ec.dll` +
    `wowbox64.dll`, MIT) is the primary 16 KB-capable target. FEX-2612.1
    (`libarm64ecfex.dll` + `libwow64fex.dll`, MIT) is an optional fast backend on
@@ -94,10 +98,14 @@ tags were verified through the GitHub API on 2026-12-31.
 
 ### M5 audio, input, display, and thermals (every phone)
 
-- **Oboe audio:** AAudio with automatic OpenSL ES fallback. A minimal
-  host-tested platform probe (`src/m5/audio_probe.{h,cpp}`) detects
-  `libaaudio.so`, `libOpenSLES.so`, and `libSDL3.so` with `integration=0`;
-  Oboe/SDL3 linking and real playback stay open.
+- **Oboe audio:** AAudio with automatic OpenSL ES fallback. A host-tested
+  platform probe (`src/m5/audio_probe.{h,cpp}`) detects `libaaudio.so`,
+  `libOpenSLES.so`, and `libSDL3.so` with `integration=0`. An isolated
+  init/teardown stub validates sample rate (48000 Hz default) and buffer size
+  (192 frames, 4 ms), tracks underruns, and never opens a device. Oboe/SDL3
+  linking and real playback stay open. Real-device latency verification
+  (AAudio/Oboe callback latency and underrun count on an ARM64 phone) is
+  required before claiming audio readiness.
 - **SDL3 3.4.x (Zlib):** controllers, hotplug, Steam Controller, IME, and
   audio support.
 - **Unified XInput + DirectInput gamepads** with Bannerlator/PocketNT v0.5.6
@@ -158,10 +166,11 @@ M3/M4. Never auto-execute unsigned code.
 - [x] **Android manifest permissions:** `INTERNET` and `ACCESS_NETWORK_STATE`
       are declared in `app/AndroidManifest.xml` for live network status and
       future online multiplayer.
-- [ ] **Runtime networking prerequisites:** a minimal host-tested loopback
-      TCP/UDP readiness probe (`src/m5/net_probe.{h,cpp}`, run by
-      `pocketnt_probe`) checks send/receive and two queued UDP sends; DNS and
-      TLS checks below remain open until the runtime ships in-app.
+- [ ] **Runtime networking prerequisites:** a host-tested loopback TCP/UDP
+      readiness probe (`src/m5/net_probe.{h,cpp}`, run by `pocketnt_probe` and
+      the launch session) checks send/receive, two queued UDP sends, ephemeral
+      port binding, localhost DNS, and IPv4/IPv6 dual-stack state. External
+      DNS and TLS checks below remain open until the runtime ships in-app.
 - [ ] **Wine/Bionic networking checks:** DNS resolution under Android without a
       hardcoded `/etc/resolv.conf` assumption; IPv4/IPv6 `getaddrinfo`
       behavior; system and bundled CA certificate store for HTTPS/TLS (store
