@@ -485,6 +485,52 @@ extracts the `PocketNT report:` JSON line, validates it with
 (`<out>.log`). `ANDROID_SERIAL` selects one device when several are attached.
 The schema fields are listed in [STATUS.md](STATUS.md#device-report-json).
 
+## Mars / Termux S22 runner (manual)
+
+`scripts/mars-master.sh` runs the Mars readiness checks: git hygiene (`HEAD`
+matches `origin/main`, clean tree), page size and Vulkan ICD probe, PE router
+guard plus optional test EXEs, and the gate summary. `scripts/run-mars-master.sh`
+is a thin wrapper for the same script. Termux on a Galaxy S22 uses the Turnip
+ICD from `mesa-vulkan-icd-freedreno`; all listed packages are in the Termux
+main repo. The script never modifies or stages the readiness checklist.
+
+```sh
+pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
+git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
+cd "$HOME/pocketnt-lab-main"
+python3 - <<'PY'
+import os, struct
+for name, machine in (("test-arm64.exe", 0xAA64), ("test-x64.exe", 0x8664)):
+    data = bytearray(128)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x40)
+    data[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<H", data, 0x44, machine)
+    path = os.path.expanduser("~/" + name)
+    open(path, "wb").write(data)
+    os.chmod(path, 0o755)
+PY
+export VK_ICD_FILENAMES="$PREFIX/share/vulkan/icd.d/freedreno_icd.aarch64.json"
+export MARS_VK_ICD_DIR="$PREFIX/share/vulkan/icd.d"
+export MARS_TEST_ARM64_EXE="$HOME/test-arm64.exe"
+export MARS_TEST_X64_EXE="$HOME/test-x64.exe"
+test -f "$VK_ICD_FILENAMES"
+vulkaninfo --summary
+./scripts/mars-master.sh
+```
+
+Expected gates on the S22 (4 KB page kernel): `item5_icd_env=1` when the
+freedreno JSON exists; `item1_16kb_icd=0` on 4 KB pages (it needs `PAGESIZE`
+16384 and a readable ICD JSON); `item11_real_arm64=0` until a real ARM64
+runner runs a real test EXE with exit 0 and prints `MARS_TEST_ARM64_EXPECT`.
+For the small test stubs, `ARM64_EXE EXIT=2` means `POCKETNT_ARM64_BIN` is
+missing and `X64_EXE EXIT=3` means box64/wine is missing; neither is a pass
+claim. `MARS_TEST_ARM64_EXPECT` is unset by default and the stub run stays 0.
+A real ARM64 proof sets `POCKETNT_ARM64_BIN`, `MARS_TEST_ARM64_EXE`, and
+`MARS_TEST_ARM64_EXPECT` to the expected stdout text from the runner. The router
+sends ARM64/ARM64EC/ARM64X PEs to the ARM64 engine and plain x64/x86 PEs to
+Wine+Box64.
+
 ## Milestone 3 spike evidence (historical)
 
 ## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)

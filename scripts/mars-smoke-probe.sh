@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROUTER="./scripts/mars-launch-exe.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROUTER="$SCRIPT_DIR/mars-launch-exe.sh"
+HOME_DIR="${HOME:-/data/data/com.termux/files/home}"
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
 REQUIRE_ARM64=0
 REQUIRE_PC=0
@@ -13,11 +15,11 @@ usage() {
 Usage: scripts/mars-smoke-probe.sh [--require-arm64] [--require-pc] [--dry-run] [path-to.exe [args...]]
 
 Checks:
-  - POCKETNT_ARM64_BIN
-  - MARS_BOX64_BIN and MARS_WINE_BIN (with Termux $PREFIX / PATH fallbacks)
-  - Vulkan ICD candidates (MARS_VK_ICD, Turnip/Adreno/system paths)
+  - POCKETNT_ARM64_BIN (default: $HOME/pocketnt-arm64)
+  - MARS_BOX64_BIN and MARS_WINE_BIN (with Termux $PREFIX, DroidDesk, PATH fallbacks)
+  - Vulkan ICD candidates (MARS_VK_ICD, MARS_VK_ICD_DIR, Turnip/Adreno/system paths)
 
-If path-to.exe is provided, calls ./scripts/mars-launch-exe.sh after preflight checks.
+If path-to.exe is provided, calls scripts/mars-launch-exe.sh after preflight checks.
 USAGE
 }
 
@@ -71,9 +73,15 @@ resolve_optional() {
   local explicit="${1:-}"
   local name="$2"
   shift 2
-  if [ -n "$explicit" ] && [ -x "$explicit" ]; then
-    echo "$explicit"
-    return 0
+  if [ -n "$explicit" ]; then
+    if [ -x "$explicit" ]; then
+      echo "$explicit"
+      return 0
+    fi
+    if command -v "$explicit" >/dev/null 2>&1; then
+      command -v "$explicit"
+      return 0
+    fi
   fi
   local p
   for p in "$@"; do
@@ -94,8 +102,9 @@ echo "[smoke] Host page size: $(getconf PAGESIZE 2>/dev/null || echo unknown)"
 echo "[smoke] Router:         $ROUTER"
 test -x "$ROUTER" || { echo "[smoke] FAIL router not executable: $ROUTER" >&2; exit 1; }
 
+ARM64_BIN="${POCKETNT_ARM64_BIN:-$HOME_DIR/pocketnt-arm64}"
 ARM64_OK=0
-if check_exec "POCKETNT_ARM64_BIN" "${POCKETNT_ARM64_BIN:-}" 2>/dev/null; then
+if check_exec "POCKETNT_ARM64_BIN" "$ARM64_BIN" 2>/dev/null; then
   ARM64_OK=1
 else
   echo "[smoke] WARN POCKETNT_ARM64_BIN not set or not executable"
@@ -103,11 +112,33 @@ fi
 
 BOX64_FOUND="$(resolve_optional "${MARS_BOX64_BIN:-}" "box64" \
   "$PREFIX_DIR/bin/box64" \
-  "$PREFIX_DIR/glibc/bin/box64" || true)"
+  "$PREFIX_DIR/opt/box64/bin/box64" \
+  "$HOME_DIR/.local/bin/box64" \
+  "$HOME_DIR/DroidDesk/bin/box64" \
+  "/data/data/com.termux/files/usr/bin/box64" \
+  "/data/data/com.termux/files/usr/glibc/bin/box64" \
+  "/data/data/com.droiddesk/files/usr/bin/box64" \
+  "/data/data/com.droiddesk/files/home/bin/box64" \
+  "/data/data/com.droiddesk/files/rootfs/usr/local/bin/box64" \
+  "/data/data/com.droiddesk/files/rootfs/usr/bin/box64" \
+  "/sdcard/DroidDesk/bin/box64" || true)"
 WINE_FOUND="$(resolve_optional "${MARS_WINE_BIN:-}" "wine" \
   "$PREFIX_DIR/bin/wine" \
   "$PREFIX_DIR/bin/wine64" \
-  "$PREFIX_DIR/glibc/bin/wine" || true)"
+  "$PREFIX_DIR/opt/wine/bin/wine" \
+  "$PREFIX_DIR/opt/wine/bin/wine64" \
+  "$HOME_DIR/.local/bin/wine" \
+  "$HOME_DIR/DroidDesk/wine/bin/wine" \
+  "$HOME_DIR/DroidDesk/wine/bin/wine64" \
+  "/data/data/com.termux/files/usr/bin/wine" \
+  "/data/data/com.termux/files/usr/glibc/bin/wine" \
+  "/data/data/com.termux/files/usr/opt/wine/bin/wine" \
+  "/data/data/com.droiddesk/files/usr/bin/wine" \
+  "/data/data/com.droiddesk/files/rootfs/opt/wine/bin/wine" \
+  "/data/data/com.droiddesk/files/rootfs/opt/wine/bin/wine64" \
+  "/data/data/com.droiddesk/files/rootfs/usr/bin/wine" \
+  "/data/data/com.droiddesk/files/rootfs/usr/bin/wine64" \
+  "/sdcard/DroidDesk/wine/bin/wine" || true)"
 
 PC_OK=0
 if [ -n "$BOX64_FOUND" ] && [ -n "$WINE_FOUND" ]; then
@@ -124,6 +155,13 @@ ICD_FOUND=0
 ICD_CANDIDATES=()
 if [ -n "${MARS_VK_ICD:-}" ]; then
   ICD_CANDIDATES+=("$MARS_VK_ICD")
+fi
+if [ -n "${MARS_VK_ICD_DIR:-}" ]; then
+  for match in "$MARS_VK_ICD_DIR"/*.json; do
+    if [ -e "$match" ]; then
+      ICD_CANDIDATES+=("$match")
+    fi
+  done
 fi
 for pattern in \
   "$PREFIX_DIR/share/vulkan/icd.d/*.json" \

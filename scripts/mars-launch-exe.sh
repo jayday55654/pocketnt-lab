@@ -9,29 +9,115 @@ if [ -z "$EXE_PATH" ] || [ ! -f "$EXE_PATH" ]; then
   exit 1
 fi
 
-# Read COFF machine field (uint16 LE) from PE header via python3
+# Read COFF machine field (uint16 LE) from the PE header via python3.
+# Plain 0x8664 goes to Wine+Box64. ARM64EC/ARM64X hybrid images keep 0x8664
+# and carry CHPE metadata in the Load Config directory; route them to ARM64.
 detect_machine() {
   local f="$1"
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$f" <<'PY'
-import struct, sys
-with open(sys.argv[1], "rb") as fp:
-    data = fp.read(4096)
-if len(data) < 0x40 or data[:2] != b"MZ":
-    print("INVALID")
-    sys.exit(0)
-pe_off = struct.unpack_from("<I", data, 0x3C)[0]
-if pe_off + 6 > len(data):
-    with open(sys.argv[1], "rb") as fp:
-        fp.seek(pe_off)
-        hdr = fp.read(6)
-else:
-    hdr = data[pe_off:pe_off+6]
-if len(hdr) < 6 or hdr[:4] != b"PE\x00\x00":
-    print("INVALID")
-    sys.exit(0)
-machine = struct.unpack_from("<H", hdr, 4)[0]
-print(f"0x{machine:04X}")
+import os
+import struct
+import sys
+
+path = sys.argv[1]
+
+
+def has_chpe_metadata(fp, size, pe_off):
+    def rd(off, n):
+        if off < 0 or n < 0 or off + n > size:
+            return None
+        fp.seek(off)
+        data = fp.read(n)
+        return data if len(data) == n else None
+
+    coff = rd(pe_off + 4, 20)
+    if coff is None:
+        return False
+    nsec = struct.unpack_from("<H", coff, 2)[0]
+    opt_size = struct.unpack_from("<H", coff, 16)[0]
+    if opt_size < 240 or nsec == 0 or nsec > 96:
+        return False
+    opt = rd(pe_off + 24, 240)
+    if opt is None or struct.unpack_from("<H", opt, 0)[0] != 0x20B:
+        return False
+    num_dirs = struct.unpack_from("<I", opt, 108)[0]
+    image_base = struct.unpack_from("<Q", opt, 24)[0]
+    size_of_image = struct.unpack_from("<I", opt, 56)[0]
+    if num_dirs < 11 or image_base == 0 or size_of_image == 0:
+        return False
+    lc_rva, lc_size = struct.unpack_from("<II", opt, 192)
+    if lc_rva == 0 or lc_size < 208:
+        return False
+    sec_off = pe_off + 24 + opt_size
+    if sec_off + nsec * 40 > size:
+        return False
+    sections = []
+    for i in range(nsec):
+        sh = rd(sec_off + i * 40, 40)
+        if sh is None:
+            return False
+        vsize, va, raw_size, raw = struct.unpack_from("<IIII", sh, 8)
+        sections.append((va, vsize, raw, raw_size))
+
+    def rva_to_off(rva, need):
+        for va, vsize, raw, raw_size in sections:
+            span = max(vsize, raw_size)
+            if span == 0 or rva < va:
+                continue
+            delta = rva - va
+            if delta >= span:
+                continue
+            if delta > raw_size or need > raw_size - delta:
+                return None
+            off = raw + delta
+            if off > size or need > size - off:
+                return None
+            return off
+        return None
+
+    lc_off = rva_to_off(lc_rva, 208)
+    if lc_off is None:
+        return False
+    ptr = rd(lc_off + 200, 8)
+    if ptr is None:
+        return False
+    chpe_va = struct.unpack("<Q", ptr)[0]
+    if chpe_va < image_base:
+        return False
+    chpe_rva = chpe_va - image_base
+    if chpe_rva >= size_of_image or chpe_rva > 0xFFFFFFFF:
+        return False
+    chpe_off = rva_to_off(chpe_rva, 4)
+    if chpe_off is None:
+        return False
+    version_raw = rd(chpe_off, 4)
+    if version_raw is None:
+        return False
+    version = struct.unpack("<I", version_raw)[0]
+    return 1 <= version <= 3
+
+
+with open(path, "rb") as fp:
+    size = os.fstat(fp.fileno()).st_size
+    dos = fp.read(0x40) if size >= 0x40 else b""
+    if len(dos) < 0x40 or dos[:2] != b"MZ":
+        print("INVALID")
+        sys.exit(0)
+    pe_off = struct.unpack_from("<I", dos, 0x3C)[0]
+    if pe_off < 0x40 or pe_off + 24 > size:
+        print("INVALID")
+        sys.exit(0)
+    fp.seek(pe_off)
+    pe = fp.read(24)
+    if len(pe) < 24 or pe[:4] != b"PE\x00\x00":
+        print("INVALID")
+        sys.exit(0)
+    machine = struct.unpack_from("<H", pe, 4)[0]
+    if machine == 0x8664 and has_chpe_metadata(fp, size, pe_off):
+        print("0x8664-CHPE")
+    else:
+        print(f"0x{machine:04X}")
 PY
   else
     echo "NO_PYTHON"
@@ -115,7 +201,7 @@ echo "[mars-router] Target:  $EXE_PATH"
 echo "[mars-router] Machine: $MACHINE"
 
 case "$MACHINE" in
-  0xAA64|0xA641|0xA64E)
+  0xAA64|0xA641|0xA64E|0x8664-CHPE)
     echo "[mars-router] Selected engine: ARM64 User-Mode NT (no VM)"
     if [ -n "${POCKETNT_ARM64_BIN:-}" ] && [ -x "${POCKETNT_ARM64_BIN}" ]; then
       exec "$POCKETNT_ARM64_BIN" "$EXE_PATH" "$@"
