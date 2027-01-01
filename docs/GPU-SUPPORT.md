@@ -19,6 +19,9 @@ System Vulkan means `libvulkan.so` from the platform loader. If every candidate
 fails, the app shows `NO USABLE VULKAN GPU / SOFTWARE FALLBACK MODE` and prints
 the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 
+`/data/local/tmp/pocketnt/icd` and `POCKETNT_VK_ICD` are dev/probe-only
+overrides. The release app uses app-private storage paths only.
+
 ## Capability gates in the current build (Milestone 2)
 
 | Capability | Current behavior |
@@ -36,6 +39,9 @@ the recorded `fallback_reason`. The probe never crashes the app on a bad driver.
 
 ## What is tested where
 
+- Android CI (`android`): `arm64-v8a` build, 16 KB LOAD alignment of every
+  `.so` and the `arm64-v8a` `pocketnt_probe` binary, app library size and C++
+  runtime, and APK launcher icon resources.
 - Host tests (CI `verify`): provider order for each GPU family, PanVK opt-in
   only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
   corrupt file and corrupt Turnip ZIP rejection, CPU gate decisions (pass,
