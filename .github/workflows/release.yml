@@ -82,6 +82,7 @@ jobs:
           - Host/CI verified only: see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$apk" "$sums" --clobber
+            gh release edit "$tag" --notes "$notes" --prerelease
           else
             gh release create "$tag" "$apk" "$sums" \
               --title "PocketNT Lab ${tag} (alpha pre-release)" \
