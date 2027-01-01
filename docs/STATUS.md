@@ -40,8 +40,11 @@ has a single "Download & Set Up Runtime" button wired to
 `proton-11.0-3-20261229`, 119,112,401 B) plus `box64ec.dll` (5,315,584 B),
 `wowbox64.dll` (4,707,328 B) and `wine-preloader-16k` (28,688 B) from public
 release tag `m3-runtime-v1` (published by
-`.github/workflows/m3-runtime-release.yml`, no login-gated or expiring artifact
-URLs). Downloads run in the background to app-private `m3-bundle/<name>.part`
+`.github/workflows/m3-runtime-release.yml`; the workflow stages the pinned
+CI-built artifacts, verifies exact sizes and SHA-256 against
+`config/runtime-manifest.json`, publishes the release, and verifies public
+HTTP 200 + `SHA256SUMS.txt` without auth; the app downloads only the public
+non-expiring release URLs and refuses any size/SHA-256 mismatch). Downloads run in the background to app-private `m3-bundle/<name>.part`
 with live per-file progress %, cancel and retry; size and SHA-256 are checked
 BEFORE moving to the final name. The downloader writes the strict
 `m3-box64-wow64.reg` (`box64ec.dll` + `wowbox64.dll`) and automatically calls
@@ -53,7 +56,7 @@ VKD3D-Proton v3.2 and SDL3 release-3.4.22 are listed honestly as
 `tracked_not_downloaded` (no fake sizes or SHA pins). On the x86_64 emulator
 the CPU gate is n/a, so bootstrap stays skipped and reports that honestly; no
 binary is bundled in the APK and no `.exe` stdout is claimed. Host
-`runtime_manifest_check` passes 62 checks. M3 remains **Blocked** until a real
+`runtime_manifest_check` passes 64 checks. M3 remains **Blocked** until a real
 ARM64 phone prints x64/i386 `.exe` stdout.
 
 ## What Milestone 2 does
@@ -70,7 +73,7 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm`. `v0.3.0-alpha` adds `.github/workflows/m3-runtime-release.yml`, which rebuilds and verifies the exact pinned Box64 DLLs and `wine-preloader-16k` and publishes them as public, non-expiring release assets under tag `m3-runtime-v1` (no Actions artifact URLs). `config/runtime-manifest.json` pins all required runtime files by exact size + SHA-256 for the in-app downloader. No Box64 code or DLL is committed or bundled in the APK. |
+| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm`. `v0.3.0-alpha` adds `.github/workflows/m3-runtime-release.yml`, which stages the pinned CI-built Box64 v0.4.6 PE DLL artifacts and `wine-preloader-16k`, verifies their exact sizes and SHA-256 against `config/runtime-manifest.json`, publishes them as public release assets under tag `m3-runtime-v1` (the app uses only these public non-expiring release URLs, never Actions artifact URLs), and verifies public HTTP 200 + `SHA256SUMS.txt` without auth. No Box64 code or DLL is committed or bundled in the APK. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Bionic candidate: GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`), LGPL-2.1-or-later (fork; GitHub reports NOASSERTION). Linux ARM64 CI reference: Hangover `hangover-12.0-rc3` (`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`) | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). Candidate audited, not integrated; no committed binaries. NDK r27d + bylaws LLVM-MinGW 20250920 + Termux sysroot build; `wineandroid.drv` disabled; release `.wcp` verified (`proton-11.0-3-arm64ec.wcp` 119,112,401 B) but ships no CPU translator DLLs. Linux ARM64 CI smoke host: Hangover Wine submodule `4ddf1ba125d126a583e064172e1c114a3f0e6de0`. Details in `src/translator/README.md`. |
 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
@@ -719,7 +722,7 @@ CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `input_layer_check` 46 checks, `m5_readiness_check` 49 checks,
 `launch_session_check` 61 checks, `get_programs_check` 80 checks,
 `bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
-`runtime_manifest_check` 62 checks, `ui_model_check` 239 checks),
+`runtime_manifest_check` 64 checks, `ui_model_check` 239 checks),
 `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored

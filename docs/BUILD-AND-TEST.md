@@ -91,7 +91,7 @@ Tests:
 - `get_programs_check` (80 checks): curated official-URL Get programs manifest
   (including the pinned 7-Zip 25.01 x64 entry and unpinned open-site entries)
   and user-initiated download state machine with SHA-256 verification.
-- `runtime_manifest_check` (62 checks): `config/runtime-manifest.json` /
+- `runtime_manifest_check` (64 checks): `config/runtime-manifest.json` /
   `assets/config/runtime-manifest.json` byte-identical, 3 required parts and 4
   pinned files (`proton-11.0-3-arm64ec.wcp`, `box64ec.dll`, `wowbox64.dll`,
   `wine-preloader-16k`) with exact public HTTPS URLs, sizes and SHA-256 pins,
@@ -149,11 +149,14 @@ and `apksigner` with a debug keystore generated inside the build directory.
 Build outputs are ignored by git. `.github/workflows/release.yml` runs on `v*`
 tags, builds and verifies the arm64-v8a APK, writes `SHA256SUMS.txt`, and
 creates a prerelease with the APK + checksums attached.
-`.github/workflows/m3-runtime-release.yml` is a manual workflow that rebuilds
-and verifies the pinned runtime assets (`box64ec.dll`, `wowbox64.dll`,
-`wine-preloader-16k`) and publishes them to the public non-expiring release tag
-`m3-runtime-v1` (used by `config/runtime-manifest.json`; no binary is committed
-or bundled in the app).
+`.github/workflows/m3-runtime-release.yml` takes the already-built pinned CI
+artifacts (`m3-box64-pe.yml` run `53170254871`, `m3-bionic-bundle.yml` run
+`53170255290`), verifies all three files against the exact sizes and SHA-256
+pins in `config/runtime-manifest.json`, publishes them with `SHA256SUMS.txt` to
+the public non-expiring release tag `m3-runtime-v1`, and verifies public HTTP
+200 + checksums without auth. The app downloads only those public release URLs
+(no Actions artifact URLs are used by the app; no binary is committed or
+bundled in the app).
 
 `tests/ci-check.sh` checks:
 

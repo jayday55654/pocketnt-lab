@@ -204,13 +204,21 @@ int main(int argc, char** argv) {
   std::string runtime_wf =
       read_file(root + "/.github/workflows/m3-runtime-release.yml");
   check(has(runtime_wf, "m3-runtime-v1") &&
-            has(runtime_wf, "runtime-wine-preloader-16k") &&
-            has(runtime_wf, "runtime-box64-v0.4.6-pe-dlls"),
+            has(runtime_wf, "wine-preloader-16k") &&
+            has(runtime_wf, "box64-v0.4.6-pe-dlls"),
         "runtime release workflow publishes m3-runtime-v1 assets");
   check(has(runtime_wf, "8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534") &&
             has(runtime_wf, "2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110") &&
             has(runtime_wf, "a65bb937679883bc3f3ccfed8dad3c885afd334f7ebb398feced2094400cb170"),
-        "runtime release workflow verifies pinned asset hashes");
+        "runtime release workflow verifies all three pinned asset SHA-256 values");
+  check(has(runtime_wf, "5315584") && has(runtime_wf, "4707328") &&
+            has(runtime_wf, "28688"),
+        "runtime release workflow verifies exact runtime sizes");
+  check(has(runtime_wf, "SHA256SUMS.txt") &&
+            has(runtime_wf, "Verify public HTTP 200") &&
+            has(runtime_wf, "GH_REPO: ${{ github.repository }}") &&
+            has(runtime_wf, "actions/download-artifact@v4"),
+        "runtime release workflow stages pinned CI artifacts and verifies public HTTP/checksums");
   std::string release_wf = read_file(root + "/.github/workflows/release.yml");
   check(has(release_wf, "default: 'v0.3.0-alpha'"),
         "release workflow default tag v0.3.0-alpha");
