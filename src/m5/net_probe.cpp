@@ -1,7 +1,9 @@
 #include "net_probe.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -12,12 +14,80 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#endif
 
 namespace {
+
+char g_dns_csv[256] = {};
+int g_dns_vpn = 0;
 
 void copy_str(char* dst, size_t cap, const char* src) {
   if (!dst || cap == 0) return;
   std::snprintf(dst, cap, "%s", src ? src : "");
+}
+
+bool plausible_dns(const std::string& raw) {
+  std::string s = raw;
+  if (s.size() >= 2 && s.front() == '[' && s.back() == ']') {
+    s = s.substr(1, s.size() - 2);
+  }
+  if (s.empty() || s.size() > 45) return false;
+#if !defined(_WIN32)
+  unsigned char buf[16];
+  if (inet_pton(AF_INET, s.c_str(), buf) == 1) return true;
+  if (inet_pton(AF_INET6, s.c_str(), buf) == 1) return true;
+  return false;
+#else
+  bool dot = false, colon = false, ok = true;
+  for (char c : s) {
+    if (c == '.') dot = true;
+    else if (c == ':') colon = true;
+    else if (!std::isxdigit(static_cast<unsigned char>(c))) ok = false;
+  }
+  return ok && (dot || colon);
+#endif
+}
+
+void read_auto_dns(std::string* out) {
+  out->clear();
+#if !defined(_WIN32)
+  FILE* f = std::fopen("/etc/resolv.conf", "r");
+  if (f) {
+    char line[256];
+    while (std::fgets(line, sizeof(line), f)) {
+      char* p = line;
+      while (*p == ' ' || *p == '\t') ++p;
+      if (std::strncmp(p, "nameserver", 10) != 0) continue;
+      p += 10;
+      while (*p == ' ' || *p == '\t') ++p;
+      char* end = p;
+      while (*end && *end != ' ' && *end != '\t' && *end != '\r' &&
+             *end != '\n' && *end != '#') {
+        ++end;
+      }
+      *end = '\0';
+      if (*p) {
+        if (!out->empty()) out->push_back(',');
+        out->append(p);
+      }
+    }
+    std::fclose(f);
+  }
+#endif
+#if defined(__ANDROID__)
+  if (out->empty()) {
+    const char* keys[4] = {"net.dns1", "net.dns2", "net.dns3", "net.dns4"};
+    for (int i = 0; i < 4; ++i) {
+      char value[PROP_VALUE_MAX] = {};
+      if (__system_property_get(keys[i], value) > 0 && value[0]) {
+        if (!out->empty()) out->push_back(',');
+        out->append(value);
+      }
+    }
+  }
+#endif
 }
 
 #if !defined(_WIN32)
@@ -224,9 +294,76 @@ void ipv6_stack_check(int* loopback_ok, int* dual_ok) {
   if (dual_ok) *dual_ok = 0;
 }
 
+std::string read_auto_dns_string() { return std::string(); }
+
 #endif
 
 }  // namespace
+
+extern "C" void pocketnt_net_active_dns_eval(const char* dns_csv, int vpn,
+                                              char* servers,
+                                              int servers_cap, int* count,
+                                              char* state, int state_cap) {
+  std::string kept[4];
+  int n = 0;
+  std::string text = dns_csv ? dns_csv : "";
+  size_t pos = 0;
+  while (pos < text.size() && n < 4) {
+    size_t sep = text.find_first_of(",; \t\r\n", pos);
+    if (sep == std::string::npos) sep = text.size();
+    std::string tok = text.substr(pos, sep - pos);
+    pos = sep + 1;
+    if (tok.empty() || !plausible_dns(tok)) continue;
+    if (tok.size() >= 2 && tok.front() == '[' && tok.back() == ']') {
+      tok = tok.substr(1, tok.size() - 2);
+    }
+    bool dup = false;
+    for (int i = 0; i < n; ++i) {
+      if (kept[i] == tok) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) kept[n++] = tok;
+  }
+  if (servers && servers_cap > 0) {
+    std::string joined;
+    for (int i = 0; i < n; ++i) {
+      if (i) joined += ", ";
+      joined += kept[i];
+    }
+    std::snprintf(servers, static_cast<size_t>(servers_cap), "%s",
+                  joined.c_str());
+  }
+  if (count) *count = n;
+  if (state && state_cap > 0) {
+    char buf[64];
+    if (n > 0 && vpn) {
+      std::snprintf(buf, sizeof(buf), "ACTIVE DNS %d | VPN", n);
+    } else if (n > 0) {
+      std::snprintf(buf, sizeof(buf), "ACTIVE DNS %d", n);
+    } else if (vpn) {
+      std::snprintf(buf, sizeof(buf), "VPN | NO DNS");
+    } else {
+      std::snprintf(buf, sizeof(buf), "NO ACTIVE DNS");
+    }
+    std::snprintf(state, static_cast<size_t>(state_cap), "%s", buf);
+  }
+}
+
+extern "C" void pocketnt_net_probe_set_active_dns(const char* dns_csv,
+                                                  int vpn) {
+  g_dns_csv[0] = '\0';
+  g_dns_vpn = 0;
+  if (!dns_csv || !dns_csv[0]) return;
+  size_t j = 0;
+  for (const char* s = dns_csv; *s && j + 1 < sizeof(g_dns_csv); ++s) {
+    char c = *s;
+    g_dns_csv[j++] = (c == '\n' || c == '\r') ? ' ' : c;
+  }
+  g_dns_csv[j] = '\0';
+  g_dns_vpn = vpn ? 1 : 0;
+}
 
 extern "C" void pocketnt_net_stack_eval(int ipv4_ok, int dns_ipv4, int dns_ipv6,
                                          int ipv6_loopback, int dual_stack,
@@ -266,6 +403,8 @@ extern "C" void pocketnt_net_probe_eval(int tcp, int udp, int queued,
   pocketnt_net_stack_eval(out->tcp_loopback || out->udp_loopback, 0, 0, 0, 0,
                           out->dns_state, sizeof(out->dns_state),
                           out->stack_state, sizeof(out->stack_state));
+  copy_str(out->active_dns_state, sizeof(out->active_dns_state),
+           "NO ACTIVE DNS");
 }
 
 extern "C" int pocketnt_net_probe_run(PocketntNetProbe* out) {
@@ -290,5 +429,24 @@ extern "C" int pocketnt_net_probe_run(PocketntNetProbe* out) {
   pocketnt_net_stack_eval(tcp || udp, dns_v4, dns_v6, v6_loop, dual,
                           out->dns_state, sizeof(out->dns_state),
                           out->stack_state, sizeof(out->stack_state));
+  std::string active;
+  int vpn = 0;
+  if (g_dns_csv[0]) {
+    active = g_dns_csv;
+    vpn = g_dns_vpn;
+  } else {
+#if !defined(_WIN32)
+    read_auto_dns(&active);
+#else
+    active = read_auto_dns_string();
+#endif
+  }
+  int active_count = 0;
+  pocketnt_net_active_dns_eval(active.c_str(), vpn, out->active_dns_servers,
+                               sizeof(out->active_dns_servers), &active_count,
+                               out->active_dns_state,
+                               sizeof(out->active_dns_state));
+  out->active_dns_count = active_count;
+  out->vpn_network = vpn ? 1 : 0;
   return out->ready ? 0 : -1;
 }

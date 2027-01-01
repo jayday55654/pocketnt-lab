@@ -37,7 +37,7 @@ real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
 | Controllers/audio/IME | SDL3 | `release-3.4.22` (target 3.4.x; SHA not yet pinned) | Zlib | M5 |
 | Vulkan ICDs | Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel | MIT | M2/M4 |
 | Kernel sync | GameNative `ntsync-android` | advisory: `v0.2.0` (no GitHub Releases) | LGPL-3.0 | M3 kernel-gated |
-| Feature reference | `everettjf/PocketNT` | advisory watch: `v0.5.7` (feature-parity reference only — do not copy code) | GPL-3.0 | advisory only |
+| Feature reference | `everettjf/PocketNT` | advisory watch: `v0.6.2` (`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`; feature-parity reference only — do not copy code) | GPL-3.0 | advisory only |
 
 2026 stack targets: DXVK 3.2+ (low-VRAM eviction, Wayland pacing),
 VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap` when supported),

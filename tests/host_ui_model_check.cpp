@@ -817,7 +817,7 @@ void test_live_controls_and_policy(const char* tmp) {
         "setup button 7 requests SAF folder picker");
   s.saf_picker_request = 0;
   CHECK(tap_setup_button(&s, 720, 1280, 8) &&
-            std::strstr(s.notice, "GET PROGRAMS: 5 OFFICIAL URLS") !=
+            std::strstr(s.notice, "GET PROGRAMS: 27 OFFICIAL URLS") !=
                 nullptr,
         "setup button 8 shows curated Get programs metadata");
   CHECK(tap_setup_button(&s, 720, 1280, 9) && s.own_window_request == 1 &&

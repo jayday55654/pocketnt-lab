@@ -10,6 +10,10 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Color;
 import android.graphics.drawable.Icon;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,8 +23,10 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
+import java.net.InetAddress;
 import java.util.List;
 
 /**
@@ -54,6 +60,7 @@ public class PocketntActivity extends NativeActivity
     private static native int nativeShellBootstrap();
     private static native String nativeShellBootstrapReport();
     private static native String nativeShellProbe();
+    private static native void nativeShellSetDns(String csv, boolean vpn);
     private static native String nativeShellLaunch(String exePath);
     private static native String nativeShellPollLaunch();
     private static native String nativeShellGamepadKey(int keycode,
@@ -570,13 +577,116 @@ public class PocketntActivity extends NativeActivity
         }
     }
 
+    /** Collects active network/VPN DNS servers from LinkProperties. */
+    private void pushActiveDnsToNative() {
+        StringBuilder csv = new StringBuilder();
+        boolean vpn = false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                if (active != null) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(active);
+                    if (nc != null && nc.hasTransport(
+                            NetworkCapabilities.TRANSPORT_VPN)) {
+                        vpn = true;
+                    }
+                    appendDns(cm.getLinkProperties(active), csv);
+                }
+                // When a VPN is active, Android can route DNS through it even
+                // when the underlying network reports none. Inspect every
+                // network and mark VPN transport so gaps stay visible.
+                if (Build.VERSION.SDK_INT >= 21) {
+                    for (Network n : cm.getAllNetworks()) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                        if (nc == null) continue;
+                        boolean isVpn = nc.hasTransport(
+                                NetworkCapabilities.TRANSPORT_VPN);
+                        if (isVpn) {
+                            vpn = true;
+                            appendDns(cm.getLinkProperties(n), csv);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            nativeShellSetDns(csv.toString(), vpn);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void appendDns(LinkProperties lp, StringBuilder csv) {
+        if (lp == null) return;
+        try {
+            List<InetAddress> servers = lp.getDnsServers();
+            if (servers == null) return;
+            for (InetAddress a : servers) {
+                if (a == null) continue;
+                String host = a.getHostAddress();
+                if (host == null || host.isEmpty()) continue;
+                int pct = host.indexOf('%');
+                if (pct >= 0) host = host.substring(0, pct);
+                if (csv.length() > 0) csv.append(',');
+                csv.append(host);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Override
     public String getProbeInfo() {
+        pushActiveDnsToNative();
         try {
             String s = nativeShellProbe();
             return s == null ? "" : s;
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    /** Android "Open with" chooser for non-.exe/.msi files. */
+    @Override
+    public void openWith(String path, String contentUri, String name) {
+        final String safeName = name == null || name.isEmpty()
+                ? "file" : name;
+        try {
+            Uri uri;
+            if (contentUri != null && !contentUri.isEmpty()) {
+                uri = Uri.parse(contentUri);
+            } else if (path != null && !path.isEmpty()) {
+                uri = PocketFileProvider.uriFor(new java.io.File(path));
+            } else {
+                return;
+            }
+            String ext = "";
+            int dot = safeName.lastIndexOf('.');
+            if (dot >= 0 && dot < safeName.length() - 1) {
+                ext = safeName.substring(dot + 1).toLowerCase();
+            }
+            String mime = MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(ext);
+            if (mime == null || mime.isEmpty()) {
+                mime = "*/*";
+            }
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, mime);
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent chooser = Intent.createChooser(view,
+                    "Open " + safeName);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(chooser);
+            Log.i("PocketNT", "shell: open_with name=" + safeName
+                    + " mime=" + mime);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app can open this file type",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open file",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 

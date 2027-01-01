@@ -43,6 +43,9 @@ SHELL_TERMINAL_PNG="${SHELL_TERMINAL_PNG:-build/apk-emu/screen-terminal.png}"
 SHELL_LAUNCHLOG_PNG="${SHELL_LAUNCHLOG_PNG:-build/apk-emu/screen-launchlog.png}"
 SHELL_WINDOWS_PNG="${SHELL_WINDOWS_PNG:-build/apk-emu/screen-windows.png}"
 SHELL_TASKVIEW_PNG="${SHELL_TASKVIEW_PNG:-build/apk-emu/screen-taskview.png}"
+SHELL_SEARCH_PNG="${SHELL_SEARCH_PNG:-build/apk-emu/screen-search.png}"
+SHELL_STARTMENU_PNG="${SHELL_STARTMENU_PNG:-build/apk-emu/screen-startmenu.png}"
+SHELL_TRACKPAD_PNG="${SHELL_TRACKPAD_PNG:-build/apk-emu/screen-trackpad.png}"
 UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
 UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
 UI_SETTLE="${UI_SETTLE:-2}"
@@ -94,7 +97,7 @@ write_summary() {
     if [ -s "$UI_LOG" ]; then
       grep -E '^(ui screen check ok|ui landscape check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, screen-search.png, screen-startmenu.png, screen-trackpad.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -516,6 +519,26 @@ start_xy() {
     sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
 }
 
+menu_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: taskbar ' | tail -n 1 |
+    grep -oE 'menu cx=[0-9]+ cy=[0-9]+' | head -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+quickmenu_trackpad_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: quickmenu trackpad ' | tail -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
+trackpad_ctl_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E 'shell: trackpad overlay ' | tail -n 1 |
+    grep -oE "$1 [0-9]+,[0-9]+" | head -n 1 |
+    sed -nE 's/.* ([0-9]+),([0-9]+).*/\1 \2/p' || true
+}
+
 rect_line() {
   adb logcat -d -s PocketNT:I 2>/dev/null |
     grep -E "shell: window rect id=$1 " | tail -n 1 || true
@@ -596,6 +619,10 @@ run_shell_multitasking_smoke() {
   ui_log "ok: $label start: $line"
   wait_for_pocketnt_log 'ui: ready games=' 20 >/dev/null || true
   sleep 1
+  wait_for_pocketnt_log 'shell: layout rtl=[01] pointer_speed=[0-9]+ captured_mouse=[01] one_finger_draws=[01]' 15 >/dev/null || {
+    ui_log "FAIL: $label: missing layout/prefs log"
+    return 1
+  }
   wait_for_pocketnt_log 'shell: desktop shortcut files cx=[0-9]+ cy=[0-9]+' 15 >/dev/null || {
     ui_log "FAIL: $label: missing desktop shortcut layout log"
     dump_ui_diag "$label shortcuts"
@@ -777,11 +804,89 @@ run_shell_multitasking_smoke() {
   sleep 1
   if ! smoke_png "Task View" "$SHELL_TASKVIEW_PNG"; then return 1; fi
 
+  # 9. Fresh desktop launch with File Search window; check real indexing log.
+  adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ -z "$(app_pid)" ] && break
+    sleep 1
+  done
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop --es window search >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: ready [0-9]+x[0-9]+ orientation=landscape' 20 >/dev/null; then
+    ui_log "FAIL: $label: File Search launch missing shell ready line"
+    return 1
+  fi
+  if ! wait_for_pocketnt_log 'shell: window open id=search' 15 >/dev/null; then
+    ui_log "FAIL: $label: File Search window did not open"
+    return 1
+  fi
+  if ! wait_for_pocketnt_log 'shell: search index count=[0-9]+ c=[0-9]+ d=[0-9]+' 25 >/dev/null; then
+    ui_log "FAIL: $label: File Search index did not finish"
+    return 1
+  fi
+  pid="$(app_pid)"
+  sleep 1
+  if ! smoke_png "File Search floating window" "$SHELL_SEARCH_PNG"; then return 1; fi
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
+
+  # 10. Rounded Start menu with scrollable Apps A-Z.
+  read -r cx cy <<<"$(start_xy)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  sleep 1
+  if ! smoke_png "Start menu All Apps" "$SHELL_STARTMENU_PNG"; then return 1; fi
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 1
+
+  # 11. Trackpad Mouse Mode overlay: pointer speed, captured delta, one-finger toggle.
+  read -r cx cy <<<"$(menu_xy)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: quickmenu trackpad cx=[0-9]+ cy=[0-9]+' 10 >/dev/null; then
+    ui_log "FAIL: $label: Quick Actions menu did not log trackpad row"
+    return 1
+  fi
+  read -r cx cy <<<"$(quickmenu_trackpad_xy)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: trackpad_mode=on' 10 >/dev/null; then
+    ui_log "FAIL: $label: Trackpad Mouse Mode did not enable"
+    return 1
+  fi
+  if ! wait_for_pocketnt_log 'shell: trackpad overlay speed=[0-9]+,[0-9]+ captured=[0-9]+,[0-9]+ onefinger=[0-9]+,[0-9]+' 10 >/dev/null; then
+    ui_log "FAIL: $label: Trackpad overlay controls did not render"
+    return 1
+  fi
+  read -r cx cy <<<"$(trackpad_ctl_xy captured)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: captured_mouse=1' 10 >/dev/null; then
+    ui_log "FAIL: $label: Captured delta toggle did not turn on"
+    return 1
+  fi
+  read -r cx cy <<<"$(trackpad_ctl_xy onefinger)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: one_finger_draws=0' 10 >/dev/null; then
+    ui_log "FAIL: $label: One finger draws toggle did not turn off"
+    return 1
+  fi
+  sleep 1
+  if ! smoke_png "Trackpad Mouse Mode overlay" "$SHELL_TRACKPAD_PNG"; then return 1; fi
+  # Restore defaults (captured off, one finger draws on, trackpad off).
+  read -r cx cy <<<"$(trackpad_ctl_xy captured)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  wait_for_pocketnt_log 'shell: captured_mouse=0' 10 >/dev/null || true
+  read -r cx cy <<<"$(trackpad_ctl_xy onefinger)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  wait_for_pocketnt_log 'shell: one_finger_draws=1' 10 >/dev/null || true
+  # Quick Actions stays open after toggling Trackpad; tap the row again to turn it off.
+  read -r cx cy <<<"$(quickmenu_trackpad_xy)"
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  wait_for_pocketnt_log 'shell: trackpad_mode=off' 10 >/dev/null || true
+  sleep 1
+
   if ! verify_app_healthy "$label after screenshots" "$pid"; then
     dump_ui_diag "$label end"
     return 1
   fi
-  ui_log "ok: shell multitasking smoke passed (Files, drag, resize, maximize, minimize, taskbar restore, Setup, Programs, Terminal, Launch Log, Task View)"
+  ui_log "ok: shell multitasking smoke passed (Files, drag, resize, maximize, minimize, taskbar restore, Setup, Programs, Terminal, Launch Log, Task View, File Search, Start menu, Trackpad overlay)"
   return 0
 }
 

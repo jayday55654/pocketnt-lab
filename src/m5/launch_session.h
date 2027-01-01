@@ -95,6 +95,10 @@ struct LaunchSession {
   uint64_t vram_cap_mb = 0;
   uint64_t shader_cache_cap_mb = 0;
   int shader_cache_ok = 0;
+  /* Self-healing cache: 1 when a stale cache from a failed launch was
+   * quarantined at the start of this session. */
+  int cache_healed = 0;
+  char cache_heal_report[48] = {};
 
   /* Audio readiness stub (integration is always 0: Oboe/SDL3 not linked). */
   PocketntAudioSession audio_session{};

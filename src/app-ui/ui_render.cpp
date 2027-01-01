@@ -533,7 +533,7 @@ void render_home(Canvas& c, const Palette& pal, const Layout& L,
              "SAFE MODE + BACKUP SLOTS READY IN MODEL", pal.muted);
     ey += L.line;
     draw_fit(c, lx, ey, w - 2 * L.pad, s,
-             "GET PROGRAMS: 5 CURATED - OFFICIAL URLS ONLY", pal.muted);
+             "GET PROGRAMS: 27 CURATED - OFFICIAL URLS ONLY", pal.muted);
     ey += L.line;
     draw_fit(c, lx, ey, w - 2 * L.pad, s,
              "GAME LAUNCH WAITS FOR M3 RUNTIME (BLOCKED)", pal.warn);

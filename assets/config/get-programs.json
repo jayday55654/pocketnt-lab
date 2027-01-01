@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "note": "Curated Get programs metadata only (27 official programs, grouped). Official HTTPS maker pages; no binaries are bundled or mirrored. Downloads stay disabled unless a reviewer pins a SHA-256 and exact size in this manifest. Unpinned entries open the official download page for the user.",
+  "groups": [
+    "Basics",
+    "Everyday Tools",
+    "Gaming",
+    "Dev & Coding",
+    "Media & Creative",
+    "Productivity"
+  ],
+  "programs": [
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "vendor": "Google",
+      "group": "Basics",
+      "category": "Web browser",
+      "official_url": "https://www.google.com/chrome/",
+      "download_url": "https://www.google.com/chrome/?platform=windows",
+      "license": "Proprietary",
+      "notes": "Official Chrome for Windows download page; user starts the download."
+    },
+    {
+      "id": "firefox",
+      "name": "Mozilla Firefox",
+      "vendor": "Mozilla",
+      "group": "Basics",
+      "category": "Web browser",
+      "official_url": "https://www.mozilla.org/firefox/",
+      "download_url": "https://www.mozilla.org/firefox/new/",
+      "license": "MPL-2.0",
+      "notes": "Official Windows download page; user starts the download."
+    },
+    {
+      "id": "vlc",
+      "name": "VLC media player",
+      "vendor": "VideoLAN",
+      "group": "Basics",
+      "category": "Media player",
+      "official_url": "https://www.videolan.org/vlc/",
+      "download_url": "https://www.videolan.org/vlc/download-windows.html",
+      "license": "GPL-2.0-or-later",
+      "notes": "Official VLC for Windows download page."
+    },
+    {
+      "id": "notepadpp",
+      "name": "Notepad++",
+      "vendor": "Notepad++ Team",
+      "group": "Basics",
+      "category": "Text editor",
+      "official_url": "https://notepad-plus-plus.org/",
+      "download_url": "https://notepad-plus-plus.org/downloads/",
+      "license": "GPL-3.0-or-later",
+      "notes": "Official Notepad++ Windows installer downloads."
+    },
+    {
+      "id": "7zip",
+      "name": "7-Zip",
+      "vendor": "Igor Pavlov",
+      "group": "Basics",
+      "category": "Archive utility",
+      "official_url": "https://www.7-zip.org/",
+      "download_url": "https://www.7-zip.org/a/7z2501-x64.exe",
+      "license": "LGPL-2.1-or-later",
+      "notes": "Official 7-Zip 25.01 x64 installer. Pinned SHA-256 and size; user-initiated download only.",
+      "sha256": "78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f",
+      "size_bytes": 1643509
+    },
+    {
+      "id": "everything",
+      "name": "Everything",
+      "vendor": "voidtools",
+      "group": "Everyday Tools",
+      "category": "File search utility",
+      "official_url": "https://www.voidtools.com/",
+      "download_url": "https://www.voidtools.com/downloads/",
+      "license": "Freeware",
+      "notes": "Official voidtools Everything downloads page."
+    },
+    {
+      "id": "openssh",
+      "name": "OpenSSH for Windows",
+      "vendor": "PowerShell Team",
+      "group": "Everyday Tools",
+      "category": "SSH client and server",
+      "official_url": "https://github.com/PowerShell/Win32-OpenSSH",
+      "download_url": "https://github.com/PowerShell/Win32-OpenSSH/releases",
+      "license": "MIT",
+      "notes": "Official Win32-OpenSSH GitHub releases (MSI and ZIP)."
+    },
+    {
+      "id": "peazip",
+      "name": "PeaZip",
+      "vendor": "Giorgio Tani",
+      "group": "Everyday Tools",
+      "category": "Archive utility",
+      "official_url": "https://peazip.github.io/",
+      "download_url": "https://peazip.github.io/peazip-download.html",
+      "license": "LGPL-3.0-or-later",
+      "notes": "Official PeaZip Windows download page."
+    },
+    {
+      "id": "qbittorrent",
+      "name": "qBittorrent",
+      "vendor": "qBittorrent project",
+      "group": "Everyday Tools",
+      "category": "BitTorrent client",
+      "official_url": "https://www.qbittorrent.org/",
+      "download_url": "https://www.qbittorrent.org/download.php",
+      "license": "GPL-2.0-or-later",
+      "notes": "Official qBittorrent Windows downloads page."
+    },
+    {
+      "id": "sharex",
+      "name": "ShareX",
+      "vendor": "ShareX Team",
+      "group": "Everyday Tools",
+      "category": "Screen capture and sharing",
+      "official_url": "https://getsharex.com/",
+      "download_url": "https://getsharex.com/",
+      "license": "GPL-3.0",
+      "notes": "Official ShareX Windows download page."
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "vendor": "Valve",
+      "group": "Gaming",
+      "category": "Game launcher",
+      "official_url": "https://store.steampowered.com/",
+      "download_url": "https://store.steampowered.com/about/",
+      "license": "Proprietary",
+      "notes": "Official Steam for Windows installer page."
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games Launcher",
+      "vendor": "Epic Games",
+      "group": "Gaming",
+      "category": "Game launcher",
+      "official_url": "https://www.epicgames.com/",
+      "download_url": "https://store.epicgames.com/en-US/download",
+      "license": "Proprietary",
+      "notes": "Official Epic Games Launcher download."
+    },
+    {
+      "id": "gog",
+      "name": "GOG Galaxy",
+      "vendor": "GOG.com",
+      "group": "Gaming",
+      "category": "Game launcher",
+      "official_url": "https://www.gog.com/",
+      "download_url": "https://www.gog.com/galaxy",
+      "license": "Proprietary",
+      "notes": "Official GOG Galaxy for Windows download."
+    },
+    {
+      "id": "heroic",
+      "name": "Heroic Games Launcher",
+      "vendor": "Heroic Games Team",
+      "group": "Gaming",
+      "category": "Game launcher",
+      "official_url": "https://heroicgameslauncher.com/",
+      "download_url": "https://heroicgameslauncher.com/downloads",
+      "license": "GPL-3.0-or-later",
+      "notes": "Official Heroic downloads; sign in to Epic, GOG or Amazon in the app."
+    },
+    {
+      "id": "retroarch",
+      "name": "RetroArch",
+      "vendor": "libretro",
+      "group": "Gaming",
+      "category": "Emulator frontend",
+      "official_url": "https://www.retroarch.com/",
+      "download_url": "https://www.retroarch.com/?page=platforms",
+      "license": "GPL-3.0-or-later",
+      "notes": "Official RetroArch platform downloads."
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "vendor": "Microsoft",
+      "group": "Dev & Coding",
+      "category": "Code editor",
+      "official_url": "https://code.visualstudio.com/",
+      "download_url": "https://code.visualstudio.com/Download",
+      "license": "MIT",
+      "notes": "Official Visual Studio Code Windows download page."
+    },
+    {
+      "id": "git",
+      "name": "Git for Windows",
+      "vendor": "Git Development Community",
+      "group": "Dev & Coding",
+      "category": "Version control",
+      "official_url": "https://git-scm.com/",
+      "download_url": "https://git-scm.com/download/win",
+      "license": "GPL-2.0",
+      "notes": "Official Git for Windows download page."
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "vendor": "Python Software Foundation",
+      "group": "Dev & Coding",
+      "category": "Runtime",
+      "official_url": "https://www.python.org/",
+      "download_url": "https://www.python.org/downloads/windows/",
+      "license": "PSF-2.0",
+      "notes": "Official Windows installer downloads; no Microsoft Store path."
+    },
+    {
+      "id": "nodejs",
+      "name": "Node.js",
+      "vendor": "OpenJS Foundation",
+      "group": "Dev & Coding",
+      "category": "Runtime",
+      "official_url": "https://nodejs.org/",
+      "download_url": "https://nodejs.org/en/download",
+      "license": "MIT",
+      "notes": "Official Node.js Windows downloads (LTS and Current)."
+    },
+    {
+      "id": "blender",
+      "name": "Blender",
+      "vendor": "Blender Foundation",
+      "group": "Media & Creative",
+      "category": "3D creation",
+      "official_url": "https://www.blender.org/",
+      "download_url": "https://www.blender.org/download/",
+      "license": "GPL-3.0-or-later",
+      "notes": "Official Blender Windows downloads."
+    },
+    {
+      "id": "gimp",
+      "name": "GIMP",
+      "vendor": "GIMP Team",
+      "group": "Media & Creative",
+      "category": "Image editor",
+      "official_url": "https://www.gimp.org/",
+      "download_url": "https://www.gimp.org/downloads/",
+      "license": "GPL-3.0-or-later",
+      "notes": "Official GIMP downloads via gimp.org."
+    },
+    {
+      "id": "audacity",
+      "name": "Audacity",
+      "vendor": "Audacity Team",
+      "group": "Media & Creative",
+      "category": "Audio editor",
+      "official_url": "https://www.audacityteam.org/",
+      "download_url": "https://www.audacityteam.org/download/",
+      "license": "GPL-2.0-or-later",
+      "notes": "Official Audacity Windows installer page."
+    },
+    {
+      "id": "paintdotnet",
+      "name": "Paint.NET",
+      "vendor": "dotPDN LLC",
+      "group": "Media & Creative",
+      "category": "Image editor",
+      "official_url": "https://www.getpaint.net/",
+      "download_url": "https://www.getpaint.net/download.html",
+      "license": "MIT",
+      "notes": "Official Paint.NET download page."
+    },
+    {
+      "id": "obs",
+      "name": "OBS Studio",
+      "vendor": "OBS Project",
+      "group": "Media & Creative",
+      "category": "Screen recording and streaming",
+      "official_url": "https://obsproject.com/",
+      "download_url": "https://obsproject.com/download",
+      "license": "GPL-2.0-or-later",
+      "notes": "Official OBS Studio Windows installer."
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "vendor": "The Document Foundation",
+      "group": "Productivity",
+      "category": "Office suite",
+      "official_url": "https://www.libreoffice.org/",
+      "download_url": "https://www.libreoffice.org/download/download-libreoffice/",
+      "license": "MPL-2.0",
+      "notes": "Official Windows x86_64 installer download page."
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "vendor": "Obsidian.md",
+      "group": "Productivity",
+      "category": "Notes and knowledge base",
+      "official_url": "https://obsidian.md/",
+      "download_url": "https://obsidian.md/download",
+      "license": "Proprietary",
+      "notes": "Official Obsidian Windows download."
+    },
+    {
+      "id": "sumatrapdf",
+      "name": "SumatraPDF",
+      "vendor": "SumatraPDF authors",
+      "group": "Productivity",
+      "category": "PDF reader",
+      "official_url": "https://www.sumatrapdfreader.org/",
+      "download_url": "https://www.sumatrapdfreader.org/download-free-pdf-viewer.html",
+      "license": "GPL-3.0",
+      "notes": "Official SumatraPDF download page."
+    }
+  ]
+}

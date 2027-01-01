@@ -47,4 +47,29 @@ std::string shader_cache_entry_path(const char* app_data_dir,
  * storage, traversal, or I/O errors. */
 bool shader_cache_ensure_dir(const char* cache_dir);
 
+/* Self-healing cache crash marker. A marker file lives next to the cache in
+ * <app_data>/shader-cache/launch.marker while a launch is in progress. When a
+ * previous launch did not end cleanly (process crash, kill, or non-zero exit),
+ * the next launch quarantines the GPU-keyed cache directory and starts fresh,
+ * so corrupted shader/runtime cache files cannot repeat the same crash.
+ * Only app-private absolute paths are accepted; shared storage and traversal
+ * are rejected. */
+
+/* <app_data_dir>/shader-cache/launch.marker, or empty for a blocked path. */
+std::string shader_cache_marker_path(const char* app_data_dir);
+
+/* Starts a launch. If the marker already exists, the previous launch failed:
+ * the cache directory is quarantined (renamed to <cache_dir>.quarantine after
+ * removing an older quarantine) and recreated empty. Writes the marker on
+ * success. Returns 1 when a stale cache was quarantined, 0 on a clean start,
+ * -1 for blocked paths or I/O errors. report (optional) receives "CLEAN",
+ * "QUARANTINED", or "BLOCKED". */
+int shader_cache_launch_begin(const char* app_data_dir, const char* cache_dir,
+                              char* report, int report_cap);
+
+/* Ends a launch. clean_exit != 0 removes the marker; clean_exit == 0 keeps it
+ * so the next shader_cache_launch_begin quarantines the cache. Returns 0 on
+ * success, -1 for blocked paths or I/O errors. */
+int shader_cache_launch_end(const char* app_data_dir, int clean_exit);
+
 }  // namespace pocketnt::m4

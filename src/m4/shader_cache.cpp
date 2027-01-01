@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -134,6 +136,56 @@ std::string sanitized(const std::string& in) {
   return out;
 }
 
+void set_report(char* report, int report_cap, const char* text) {
+  if (report && report_cap > 0) {
+    std::snprintf(report, static_cast<size_t>(report_cap), "%s",
+                  text ? text : "");
+  }
+}
+
+/* Removes one path recursively without following symlinks. */
+bool remove_tree_nofollow(const std::string& path) {
+  struct stat st {};
+  if (lstat(path.c_str(), &st) != 0) {
+    return errno == ENOENT;
+  }
+  if (!S_ISDIR(st.st_mode)) {
+    return unlink(path.c_str()) == 0 || errno == ENOENT;
+  }
+  DIR* dir = opendir(path.c_str());
+  if (!dir) return errno == ENOENT;
+  bool ok = true;
+  struct dirent* ent = nullptr;
+  while ((ent = readdir(dir)) != nullptr) {
+    if (std::strcmp(ent->d_name, ".") == 0 ||
+        std::strcmp(ent->d_name, "..") == 0) {
+      continue;
+    }
+    std::string child = path + "/" + ent->d_name;
+    if (!remove_tree_nofollow(child)) ok = false;
+  }
+  closedir(dir);
+  if (rmdir(path.c_str()) != 0 && errno != ENOENT) ok = false;
+  return ok;
+}
+
+/* Purges the contents of cache_dir but keeps the directory itself. */
+bool purge_dir_contents(const std::string& path) {
+  DIR* dir = opendir(path.c_str());
+  if (!dir) return errno == ENOENT;
+  bool ok = true;
+  struct dirent* ent = nullptr;
+  while ((ent = readdir(dir)) != nullptr) {
+    if (std::strcmp(ent->d_name, ".") == 0 ||
+        std::strcmp(ent->d_name, "..") == 0) {
+      continue;
+    }
+    if (!remove_tree_nofollow(path + "/" + ent->d_name)) ok = false;
+  }
+  closedir(dir);
+  return ok;
+}
+
 }  // namespace
 
 std::string sha256_hex(const void* data, size_t len) {
@@ -211,6 +263,79 @@ bool shader_cache_ensure_dir(const char* cache_dir) {
     }
   }
   return true;
+}
+
+std::string shader_cache_marker_path(const char* app_data_dir) {
+  if (!app_data_dir || !app_data_dir[0]) return "";
+  if (!pocketnt::path_gate::is_safe_absolute_path(app_data_dir)) return "";
+  return std::string(app_data_dir) + "/shader-cache/launch.marker";
+}
+
+int shader_cache_launch_begin(const char* app_data_dir, const char* cache_dir,
+                              char* report, int report_cap) {
+  set_report(report, report_cap, "BLOCKED");
+  if (!cache_dir || !cache_dir[0]) return -1;
+  if (!pocketnt::path_gate::is_safe_absolute_path(cache_dir)) return -1;
+  std::string marker = shader_cache_marker_path(app_data_dir);
+  if (marker.empty()) return -1;
+  std::string marker_dir = std::string(app_data_dir) + "/shader-cache";
+  if (!shader_cache_ensure_dir(marker_dir.c_str())) return -1;
+
+  struct stat mst {};
+  bool stale = lstat(marker.c_str(), &mst) == 0;
+  int healed = 0;
+  if (stale) {
+    std::string quarantine = std::string(cache_dir) + ".quarantine";
+    remove_tree_nofollow(quarantine);
+    struct stat cst {};
+    bool cache_exists = lstat(cache_dir, &cst) == 0;
+    if (cache_exists) {
+      bool safe_dir = S_ISDIR(cst.st_mode);
+      if (safe_dir) {
+        if (rename(cache_dir, quarantine.c_str()) != 0) {
+          /* Quarantine rename unavailable: purge in place instead. */
+          if (!purge_dir_contents(cache_dir)) {
+            set_report(report, report_cap, "QUARANTINE FAILED");
+            return -1;
+          }
+        }
+      } else {
+        /* Symlink or stray file: remove it, never follow it. */
+        if (unlink(cache_dir) != 0 && errno != ENOENT) {
+          set_report(report, report_cap, "QUARANTINE FAILED");
+          return -1;
+        }
+      }
+    }
+    if (!shader_cache_ensure_dir(cache_dir)) {
+      set_report(report, report_cap, "QUARANTINE FAILED");
+      return -1;
+    }
+    healed = 1;
+  }
+
+  int fd = open(marker.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) {
+    set_report(report, report_cap, "MARKER FAILED");
+    return -1;
+  }
+  const char text[] = "launch-in-progress\n";
+  ssize_t written = write(fd, text, sizeof(text) - 1);
+  close(fd);
+  if (written != static_cast<ssize_t>(sizeof(text) - 1)) {
+    set_report(report, report_cap, "MARKER FAILED");
+    return -1;
+  }
+  set_report(report, report_cap, healed ? "QUARANTINED" : "CLEAN");
+  return healed;
+}
+
+int shader_cache_launch_end(const char* app_data_dir, int clean_exit) {
+  std::string marker = shader_cache_marker_path(app_data_dir);
+  if (marker.empty()) return -1;
+  if (!clean_exit) return 0;
+  if (unlink(marker.c_str()) != 0 && errno != ENOENT) return -1;
+  return 0;
 }
 
 }  // namespace pocketnt::m4

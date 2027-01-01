@@ -162,8 +162,55 @@ int main() {
             std::strcmp(stack, "V4=NO V6=NO DUAL=NO") == 0,
         "empty stack eval reports none");
 
+  /* Active network / VPN DNS server evaluation. */
+  char dns_servers[128] = {};
+  char dns_active[64] = {};
+  int dns_count = -1;
+  pocketnt_net_active_dns_eval(
+      "1.1.1.1, 8.8.8.8;2606:4700:4700::1111 garbage 1.1.1.1", 1,
+      dns_servers, sizeof(dns_servers), &dns_count, dns_active,
+      sizeof(dns_active));
+  check(dns_count == 3 &&
+            std::strcmp(dns_servers,
+                        "1.1.1.1, 8.8.8.8, 2606:4700:4700::1111") == 0,
+        "active DNS eval keeps valid unique IPv4/IPv6 servers");
+  check(std::strcmp(dns_active, "ACTIVE DNS 3 | VPN") == 0,
+        "active DNS state annotates VPN");
+  pocketnt_net_active_dns_eval("", 0, dns_servers, sizeof(dns_servers),
+                               &dns_count, dns_active, sizeof(dns_active));
+  check(dns_count == 0 && dns_servers[0] == '\0' &&
+            std::strcmp(dns_active, "NO ACTIVE DNS") == 0,
+        "empty active DNS reports NO ACTIVE DNS");
+  pocketnt_net_active_dns_eval("10.0.0.1", 0, dns_servers,
+                               sizeof(dns_servers), &dns_count, dns_active,
+                               sizeof(dns_active));
+  check(dns_count == 1 && std::strcmp(dns_active, "ACTIVE DNS 1") == 0,
+        "single active DNS server counted");
+  pocketnt_net_active_dns_eval("not-an-ip", 1, dns_servers,
+                               sizeof(dns_servers), &dns_count, dns_active,
+                               sizeof(dns_active));
+  check(dns_count == 0 && std::strcmp(dns_active, "VPN | NO DNS") == 0,
+        "VPN without DNS is reported as a gap");
+  pocketnt_net_active_dns_eval(nullptr, 0, nullptr, 0, nullptr, nullptr, 0);
+  pocketnt_net_probe_eval(0, 0, 0, &net);
+  check(std::strcmp(net.active_dns_state, "NO ACTIVE DNS") == 0 &&
+            net.active_dns_count == 0 && net.vpn_network == 0,
+        "pure net eval zeros active DNS fields");
+
   PocketntNetProbe loop{};
   int net_rc = pocketnt_net_probe_run(&loop);
+  check(loop.active_dns_count >= 0 && loop.active_dns_count <= 4 &&
+            std::strstr(loop.active_dns_state, "DNS") != nullptr,
+        "runtime probe fills active DNS state");
+  pocketnt_net_probe_set_active_dns("10.0.0.2, 10.0.0.3", 1);
+  PocketntNetProbe injected{};
+  pocketnt_net_probe_run(&injected);
+  check(injected.active_dns_count == 2 &&
+            std::strstr(injected.active_dns_servers, "10.0.0.2") != nullptr &&
+            injected.vpn_network == 1 &&
+            std::strstr(injected.active_dns_state, "VPN") != nullptr,
+        "injected active DNS and VPN state populate runtime probe");
+  pocketnt_net_probe_set_active_dns(nullptr, 0);
   check(loop.checked == 1, "runtime net probe sets checked");
   check(loop.tcp_loopback == 1, "loopback TCP check passes on this host");
   check(loop.udp_loopback == 1, "loopback UDP check passes on this host");

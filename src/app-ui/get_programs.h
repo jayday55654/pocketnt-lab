@@ -6,11 +6,13 @@ extern "C" {
 /* Curated "Get programs" metadata and user-initiated download state machine.
  * Official HTTPS project URLs only; no binary is bundled, mirrored, or
  * auto-downloaded. Every download needs an explicitly pinned 64-hex SHA-256
- * in the manifest and an explicit user request before verification. */
+ * in the manifest and an explicit user request before verification. Entries
+ * are grouped for the grouped Get Programs catalog (Basics, Everyday Tools,
+ * Gaming, Dev & Coding, Media & Creative, Productivity). */
 
 #include <stddef.h>
 
-#define POCKETNT_PROGRAMS_MAX 8
+#define POCKETNT_PROGRAMS_MAX 40
 #define POCKETNT_PROGRAMS_MSG_MAX 192
 #define POCKETNT_PROGRAMS_URL_MAX 192
 #define POCKETNT_PROGRAMS_PIN_MAX 65
@@ -28,6 +30,7 @@ typedef struct PocketntProgramEntry {
   char id[32];
   char name[48];
   char vendor[32];
+  char group[32];
   char category[32];
   char official_url[POCKETNT_PROGRAMS_URL_MAX];
   char download_url[POCKETNT_PROGRAMS_URL_MAX];

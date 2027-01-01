@@ -17,6 +17,7 @@
 #include "input_layer.h"
 #include "net_probe.h"
 #include "launch_session.h"
+#include "shader_cache.h"
 #include "m3_bootstrap.h"
 #include "page_guard.hpp"
 #include "ui_android.h"
@@ -116,6 +117,8 @@ pid_t g_child_pid = -1;
 int g_child_running = 0;
 int g_child_started = 0;
 int g_child_exit = 0;
+char g_shell_dns_csv[256] = {};
+int g_shell_dns_vpn = 0;
 pocketnt::input::GamepadState g_pad_state{};
 pocketnt::input::WinGiGamepadReading g_pad_win{};
 pocketnt::input::TrackpadState g_trackpad{};
@@ -402,7 +405,7 @@ void fill_ui_device(android_app* app, State* st) {
   d.battery_pct = -1;
   d.thermal_status = -1;
   d.network_state = -1;
-  copy_text(d.app_version, sizeof(d.app_version), "0.2.0-alpha");
+  copy_text(d.app_version, sizeof(d.app_version), "0.2.1-alpha");
   if (app && app->activity) {
     pocketnt_ui_android_fill_runtime(app->activity, &d);
     pocketnt_ui_android_fill_insets(app->activity, &d);
@@ -1057,7 +1060,7 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellInfo(JNIEnv* env, jclass) {
     return env ? env->NewStringUTF(buf) : nullptr;
   }
   if (st->ui) pocketnt_ui_refresh_live_checks(st->ui);
-  shell_kv(buf, sizeof(buf), &off, "version", "0.2.0-alpha");
+  shell_kv(buf, sizeof(buf), &off, "version", "0.2.1-alpha");
   shell_kv(buf, sizeof(buf), &off, "abi", pocketnt_vk_abi_name());
   shell_kv_int(buf, sizeof(buf), &off, "bits", pocketnt_vk_abi_bits());
   shell_kv_int(buf, sizeof(buf), &off, "page", st->caps.host_page_bytes);
@@ -1185,11 +1188,31 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellBootstrapReport(
   return env ? env->NewStringUTF(buf) : nullptr;
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellSetDns(
+    JNIEnv* env, jclass, jstring jcsv, jboolean vpn) {
+  g_shell_dns_csv[0] = '\0';
+  g_shell_dns_vpn = vpn ? 1 : 0;
+  if (!env || !jcsv) return;
+  const char* chars = env->GetStringUTFChars(jcsv, nullptr);
+  if (!chars) return;
+  size_t j = 0;
+  for (const char* s = chars; *s && j + 1 < sizeof(g_shell_dns_csv); ++s) {
+    char c = *s;
+    g_shell_dns_csv[j++] = (c == '\n' || c == '\r') ? ' ' : c;
+  }
+  g_shell_dns_csv[j] = '\0';
+  env->ReleaseStringUTFChars(jcsv, chars);
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pocketnt_lab_PocketntActivity_nativeShellProbe(JNIEnv* env, jclass) {
   PocketntAudioProbe ap{};
   PocketntNetProbe np{};
   int arc = pocketnt_audio_probe_run(&ap);
+  pocketnt_net_probe_set_active_dns(g_shell_dns_csv[0] ? g_shell_dns_csv
+                                                       : nullptr,
+                                    g_shell_dns_vpn);
   int nrc = pocketnt_net_probe_run(&np);
   char buf[2048];
   size_t off = 0;
@@ -1216,6 +1239,12 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellProbe(JNIEnv* env, jclass) {
   shell_kv(buf, sizeof(buf), &off, "net_dns_state", np.dns_state);
   shell_kv(buf, sizeof(buf), &off, "net_stack_state", np.stack_state);
   shell_kv(buf, sizeof(buf), &off, "net_status", np.status);
+  shell_kv_int(buf, sizeof(buf), &off, "net_vpn", np.vpn_network);
+  shell_kv_int(buf, sizeof(buf), &off, "net_active_dns_count",
+               np.active_dns_count);
+  shell_kv(buf, sizeof(buf), &off, "net_active_dns", np.active_dns_servers);
+  shell_kv(buf, sizeof(buf), &off, "net_active_dns_state",
+           np.active_dns_state);
   return env ? env->NewStringUTF(buf) : nullptr;
 }
 
@@ -1294,6 +1323,10 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellLaunch(
     g_child_started = 1;
   } else if (!session.setup_prompt) {
     g_child_started = 1;
+    /* No child is running: end the crash marker cleanly. */
+    if (dir && dir[0]) pocketnt::m4::shader_cache_launch_end(dir, 1);
+  } else if (dir && dir[0]) {
+    pocketnt::m4::shader_cache_launch_end(dir, 1);
   }
   const char* lstatus = session.setup_prompt && session.setup_prompt_text[0]
                             ? session.setup_prompt_text
@@ -1319,6 +1352,8 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellLaunch(
   shell_kv_int(buf, sizeof(buf), &off, "audio_ready", session.audio_ready);
   shell_kv_int(buf, sizeof(buf), &off, "net_ready", session.net_ready);
   shell_kv(buf, sizeof(buf), &off, "net_status", session.net_status);
+  shell_kv_int(buf, sizeof(buf), &off, "cache_healed", session.cache_healed);
+  shell_kv(buf, sizeof(buf), &off, "cache_heal", session.cache_heal_report);
   shell_kv_int(buf, sizeof(buf), &off, "plan_rc", session.plan_rc);
   __android_log_print(
       rc == pocketnt::m5::POCKETNT_SESSION_OK ? ANDROID_LOG_INFO
@@ -1343,10 +1378,22 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellPollLaunch(JNIEnv* env,
       g_child_exit = WIFEXITED(status) ? WEXITSTATUS(status)
                                         : 128 + WTERMSIG(status);
       g_child_pid = -1;
+      const char* dir = (g_shell_state && g_shell_state->app &&
+                         g_shell_state->app->activity)
+                            ? g_shell_state->app->activity->internalDataPath
+                            : nullptr;
+      if (dir && dir[0]) {
+        pocketnt::m4::shader_cache_launch_end(dir, g_child_exit == 0 ? 1 : 0);
+      }
     } else if (r < 0) {
       g_child_running = 0;
       g_child_exit = -1;
       g_child_pid = -1;
+      const char* dir = (g_shell_state && g_shell_state->app &&
+                         g_shell_state->app->activity)
+                            ? g_shell_state->app->activity->internalDataPath
+                            : nullptr;
+      if (dir && dir[0]) pocketnt::m4::shader_cache_launch_end(dir, 0);
     }
   }
   shell_kv_int(buf, sizeof(buf), &off, "started", g_child_started);

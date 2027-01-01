@@ -6,11 +6,16 @@ a real Vulkan triangle on screen through a `VK_KHR_android_surface` swapchain,
 runs an offscreen Vulkan triangle in the device probe, emits a machine-readable
 JSON device report, and tests driver selection and fallback paths.
 
-Milestone 1 and Milestone 2 are implemented. The `v0.2.0-alpha` Java shell adds
-real Android functionality (floating multitasking windows, real `C:`/SAF `D:`
-Files, SAF bundle import, HTTPS Get Programs downloader with SHA-256 verify,
-pinned shortcuts, own-window tasks, live gamepad/trackpad/audio/network probes,
-and a gated M3 launch runner with Launch Log). The PC-game runtime layers
+Milestone 1 and Milestone 2 are implemented. The `v0.2.1-alpha` Java shell adds
+real Android functionality (floating multitasking windows including fast File
+Search, real `C:`/SAF `D:` Files with Android "Open with" for non-executables,
+SAF bundle import, 27-program grouped Get Programs catalog with HTTPS downloader
+and SHA-256 verify, pinned shortcuts, own-window tasks, live
+gamepad/trackpad/audio/network probes with active/VPN DNS reporting, trackpad
+pointer speed/captured-mouse delta/one-finger-draws controls, self-healing
+shader/runtime cache, RTL mirroring, and a gated M3 launch runner with Launch
+Log). PocketNT is tracked only as advisory feature-parity reference at `v0.6.2`
+(`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`); no upstream code is copied. The PC-game runtime layers
 (Milestones 3 to 5) are not integrated yet; Milestone 4 has standalone,
 host-tested helper modules (BC1-BC7 software decode, GPU/compat metadata) and
 Milestone 5 has a host-tested input/gesture normalization layer. Milestone 3
@@ -42,23 +47,32 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 
 ## App UI screens (model/UI ready)
 
-**Desktop visual shell (v0.2.0-alpha, native Android Java Views/Canvas):**
+**Desktop visual shell (v0.2.1-alpha, native Android Java Views/Canvas):**
 `PocketShellView.java`, `ShellDialog.java`, `PocketntActivity.java`,
 `ShellFiles.java`, and `ProgramDownloader.java` render the normal non-smoke
 app launch as a fullscreen landscape shell. A deep navy load splash with an
 original pocketnt-lab emblem fades into a desktop with a procedural
 purple/indigo + magenta/orange wallpaper (no image blobs, no Microsoft or
-Windows art, no copied PocketNT GPL-3.0 code). Left-aligned shortcut grid
-(Files, Terminal / Shell, Setup & Checks, Get Programs, Settings, Trash plus
-user-pinned apps) shows labels with ellipsis, shortcut-arrow badges, and a
-long-press context menu. The 48dp taskbar has original 4-tile rounded Start,
-Task View, Menu (Quick Actions: Trackpad Mouse Mode, 100-350% Display Scaling,
-Setup & Updates, Performance HUD, Exit), tray icons, window buttons, and a
-live stacked clock and date. The rounded dark Start menu has a working "Type
-here to search" filter, Pinned grid, Recently added list, and footer
-avatar/Power.
+Windows art, no copied PocketNT GPL-3.0 code). Shortcut grid
+(Files, Terminal / Shell, Setup & Checks, Get Programs, File Search, Settings,
+Trash plus user-pinned apps) uses a sleeker, smaller icon scale with crisp
+labels, shortcut-arrow badges, and a long-press context menu. The 48dp taskbar
+has original 4-tile rounded Start, Task View, Menu (Quick Actions: Trackpad
+Mouse Mode with pointer speed, captured delta and one-finger-draws controls,
+100-350% Display Scaling, Setup & Updates, Performance HUD, Exit), tray icons,
+window buttons, and a live stacked clock and date. The rounded dark Start menu
+has a working live search filter, Pinned grid, Recently added list, a scrollable
+2-column Apps A-Z list (built-in tools, all 27 catalog programs and C: apps),
+instant refresh after installs/pins, and footer avatar/Power. On RTL locales
+the taskbar, Start menu and menus mirror automatically. Floating windows include
+File Search: it indexes real app-private C: and persisted SAF D:, offers live
+filter, sortable Name/Path/Size/Date Modified columns, an objects counter, and
+tap-to-open (launch gated .exe/.msi or Android "Open with" chooser for other
+files). Get Programs is a rounded grouped catalog (Basics, Everyday Tools, Gaming,
+Dev & Coding, Media & Creative, Productivity; 27 official programs, official
+HTTPS pages, no bundled binaries, 7-Zip SHA-256 pinned).
 
-`v0.2.0-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
+`v0.2.1-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
 real-phone behavior still unverified):
 - **Floating multitasking windows:** Files, Setup & Checks, Get Programs,
   Terminal / Console, and Launch Log open as real draggable, resizable,
@@ -259,11 +273,13 @@ line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
 non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
 `screen-desktop.png`) plus landscape PNG checks, `--es screen splash|start`
 captures `screen-splash.png` and `screen-start.png` from the Java shell with
-non-blank landscape checks, the `v0.2.0-alpha` shell multitasking smoke
-(floating Files/Setup/Programs/Terminal/Launch Log windows with
-maximize/restore, drag, resize, minimize/taskbar restore, Task View, and
+non-blank landscape checks, the `v0.2.1-alpha` shell multitasking smoke
+(floating Files/Setup/Programs/Terminal/Launch Log/File Search windows with
+maximize/restore, drag, resize, minimize/taskbar restore, Task View, Start menu
+All Apps, Trackpad Mouse Mode overlay controls, and
 `screen-files.png`, `screen-programs.png`, `screen-terminal.png`,
-`screen-launchlog.png`, `screen-windows.png`, `screen-taskview.png`), and
+`screen-launchlog.png`, `screen-windows.png`, `screen-taskview.png`,
+`screen-search.png`, `screen-startmenu.png`, `screen-trackpad.png`), and
 tap/Back/Menu UI enter and Back exit with the app alive and the screen drawn.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through

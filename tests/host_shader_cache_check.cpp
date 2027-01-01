@@ -168,6 +168,60 @@ int main() {
           "ensure_dir rejects symlink component");
   }
 
+  // Self-healing cache crash marker: clean start writes and clean end removes
+  // it; a dirty end keeps it so the next start quarantines the cache.
+  std::string marker = shader_cache_marker_path(tmp.c_str());
+  check(marker == tmp + "/shader-cache/launch.marker",
+        "marker path is app-private launch.marker");
+  check(shader_cache_marker_path("/sdcard").empty() &&
+            shader_cache_marker_path(nullptr).empty(),
+        "marker path rejects shared storage and null");
+  char heal[48] = {};
+  std::string entry_file = dir + "/corrupt-pipeline.bin";
+  {
+    FILE* f = std::fopen(entry_file.c_str(), "wb");
+    if (f) {
+      std::fputs("corrupt", f);
+      std::fclose(f);
+    }
+  }
+  check(shader_cache_launch_begin(tmp.c_str(), dir.c_str(), heal,
+                                  sizeof(heal)) == 0 &&
+            std::strcmp(heal, "CLEAN") == 0,
+        "clean launch begin reports CLEAN");
+  check(stat(marker.c_str(), &st) == 0 && S_ISREG(st.st_mode),
+        "launch begin writes marker");
+  check(shader_cache_launch_end(tmp.c_str(), 1) == 0 &&
+            stat(marker.c_str(), &st) != 0,
+        "clean launch end removes marker");
+  check(shader_cache_launch_begin(tmp.c_str(), dir.c_str(), heal,
+                                  sizeof(heal)) == 0,
+        "second clean launch begin ok");
+  check(shader_cache_launch_end(tmp.c_str(), 0) == 0 &&
+            stat(marker.c_str(), &st) == 0,
+        "failed launch end keeps marker");
+  check(shader_cache_launch_begin(tmp.c_str(), dir.c_str(), heal,
+                                  sizeof(heal)) == 1 &&
+            std::strcmp(heal, "QUARANTINED") == 0,
+        "crash recovery quarantines cache");
+  check(stat(entry_file.c_str(), &st) != 0,
+        "corrupt cache entry moved out of live cache dir");
+  check(stat((dir + ".quarantine/corrupt-pipeline.bin").c_str(), &st) == 0,
+        "quarantine dir holds the old cache entry");
+  check(stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode),
+        "live cache dir recreated after quarantine");
+  check(shader_cache_launch_end(tmp.c_str(), 1) == 0,
+        "recovery launch ends cleanly");
+  check(shader_cache_launch_begin("/sdcard", dir.c_str(), heal,
+                                  sizeof(heal)) == -1 &&
+            std::strcmp(heal, "BLOCKED") == 0,
+        "launch begin rejects shared storage");
+  check(shader_cache_launch_begin(tmp.c_str(), "/sdcard/cache", heal,
+                                  sizeof(heal)) == -1,
+        "launch begin rejects shared cache dir");
+  check(shader_cache_launch_end("/sdcard", 1) == -1,
+        "launch end rejects shared storage");
+
   std::error_code ec;
   std::filesystem::remove_all(tmp, ec);
   if (failures != 0) {

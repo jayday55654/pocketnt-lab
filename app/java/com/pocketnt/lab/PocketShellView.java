@@ -50,6 +50,8 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,6 +91,7 @@ public class PocketShellView extends FrameLayout {
                           float x2, float y2, long timeMs);
         void requestPinShortcut(String id, String label, String exePath);
         void requestOwnWindow(String exePath);
+        void openWith(String path, String contentUri, String name);
     }
 
     public static final int SCREEN_SPLASH = 0;
@@ -116,6 +119,7 @@ public class PocketShellView extends FrameLayout {
     private final Host host;
     private final ShellCanvas canvas;
     private final EditText searchEdit;
+    private final EditText fileSearchEdit;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final String logName;
     private boolean ticksStarted = false;
@@ -199,6 +203,50 @@ public class PocketShellView extends FrameLayout {
         addView(searchEdit, new LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
 
+        fileSearchEdit = new EditText(context);
+        fileSearchEdit.setBackground(null);
+        fileSearchEdit.setHint("Search C: and D: files…");
+        fileSearchEdit.setHintTextColor(0xFFB3BCD4);
+        fileSearchEdit.setTextColor(C_TEXT);
+        fileSearchEdit.setTextSize(12.5f);
+        fileSearchEdit.setSingleLine(true);
+        fileSearchEdit.setGravity(Gravity.CENTER_VERTICAL);
+        fileSearchEdit.setPadding(Math.round(canvas.dp(28f)), 0,
+                Math.round(canvas.dp(10f)), 0);
+        fileSearchEdit.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        fileSearchEdit.setImeOptions(EditorInfo.IME_ACTION_SEARCH
+                | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        fileSearchEdit.setTypeface(Typeface.create("sans-serif",
+                Typeface.NORMAL));
+        fileSearchEdit.setHighlightColor(0x558C7BFF);
+        fileSearchEdit.setVisibility(GONE);
+        fileSearchEdit.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count,
+                                          int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before,
+                                      int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                canvas.setFileSearchQuery(s == null ? "" : s.toString());
+            }
+        });
+        fileSearchEdit.setOnEditorActionListener(
+                new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId,
+                                          android.view.KeyEvent event) {
+                hideKeyboard();
+                return true;
+            }
+        });
+        addView(fileSearchEdit, new LayoutParams(LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT));
+
         this.logName = canvas.configure(screenKey, autoBoot, openStart, hudOn,
                 initialSearch == null ? "" : initialSearch);
         if (initialSearch != null && !initialSearch.isEmpty()) {
@@ -267,16 +315,27 @@ public class PocketShellView extends FrameLayout {
         return canvas.onGamepadMotion(event);
     }
 
+    public void handleHardwareRightClick(float x, float y) {
+        canvas.handleMouseRightClick(x, y);
+    }
+
     private void hideKeyboard() {
         try {
             InputMethodManager imm = (InputMethodManager) getContext()
                     .getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null && searchEdit.getWindowToken() != null) {
-                imm.hideSoftInputFromWindow(searchEdit.getWindowToken(), 0);
+            if (imm != null) {
+                if (searchEdit.getWindowToken() != null) {
+                    imm.hideSoftInputFromWindow(searchEdit.getWindowToken(), 0);
+                }
+                if (fileSearchEdit.getWindowToken() != null) {
+                    imm.hideSoftInputFromWindow(
+                            fileSearchEdit.getWindowToken(), 0);
+                }
             }
         } catch (Exception ignored) {
         }
         searchEdit.clearFocus();
+        fileSearchEdit.clearFocus();
     }
 
     private void syncSearchEditState() {
@@ -293,6 +352,39 @@ public class PocketShellView extends FrameLayout {
                 requestLayout();
             }
         }
+        boolean fileVisible = canvas.fileSearchFieldVisible();
+        if (fileVisible) {
+            if (fileSearchEdit.getVisibility() != VISIBLE) {
+                fileSearchEdit.setVisibility(VISIBLE);
+                requestLayout();
+            }
+        } else {
+            if (fileSearchEdit.getVisibility() != GONE) {
+                fileSearchEdit.clearFocus();
+                fileSearchEdit.setVisibility(GONE);
+                requestLayout();
+            }
+        }
+    }
+
+    private void focusFileSearchEdit() {
+        if (fileSearchEdit.getVisibility() != VISIBLE) return;
+        fileSearchEdit.post(new Runnable() {
+            @Override
+            public void run() {
+                fileSearchEdit.requestFocus();
+                fileSearchEdit.setSelection(fileSearchEdit.getText().length());
+                try {
+                    InputMethodManager imm = (InputMethodManager) getContext()
+                            .getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(fileSearchEdit,
+                                InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        });
     }
 
     private void focusSearchEdit() {
@@ -323,14 +415,21 @@ public class PocketShellView extends FrameLayout {
     }
 
     private void positionSearchEdit() {
-        if (searchEdit.getVisibility() != VISIBLE) return;
-        RectF r = canvas.getSearchBounds();
+        if (searchEdit.getVisibility() == VISIBLE) {
+            positionEditIn(searchEdit, canvas.getSearchBounds());
+        }
+        if (fileSearchEdit.getVisibility() == VISIBLE) {
+            positionEditIn(fileSearchEdit, canvas.getFileSearchBounds());
+        }
+    }
+
+    private void positionEditIn(EditText edit, RectF r) {
         if (r == null) return;
         int l = Math.round(r.left);
         int t = Math.round(r.top);
         int w = Math.round(r.width());
         int h = Math.round(r.height());
-        LayoutParams lp = (LayoutParams) searchEdit.getLayoutParams();
+        LayoutParams lp = (LayoutParams) edit.getLayoutParams();
         if (lp == null) return;
         if (lp.leftMargin != l || lp.topMargin != t || lp.width != w
                 || lp.height != h) {
@@ -338,7 +437,7 @@ public class PocketShellView extends FrameLayout {
             lp.topMargin = t;
             lp.width = w;
             lp.height = h;
-            searchEdit.setLayoutParams(lp);
+            edit.setLayoutParams(lp);
         }
     }
 
@@ -431,6 +530,7 @@ public class PocketShellView extends FrameLayout {
         String id = "";
         String name = "";
         String vendor = "";
+        String group = "";
         String category = "";
         String officialUrl = "";
         String downloadUrl = "";
@@ -487,6 +587,19 @@ public class PocketShellView extends FrameLayout {
         String path = "";
     }
 
+    private static class SearchItem {
+        String name = "";
+        String path = "";
+        long size = -1;
+        long modified = 0;
+        boolean dir = false;
+        boolean windowsExecutable = false;
+        String kind = "c"; /* "c" app-private drive_c or "d" SAF tree */
+        File file = null;
+        String contentUri = "";
+        String docId = "";
+    }
+
     private class ShellCanvas extends View {
         final float density;
         final float scaledDensity;
@@ -524,6 +637,9 @@ public class PocketShellView extends FrameLayout {
         final RectF startFooterRect = new RectF();
         final RectF quickScaleTrackRect = new RectF();
         final RectF settingsScaleTrackRect = new RectF();
+        final RectF tpSpeedTrackRect = new RectF();
+        final RectF settingsTpSpeedTrackRect = new RectF();
+        final RectF fileSearchRect = new RectF();
         final RectF dragTrackRect = new RectF();
         final RectF contextAnchor = new RectF();
         final RectF contextCard = new RectF();
@@ -550,6 +666,10 @@ public class PocketShellView extends FrameLayout {
         boolean hudOverride = false;
         int displayScale = 100;
         boolean trackpadMode = false;
+        int pointerSpeed = 100;
+        boolean capturedMouse = false;
+        boolean oneFingerDraws = true;
+        boolean rtl = false;
         boolean safeMode = false;
         boolean thermalGuard = true;
         boolean bootstrapping = false;
@@ -578,7 +698,7 @@ public class PocketShellView extends FrameLayout {
         boolean longPressFired = false;
         String draggingScaleKind = null;
 
-        // ---- Floating windows (v0.2.0-alpha) ----
+        // ---- Floating windows (v0.2.1-alpha) ----
         final ArrayList<WinInfo> windows = new ArrayList<>();
         String focusedWindow = "";
         String dragWinId = null;
@@ -597,6 +717,8 @@ public class PocketShellView extends FrameLayout {
         String lastGridLog = "";
         final Map<String, String> lastShortcutLog = new HashMap<>();
         String lastTaskbarLog = "";
+        String lastQuickMenuLog = "";
+        String lastTrackpadLog = "";
         final Runnable hideAltTabRunnable = new Runnable() {
             @Override
             public void run() {
@@ -646,6 +768,35 @@ public class PocketShellView extends FrameLayout {
         ProgramDownloader downloader = null;
         final Map<String, DownloadJob> downloads = new HashMap<>();
         boolean downloadedScanned = false;
+        int programScroll = 0;
+        int programMaxScroll = 0;
+        final ArrayList<Object> programRows = new ArrayList<>();
+
+        // ---- Start menu all-apps list ----
+        final ArrayList<AppEntry> allApps = new ArrayList<>();
+        final ArrayList<AppEntry> visibleApps = new ArrayList<>();
+        boolean allAppsStale = true;
+        final ArrayList<AppEntry> recentCombined = new ArrayList<>();
+        int startAppsScroll = 0;
+        int startAppsLastMaxRows = 1;
+
+        // ---- File Search (drive_c + SAF D: index) ----
+        final ArrayList<SearchItem> searchIndex = new ArrayList<>();
+        final ArrayList<SearchItem> searchResults = new ArrayList<>();
+        String fileSearchQuery = "";
+        int searchSortCol = 0;
+        boolean searchSortAsc = true;
+        int searchScroll = 0;
+        int searchLastMaxRows = 1;
+        int searchMaxScroll = 0;
+        boolean searchIndexing = false;
+        boolean searchIndexStale = true;
+        int searchGen = 0;
+        int searchCcount = 0;
+        int searchDcount = 0;
+        String searchStatus = "Not indexed";
+        final SimpleDateFormat searchDateFmt =
+                new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
 
         // ---- SAF import (wcp / exe) ----
         boolean importBusy = false;
@@ -722,6 +873,7 @@ public class PocketShellView extends FrameLayout {
                 if (Build.VERSION.SDK_INT >= 26) {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 }
+                syncSearchEditState();
                 invalidate();
             }
         };
@@ -777,6 +929,350 @@ public class PocketShellView extends FrameLayout {
                     "editor", "guide", 0xFF6C5CE7, 0xFFB388FF));
             recentEntries.add(new AppEntry("Launch Log", "M3 output and exit code",
                     "monitor", "launchlog", 0xFF2D6CB5, 0xFF58D7EB));
+            recentEntries.add(new AppEntry("File Search", "Fast C: and D: lookup",
+                    "search", "search", 0xFF2D6CB5, 0xFF58D7EB));
+        }
+
+        boolean isWindowsExeName(String name) {
+            String lower = name == null ? "" : name.toLowerCase(Locale.US);
+            return lower.endsWith(".exe") || lower.endsWith(".msi");
+        }
+
+        void scanDriveCApps(File dir, int depth) {
+            if (dir == null || depth > 2) return;
+            File[] list = dir.listFiles();
+            if (list == null) return;
+            for (File f : list) {
+                if (f == null || f.getName().startsWith(".")) continue;
+                if (f.isDirectory()) {
+                    scanDriveCApps(f, depth + 1);
+                } else if (isWindowsExeName(f.getName())) {
+                    allApps.add(new AppEntry(f.getName(), "C: app-private file",
+                            "files", "exe:" + f.getAbsolutePath(),
+                            0xFF3D7DFF, 0xFF4FD6F0));
+                }
+            }
+        }
+
+        void buildAllApps() {
+            allApps.clear();
+            allApps.add(new AppEntry("Files", "App-private C: and SAF D:",
+                    "files", "files", 0xFF3D7DFF, 0xFF4FD6F0));
+            allApps.add(new AppEntry("File Search",
+                    "Index C: and D: • instant filter", "search", "search",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("Terminal / Shell",
+                    "Shell contract and logs", "terminal", "terminal",
+                    0xFF1E8E6E, 0xFF57D68D));
+            allApps.add(new AppEntry("PowerShell-style Console",
+                    "Console notes and launch output", "terminal", "ps",
+                    0xFF1E8E6E, 0xFF57D68D));
+            allApps.add(new AppEntry("Task Monitor", "Live device overview",
+                    "monitor", "monitor", 0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("System Info", "Device report", "monitor",
+                    "report", 0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("Registry / Config Viewer",
+                    "Settings and profiles", "registry", "registry",
+                    0xFFB5562D, 0xFFFFB05C));
+            allApps.add(new AppEntry("Control / Setup",
+                    "Checks and M3 gate", "setup", "setup",
+                    0xFF6C5CE7, 0xFFB388FF));
+            allApps.add(new AppEntry("Get Programs",
+                    "27 official programs", "programs", "programs",
+                    0xFFE8613C, 0xFFFFB05C));
+            allApps.add(new AppEntry("Run", "Launch a file from C: or D:",
+                    "run", "run", 0xFF6C5CE7, 0xFFB388FF));
+            allApps.add(new AppEntry("Diagnostics / Perf HUD",
+                    "Corner performance overlay", "monitor", "hud",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("Cleanup",
+                    "Purge shader/runtime cache", "cleanup", "cleanup",
+                    0xFF2E7D6A, 0xFF6FE39A));
+            allApps.add(new AppEntry("Services / Status",
+                    "M3, audio, network state", "monitor", "services",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("Remote / SSH Notes",
+                    "OpenSSH and remote tips", "notes", "sshnotes",
+                    0xFF6C5CE7, 0xFFB388FF));
+            allApps.add(new AppEntry("Text Editor", "Notes and config",
+                    "editor", "editor", 0xFF6C5CE7, 0xFFB388FF));
+            allApps.add(new AppEntry("Launch Log",
+                    "M3 output and exit code", "monitor", "launchlog",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            allApps.add(new AppEntry("Settings", "Scale, HUD and input",
+                    "settings", "settings", 0xFF3E6DD6, 0xFF7A8CFF));
+            allApps.add(new AppEntry("Trash", "Safe cleanup bin", "trash",
+                    "trash", 0xFFC24568, 0xFFFF7D94));
+            loadPrograms();
+            for (int i = 0; i < programs.size(); ++i) {
+                ProgramEntry p = programs.get(i);
+                int ci = i % programC1.length;
+                DownloadJob job = downloads.get(p.id);
+                String sub = (p.group == null || p.group.isEmpty()
+                        ? "Official program" : p.group) + " • " + p.vendor;
+                if (job != null && "verified".equals(job.state)) {
+                    sub = "Installed • Ready to run";
+                } else if (job != null && "downloading".equals(job.state)) {
+                    sub = "Downloading " + job.pct + "%";
+                }
+                allApps.add(new AppEntry(p.name, sub, "program",
+                        "program:" + p.id, programC1[ci], programC2[ci]));
+            }
+            if (cRoot != null) scanDriveCApps(cRoot, 0);
+            Collections.sort(allApps, new Comparator<AppEntry>() {
+                @Override
+                public int compare(AppEntry a, AppEntry b) {
+                    return a.label.compareToIgnoreCase(b.label);
+                }
+            });
+        }
+
+        // ---------------------------------------------------------------
+        // File Search index (real drive_c + persisted SAF D:)
+        // ---------------------------------------------------------------
+
+        void initSearchWindow() {
+            ensureFilesInit();
+            if ((searchIndex.isEmpty() || searchIndexStale) && !searchIndexing) {
+                refreshSearchIndex();
+            }
+        }
+
+        void refreshSearchIndex() {
+            searchIndexing = true;
+            searchIndexStale = false;
+            searchStatus = "Indexing…";
+            final int gen = ++searchGen;
+            final File root = cRoot != null ? cRoot
+                    : ShellFiles.seedDriveC(getContext());
+            final String tree = dTreeUri == null ? "" : dTreeUri;
+            final String rootDoc = dRootDocId == null ? "" : dRootDocId;
+            note("search index start c=1 d=" + (tree.isEmpty() ? 0 : 1));
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final ArrayList<SearchItem> items = new ArrayList<>();
+                    final int[] counts = new int[2];
+                    scanCIndex(root, root, items, counts, 0);
+                    if (tree.startsWith("content://") && !rootDoc.isEmpty()) {
+                        scanDIndex(tree, rootDoc, "D:\\", items, counts, 0,
+                                Uri.parse(tree));
+                    }
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (gen != searchGen) return;
+                            searchIndex.clear();
+                            searchIndex.addAll(items);
+                            searchCcount = counts[0];
+                            searchDcount = counts[1];
+                            searchIndexing = false;
+                            searchStatus = "Indexed " + items.size()
+                                    + " objects";
+                            rebuildSearchResults();
+                            note("search index count=" + items.size()
+                                    + " c=" + counts[0] + " d=" + counts[1]);
+                            syncSearchEditState();
+                            invalidate();
+                        }
+                    });
+                }
+            }, "file-search-index").start();
+            invalidate();
+        }
+
+        void scanCIndex(File root, File dir, ArrayList<SearchItem> out,
+                        int[] counts, int depth) {
+            if (dir == null || depth > 8 || out.size() >= 5000) return;
+            String rootPath = root == null ? "" : root.getAbsolutePath();
+            File[] list;
+            try {
+                list = dir.listFiles();
+            } catch (Exception e) {
+                return;
+            }
+            if (list == null) return;
+            for (File f : list) {
+                if (f == null || f.getName().startsWith(".")) continue;
+                if (out.size() >= 5000) return;
+                SearchItem it = new SearchItem();
+                it.kind = "c";
+                it.file = f;
+                it.name = f.getName();
+                it.dir = f.isDirectory();
+                it.size = it.dir ? -1 : f.length();
+                it.modified = f.lastModified();
+                String abs = f.getAbsolutePath();
+                String rel = abs.startsWith(rootPath)
+                        ? abs.substring(rootPath.length()) : abs;
+                rel = rel.replace(File.separatorChar, '\\');
+                while (rel.startsWith("\\")) rel = rel.substring(1);
+                it.path = "C:\\" + rel;
+                it.windowsExecutable = !it.dir && isWindowsExeName(it.name);
+                out.add(it);
+                counts[0]++;
+                if (it.dir) scanCIndex(root, f, out, counts, depth + 1);
+            }
+        }
+
+        void scanDIndex(String tree, String docId, String basePath,
+                        ArrayList<SearchItem> out, int[] counts, int depth,
+                        Uri treeUri) {
+            if (depth > 6 || out.size() >= 5000) return;
+            try {
+                List<ShellFiles.Entry> list = ShellFiles.listSaf(
+                        getContext(), treeUri, docId);
+                for (ShellFiles.Entry e : list) {
+                    if (out.size() >= 5000) return;
+                    SearchItem it = new SearchItem();
+                    it.kind = "d";
+                    it.name = e.name;
+                    it.dir = e.dir;
+                    it.size = e.dir ? -1 : e.size;
+                    it.modified = e.modified;
+                    it.docId = e.docId;
+                    it.path = basePath + e.name;
+                    try {
+                        it.contentUri = DocumentsContract
+                                .buildDocumentUriUsingTree(treeUri, e.docId)
+                                .toString();
+                    } catch (Exception ignored) {
+                    }
+                    it.windowsExecutable = !it.dir
+                            && isWindowsExeName(it.name);
+                    out.add(it);
+                    counts[1]++;
+                    if (it.dir) {
+                        scanDIndex(tree, e.docId, it.path + "\\", out,
+                                counts, depth + 1, treeUri);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        void rebuildSearchResults() {
+            searchResults.clear();
+            String q = fileSearchQuery == null ? ""
+                    : fileSearchQuery.trim().toLowerCase(Locale.US);
+            for (SearchItem it : searchIndex) {
+                if (q.isEmpty()
+                        || it.name.toLowerCase(Locale.US).contains(q)
+                        || it.path.toLowerCase(Locale.US).contains(q)) {
+                    searchResults.add(it);
+                }
+            }
+            final int col = searchSortCol;
+            final boolean asc = searchSortAsc;
+            Collections.sort(searchResults, new Comparator<SearchItem>() {
+                @Override
+                public int compare(SearchItem a, SearchItem b) {
+                    int c;
+                    if (col == 0) {
+                        c = a.name.compareToIgnoreCase(b.name);
+                        if (c == 0) c = a.path.compareToIgnoreCase(b.path);
+                    } else if (col == 1) {
+                        c = a.path.compareToIgnoreCase(b.path);
+                    } else if (col == 2) {
+                        c = Long.compare(a.size, b.size);
+                    } else {
+                        c = Long.compare(a.modified, b.modified);
+                    }
+                    return asc ? c : -c;
+                }
+            });
+        }
+
+        void setFileSearchQuery(String q) {
+            fileSearchQuery = q == null ? "" : q;
+            rebuildSearchResults();
+            searchScroll = 0;
+            invalidate();
+        }
+
+        RectF getFileSearchBounds() {
+            WinInfo w = findWindow("search");
+            if (w == null || W <= 0 || H <= 0) return null;
+            RectF b = winBounds(w);
+            float pad = dp(8f);
+            float left = b.left + dp(2f) + pad;
+            float top = b.top + winTitleH() + dp(2f) + pad;
+            float right = b.right - dp(2f) - pad - dp(64f) - dp(6f);
+            return new RectF(left, top, right, top + dp(28f));
+        }
+
+        boolean fileSearchFieldVisible() {
+            if (screen != SCREEN_DESKTOP || !bootDone || dialog != null
+                    || bootAuto || startMenuOpen || quickMenuOpen
+                    || contextShortcut >= 0 || contextDesktop
+                    || !"search".equals(focusedWindow)) {
+                return false;
+            }
+            WinInfo w = findWindow("search");
+            return w != null && w.open && !w.minimized;
+        }
+
+        int purgeDir(File dir, int depth) {
+            if (dir == null || !dir.isDirectory() || depth > 8) return 0;
+            int removed = 0;
+            File[] list = dir.listFiles();
+            if (list == null) return 0;
+            for (File f : list) {
+                if (f == null) continue;
+                if (f.isDirectory()) {
+                    removed += purgeDir(f, depth + 1);
+                }
+                try {
+                    if (f.delete()) removed++;
+                } catch (Exception ignored) {
+                }
+            }
+            return removed;
+        }
+
+        void cleanupCaches() {
+            int removed = 0;
+            try {
+                File base = new File(getContext().getFilesDir(),
+                        "shader-cache");
+                removed = purgeDir(base, 0);
+                File marker = new File(base, "launch.marker");
+                if (marker.exists()) marker.delete();
+            } catch (Exception ignored) {
+            }
+            searchIndexStale = true;
+            note("cleanup cache files=" + removed);
+            showDialog("Cleanup",
+                    "Removed " + removed
+                            + " cached shader/runtime files from app-private shader-cache/.\n\nThe self-healing cache also quarantines corrupted cache files automatically after a failed start.",
+                    "Close", "close", null);
+        }
+
+        void servicesStatusDialog() {
+            String body = "M3: " + info("m3_status", "M3 BUNDLE MISSING")
+                    + "\nAudio: " + kv(probe, "audio_backend", "?")
+                    + " • integration " + kvInt(probe, "audio_integration", 0)
+                    + "\nNetwork: " + networkName + " • "
+                    + kv(probe, "net_status", "?")
+                    + "\nActive DNS: "
+                    + kv(probe, "net_active_dns_state", "NO ACTIVE DNS")
+                    + (kv(probe, "net_active_dns", "").isEmpty() ? ""
+                            : " (" + kv(probe, "net_active_dns", "") + ")")
+                    + "\nVulkan: " + info("gpu_family", "unknown") + " • "
+                    + info("vk_status", "?")
+                    + "\nShell: " + info("version", "0.2.1-alpha");
+            showDialog("Services / Status", body, "Open Setup & Checks",
+                    "open_setup", "Close");
+        }
+
+        void sshNotesDialog() {
+            String body = "Remote / SSH notes\n\n"
+                    + "• OpenSSH for Windows is listed in Get Programs (official GitHub release page).\n"
+                    + "• Get Programs downloads stay user-initiated, HTTPS only, with SHA-256 verification when an installer is pinned.\n"
+                    + "• Network probe reports loopback TCP/UDP plus active network/VPN DNS servers from Android LinkProperties.\n"
+                    + "• M3 stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.";
+            showDialog("Remote / SSH Notes", body, "Open Get Programs",
+                    "open_programs", "Close");
         }
 
         // ---------------------------------------------------------------
@@ -861,6 +1357,8 @@ public class PocketShellView extends FrameLayout {
             windows.add(new WinInfo("terminal", "Terminal / Console",
                     "terminal", 0xFF1E8E6E, 0xFF57D68D));
             windows.add(new WinInfo("launchlog", "Launch Log", "monitor",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            windows.add(new WinInfo("search", "File Search", "search",
                     0xFF2D6CB5, 0xFF58D7EB));
         }
 
@@ -964,6 +1462,7 @@ public class PocketShellView extends FrameLayout {
             if (log && changed) {
                 note("window focused id=" + w.id);
             }
+            syncSearchEditState();
             invalidate();
         }
 
@@ -985,6 +1484,9 @@ public class PocketShellView extends FrameLayout {
                 loadPrograms();
                 scanDownloaded();
             }
+            if ("search".equals(id)) {
+                initSearchWindow();
+            }
             if (focus) {
                 focusedWindow = id;
             }
@@ -992,6 +1494,7 @@ public class PocketShellView extends FrameLayout {
                 note("window open id=" + id);
                 logWindowRect(w);
             }
+            syncSearchEditState();
             invalidate();
         }
 
@@ -1007,6 +1510,7 @@ public class PocketShellView extends FrameLayout {
                 }
             }
             note("window state id=" + id + " closed");
+            syncSearchEditState();
             invalidate();
         }
 
@@ -1021,6 +1525,7 @@ public class PocketShellView extends FrameLayout {
                 }
             }
             note("window state id=" + id + " minimized");
+            syncSearchEditState();
             invalidate();
         }
 
@@ -1041,7 +1546,9 @@ public class PocketShellView extends FrameLayout {
             if (w == null || !w.open) return;
             w.minimized = false;
             focusedWindow = w.id;
+            if ("search".equals(id)) initSearchWindow();
             note("window focused id=" + w.id);
+            syncSearchEditState();
             invalidate();
         }
 
@@ -1054,7 +1561,8 @@ public class PocketShellView extends FrameLayout {
                     if ("files".equals(id) || "setup".equals(id)
                             || "programs".equals(id)
                             || "terminal".equals(id)
-                            || "launchlog".equals(id)) {
+                            || "launchlog".equals(id)
+                            || "search".equals(id)) {
                         goScreen(SCREEN_DESKTOP);
                         openWindow(id, true, true);
                     } else {
@@ -1093,6 +1601,24 @@ public class PocketShellView extends FrameLayout {
                     "pocket_shell", Context.MODE_PRIVATE);
             displayScale = clampInt(prefs.getInt("display_scale", 100), 100, 350);
             trackpadMode = prefs.getBoolean("trackpad_mode", false);
+            pointerSpeed = clampInt(prefs.getInt("pointer_speed", 100), 40, 300);
+            capturedMouse = prefs.getBoolean("captured_mouse", false);
+            oneFingerDraws = prefs.getBoolean("one_finger_draws", true);
+            rtl = TextUtils.getLayoutDirectionFromLocale(Locale.getDefault())
+                    == View.LAYOUT_DIRECTION_RTL;
+            searchEdit.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL
+                    : View.LAYOUT_DIRECTION_LTR);
+            fileSearchEdit.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL
+                    : View.LAYOUT_DIRECTION_LTR);
+            searchEdit.setGravity(rtl ? (Gravity.CENTER_VERTICAL | Gravity.RIGHT)
+                    : (Gravity.CENTER_VERTICAL | Gravity.LEFT));
+            searchEdit.setPadding(Math.round(
+                    canvas.dp(rtl ? 12f : 40f)), 0,
+                    Math.round(canvas.dp(rtl ? 40f : 12f)), 0);
+            host.logShell("shell: layout rtl=" + (rtl ? 1 : 0)
+                    + " pointer_speed=" + pointerSpeed
+                    + " captured_mouse=" + (capturedMouse ? 1 : 0)
+                    + " one_finger_draws=" + (oneFingerDraws ? 1 : 0));
             safeMode = prefs.getBoolean("safe_mode", false);
             thermalGuard = prefs.getBoolean("thermal_guard", true);
             showHud = prefs.getBoolean("perf_hud", false);
@@ -1540,6 +2066,8 @@ public class PocketShellView extends FrameLayout {
                         setImport("Copied " + destName,
                                 ShellFiles.formatSize(copied)
                                         + " in app-private storage", 100);
+                        searchIndexStale = true;
+                        allAppsStale = true;
                         if ("wcp".equals(useKind)) {
                             setImport("Extracting M3 bundle…",
                                     "libpocketnt_m3_bootstrap.so", 100);
@@ -1619,11 +2147,10 @@ public class PocketShellView extends FrameLayout {
                 launchExe(f.getAbsolutePath(), name);
                 return;
             }
-            showInfoDialog(name == null ? "File" : name,
-                    "Path: " + f.getAbsolutePath() + "\nSize: "
-                            + ShellFiles.formatSize(size)
-                            + "\n\nOnly .exe and .msi files start the M3 launch contract. Shell preview is not available for this file type.",
-                    "Close");
+            if (f.isDirectory()) return;
+            note("files open_with name=" + name);
+            host.openWith(f.getAbsolutePath(), "", name == null ? f.getName()
+                    : name);
         }
 
         // ---------------------------------------------------------------
@@ -1833,6 +2360,7 @@ public class PocketShellView extends FrameLayout {
                                     if (fTot > 0) j.total = fTot;
                                     j.pct = clampInt(fPct, 0, 100);
                                     j.message = "Downloading " + j.pct + "%";
+                                    allAppsStale = true;
                                     invalidate();
                                 }
                             });
@@ -1864,6 +2392,10 @@ public class PocketShellView extends FrameLayout {
                                     note("download " + id + (ok ? " verified"
                                             : " failed") + ": "
                                             + j.message);
+                                    // Instant Start menu / search refresh.
+                                    allAppsStale = true;
+                                    searchIndexStale = true;
+                                    rebuildSearchResults();
                                     invalidate();
                                 }
                             });
@@ -1998,6 +2530,27 @@ public class PocketShellView extends FrameLayout {
         void applyScroll(float dy) {
             if (dy == 0f) return;
             int step = dy > 0 ? 1 : -1;
+            if (startMenuOpen) {
+                int maxRows = Math.max(1, startAppsLastMaxRows);
+                int totalRows = (visibleApps.size() + 1) / 2;
+                int maxScroll = Math.max(0, totalRows - maxRows);
+                startAppsScroll = clampInt(startAppsScroll + step, 0,
+                        maxScroll);
+                invalidate();
+                return;
+            }
+            if (focusedWindow.equals("search")) {
+                searchScroll = clampInt(searchScroll + step * 2, 0,
+                        Math.max(0, searchMaxScroll));
+                invalidate();
+                return;
+            }
+            if (focusedWindow.equals("programs")) {
+                programScroll = clampInt(programScroll + step * Math.round(dp(46f)),
+                        0, Math.max(0, programMaxScroll));
+                invalidate();
+                return;
+            }
             if (focusedWindow.equals("files")) {
                 if (pointerX < W * 0.5f) {
                     cScroll = clampInt(cScroll + step, 0,
@@ -2065,13 +2618,39 @@ public class PocketShellView extends FrameLayout {
                             removeCallbacks(tpLongPressRunnable);
                         }
                         if (tpMoved) {
-                            if (x0 >= W - insetR - dp(42f)) {
-                                applyScroll(dy);
-                                tpLastEvent = "scroll";
+                            float speed = clampInt(pointerSpeed, 40, 300)
+                                    / 100f;
+                            if (!oneFingerDraws) {
+                                applyScroll(dy * speed);
+                                tpLastEvent = "1F scroll";
+                            } else if (capturedMouse) {
+                                float workL = insetL + dp(4f);
+                                float workR = W - insetR - dp(8f);
+                                float workT = insetT + dp(4f);
+                                float workB = taskbarTop() - dp(8f);
+                                pointerX += dx * 1.35f * speed;
+                                pointerY += dy * 1.35f * speed;
+                                if (pointerX > workR) {
+                                    pointerX = workL + (pointerX - workR);
+                                }
+                                if (pointerX < workL) {
+                                    pointerX = workR - (workL - pointerX);
+                                }
+                                if (pointerY > workB) {
+                                    pointerY = workT + (pointerY - workB);
+                                }
+                                if (pointerY < workT) {
+                                    pointerY = workB - (workT - pointerY);
+                                }
+                                pointerX = clampFloat(pointerX, workL, workR);
+                                pointerY = clampFloat(pointerY, workT, workB);
+                                tpLastEvent = "captured move";
                             } else {
-                                pointerX = clampFloat(pointerX + dx * 1.35f,
+                                pointerX = clampFloat(
+                                        pointerX + dx * 1.35f * speed,
                                         insetL + dp(4f), W - insetR - dp(8f));
-                                pointerY = clampFloat(pointerY + dy * 1.35f,
+                                pointerY = clampFloat(
+                                        pointerY + dy * 1.35f * speed,
                                         insetT + dp(4f),
                                         taskbarTop() - dp(8f));
                                 tpLastEvent = "move";
@@ -2147,6 +2726,79 @@ public class PocketShellView extends FrameLayout {
                 default:
                     return true;
             }
+        }
+
+        void updatePointerSpeedFromX(String kind, float x, boolean persist) {
+            if (dragTrackRect.width() <= 0f) return;
+            float f = (x - dragTrackRect.left) / dragTrackRect.width();
+            if (f < 0f) f = 0f;
+            if (f > 1f) f = 1f;
+            int pct = Math.round((40f + f * 260f) / 10f) * 10;
+            pct = clampInt(pct, 40, 300);
+            if (pct != pointerSpeed) {
+                pointerSpeed = pct;
+                invalidate();
+            }
+            if (persist) {
+                getContext().getSharedPreferences("pocket_shell",
+                        Context.MODE_PRIVATE).edit()
+                        .putInt("pointer_speed", pointerSpeed).apply();
+                host.logShell("shell: pointer_speed=" + pointerSpeed);
+            }
+        }
+
+        void handleTrackpadControl(Hit h) {
+            SharedPreferences prefs = getContext().getSharedPreferences(
+                    "pocket_shell", Context.MODE_PRIVATE);
+            if ("tp_captured".equals(h.kind)) {
+                capturedMouse = !capturedMouse;
+                prefs.edit().putBoolean("captured_mouse", capturedMouse)
+                        .apply();
+                host.logShell("shell: captured_mouse="
+                        + (capturedMouse ? 1 : 0));
+                invalidate();
+            } else if ("tp_onefinger".equals(h.kind)) {
+                oneFingerDraws = !oneFingerDraws;
+                prefs.edit().putBoolean("one_finger_draws", oneFingerDraws)
+                        .apply();
+                host.logShell("shell: one_finger_draws="
+                        + (oneFingerDraws ? 1 : 0));
+                invalidate();
+            } else if ("tp_speed".equals(h.kind)) {
+                if (tpSpeedTrackRect.width() > 0f) {
+                    float x = clampFloat(downX, tpSpeedTrackRect.left,
+                            tpSpeedTrackRect.right);
+                    dragTrackRect.set(tpSpeedTrackRect);
+                    updatePointerSpeedFromX(h.kind, x, true);
+                    note("trackpad speed " + pointerSpeed + "%");
+                }
+            }
+        }
+
+        void handleMouseRightClick(float x, float y) {
+            if (screen != SCREEN_DESKTOP || dialog != null) return;
+            if (x < 0f || y < 0f) {
+                x = pointerX >= 0f ? pointerX : W * 0.5f;
+                y = pointerY >= 0f ? pointerY : H * 0.42f;
+            }
+            note("mouse right-click (Back suppressed) at "
+                    + Math.round(x) + "," + Math.round(y));
+            Hit hit = findHit(x, y);
+            if (hit != null && "shortcut".equals(hit.kind)) {
+                contextShortcut = hit.index;
+                contextAnchor.set(hit.r);
+                contextDesktop = false;
+            } else {
+                contextShortcut = -1;
+                contextDesktop = true;
+                contextAnchor.set(x, y, x, y);
+            }
+            contextX = x;
+            contextY = y;
+            startMenuOpen = false;
+            quickMenuOpen = false;
+            syncSearchEditState();
+            invalidate();
         }
 
         String info(String key, String fallback) {
@@ -2385,11 +3037,12 @@ public class PocketShellView extends FrameLayout {
         void computeStartGeometry() {
             float barTop = taskbarTop();
             float avail = barTop - insetT - dp(14f);
-            float cardW = Math.min(dp(500f), W - insetL - insetR - dp(24f));
-            if (cardW < dp(300f)) cardW = Math.max(dp(240f),
+            float cardW = Math.min(dp(660f), W - insetL - insetR - dp(24f));
+            if (cardW < dp(360f)) cardW = Math.max(dp(300f),
                     W - insetL - insetR - dp(8f));
-            float cardH = Math.min(dp(352f), Math.max(dp(180f), avail));
-            float left = insetL + dp(12f);
+            float cardH = Math.min(dp(440f), Math.max(dp(200f), avail));
+            float left = rtl ? W - insetR - dp(12f) - cardW
+                    : insetL + dp(12f);
             float bottom = barTop - dp(8f);
             float top = bottom - cardH;
             startCardRect.set(left, top, left + cardW, bottom);
@@ -2589,10 +3242,16 @@ public class PocketShellView extends FrameLayout {
                     if (screen == SCREEN_SPLASH) return true;
                     Hit downHit = findHit(x, y);
                     if (downHit != null && ("quick_scale".equals(downHit.kind)
-                            || "settings_scale".equals(downHit.kind))) {
+                            || "settings_scale".equals(downHit.kind)
+                            || "settings_tp_speed".equals(downHit.kind)
+                            || "tp_scale".equals(downHit.kind))) {
                         draggingScaleKind = downHit.kind;
                         dragTrackRect.set(downHit.r);
-                        updateScaleFromX(draggingScaleKind, x, false);
+                        if ("settings_tp_speed".equals(draggingScaleKind)) {
+                            updatePointerSpeedFromX(draggingScaleKind, x, false);
+                        } else {
+                            updateScaleFromX(draggingScaleKind, x, false);
+                        }
                         return true;
                     }
                     if (downHit != null && "win_title".equals(downHit.kind)) {
@@ -2630,7 +3289,11 @@ public class PocketShellView extends FrameLayout {
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (draggingScaleKind != null) {
-                        updateScaleFromX(draggingScaleKind, x, false);
+                        if ("settings_tp_speed".equals(draggingScaleKind)) {
+                            updatePointerSpeedFromX(draggingScaleKind, x, false);
+                        } else {
+                            updateScaleFromX(draggingScaleKind, x, false);
+                        }
                         return true;
                     }
                     if (dragWinId != null) {
@@ -2651,7 +3314,11 @@ public class PocketShellView extends FrameLayout {
                 case MotionEvent.ACTION_UP:
                     removeCallbacks(longPressRunnable);
                     if (draggingScaleKind != null) {
-                        updateScaleFromX(draggingScaleKind, x, true);
+                        if ("settings_tp_speed".equals(draggingScaleKind)) {
+                            updatePointerSpeedFromX(draggingScaleKind, x, true);
+                        } else {
+                            updateScaleFromX(draggingScaleKind, x, true);
+                        }
                         draggingScaleKind = null;
                         return true;
                     }
@@ -2726,12 +3393,17 @@ public class PocketShellView extends FrameLayout {
                 }
                 return;
             }
+            if (h != null && h.kind.startsWith("tp_")) {
+                handleTrackpadControl(h);
+                return;
+            }
             if (contextShortcut >= 0 || contextDesktop) {
                 if (h != null && h.kind.startsWith("ctx_")) {
                     handleContextHit(h);
                 } else {
                     contextShortcut = -1;
                     contextDesktop = false;
+                    syncSearchEditState();
                     invalidate();
                 }
                 return;
@@ -2743,10 +3415,13 @@ public class PocketShellView extends FrameLayout {
                 } else if (h != null && "start_btn".equals(h.kind)) {
                     quickMenuOpen = false;
                     startMenuOpen = true;
+                    allAppsStale = true;
+                    startAppsScroll = 0;
                     syncSearchEditState();
                     invalidate();
                 } else {
                     quickMenuOpen = false;
+                    syncSearchEditState();
                     invalidate();
                 }
                 return;
@@ -2791,6 +3466,8 @@ public class PocketShellView extends FrameLayout {
                 handleTerminalHit(h);
             } else if (h.kind.startsWith("launchlog_")) {
                 handleLaunchLogHit(h);
+            } else if (h.kind.startsWith("search_")) {
+                handleSearchHit(h);
             } else if ("shortcut".equals(h.kind)) {
                 Shortcut s = getDesktopShortcut(h.index);
                 if (s != null) performShortcut(s);
@@ -2804,6 +3481,7 @@ public class PocketShellView extends FrameLayout {
                 else goScreen(SCREEN_HOME);
             } else if ("menu_btn".equals(h.kind)) {
                 quickMenuOpen = true;
+                syncSearchEditState();
                 invalidate();
             } else if ("panel_back".equals(h.kind)) {
                 goScreen(panelBackScreen);
@@ -2919,14 +3597,9 @@ public class PocketShellView extends FrameLayout {
                                 startSafImport("exe", uri);
                             } else if (en.isWcp()) {
                                 startSafImport("wcp", uri);
-                            } else {
-                                showInfoDialog(en.name,
-                                        "SAF document\nSize: "
-                                                + (en.size >= 0
-                                                        ? ShellFiles.formatSize(en.size)
-                                                        : "unknown")
-                                                + "\n\nOnly .exe/.msi launch M3; .wcp imports to Setup.",
-                                        "Close");
+                            } else if (!en.dir) {
+                                note("files open_with name=" + en.name);
+                                host.openWith("", uri, en.name);
                             }
                         }
                         invalidate();
@@ -2994,6 +3667,7 @@ public class PocketShellView extends FrameLayout {
             }
             if (quickMenuOpen) {
                 quickMenuOpen = false;
+                syncSearchEditState();
                 invalidate();
                 return true;
             }
@@ -3031,6 +3705,8 @@ public class PocketShellView extends FrameLayout {
                 contextShortcut = -1;
                 contextDesktop = false;
                 dialog = null;
+                allAppsStale = true;
+                startAppsScroll = 0;
             }
             syncSearchEditState();
             invalidate();
@@ -3232,7 +3908,7 @@ public class PocketShellView extends FrameLayout {
                     null, Shader.TileMode.CLAMP));
             c.drawRoundRect(new RectF(cx - barW / 2f, barY,
                     cx - barW / 6f, barY + dp(3f)), dp(1.5f), dp(1.5f), sp);
-            text(c, "v0.2.0-alpha  •  original Android shell  •  M3 Blocked",
+            text(c, "v0.2.1-alpha  •  original Android shell  •  M3 Blocked",
                     cx, H - insetB - dp(18f), 9.5f, 0xFF8C9ABD, regular,
                     Paint.Align.CENTER);
             c.restoreToCount(save);
@@ -3522,6 +4198,8 @@ public class PocketShellView extends FrameLayout {
                     "setup", 0xFF6C5CE7, 0xFFB388FF, null));
             desktopShortcuts.add(new Shortcut("programs", "Get Programs",
                     "programs", "programs", 0xFFE8613C, 0xFFFFB05C, null));
+            desktopShortcuts.add(new Shortcut("search", "File Search", "search",
+                    "search", 0xFF2D6CB5, 0xFF58D7EB, null));
             desktopShortcuts.add(new Shortcut("settings", "Settings", "settings",
                     "settings", 0xFF3E6DD6, 0xFF7A8CFF, null));
             desktopShortcuts.add(new Shortcut("trash", "Trash", "trash", "trash",
@@ -3549,13 +4227,13 @@ public class PocketShellView extends FrameLayout {
             buildDesktopShortcuts();
             if (desktopShortcuts.isEmpty() || H <= 0) return;
             float scalePercent = clampInt(displayScale, 100, 350) / 100f;
-            float iconScale = 0.85f + 0.30f * scalePercent;
-            float labelScale = 0.88f + 0.17f * scalePercent;
-            float icon = Math.min(dp(48f) * iconScale, dp(94f));
-            float labelSp = 12.5f * labelScale;
-            float labelH = spx(labelSp) * 1.35f;
-            float cellW = Math.max(dp(108f), icon + dp(42f));
-            float cellH = icon + dp(9f) + labelH + dp(16f);
+            float iconScale = 0.90f + 0.22f * scalePercent;
+            float labelScale = 0.90f + 0.14f * scalePercent;
+            float icon = Math.min(dp(38f) * iconScale, dp(72f));
+            float labelSp = 11.2f * labelScale;
+            float labelH = spx(labelSp) * 1.30f;
+            float cellW = Math.max(dp(96f), icon + dp(34f));
+            float cellH = icon + dp(7f) + labelH + dp(12f);
             float margin = dp(22f);
             float availH = taskbarTop() - insetT - dp(20f);
             int count = desktopShortcuts.size();
@@ -3579,7 +4257,9 @@ public class PocketShellView extends FrameLayout {
                     col = i % cols;
                     row = i / cols;
                 }
-                float cellL = x0 + col * cellW;
+                float cellL = rtl
+                        ? (W - insetR - margin - (col + 1) * cellW)
+                        : (x0 + col * cellW);
                 float cellT = y0 + row * cellH;
                 float cx = cellL + cellW * 0.5f;
                 float cy = cellT + dp(4f) + icon * 0.5f;
@@ -3594,16 +4274,16 @@ public class PocketShellView extends FrameLayout {
                 }
                 drawAppIcon(c, cx, cy, icon, s.icon, s.c1, s.c2, true,
                         s.programId);
-                String label = ellipsize(s.label, cellW - dp(10f), labelSp,
+                String label = ellipsize(s.label, cellW - dp(8f), labelSp,
                         medium);
                 float tw = measure(label, labelSp, medium);
-                float pillW = tw + dp(14f);
-                float pillH = spx(labelSp) + dp(8f);
-                float pillT = cellT + dp(4f) + icon + dp(7f);
+                float pillW = tw + dp(10f);
+                float pillH = spx(labelSp) + dp(5f);
+                float pillT = cellT + dp(4f) + icon + dp(5f);
                 fillRound(c, cx - pillW / 2f, pillT, cx + pillW / 2f,
-                        pillT + pillH, dp(7f), 0x99101320);
+                        pillT + pillH, dp(5f), 0x88101320);
                 text(c, label, cx, pillT + pillH * 0.5f + spx(labelSp) * 0.35f,
-                        labelSp, C_TEXT, medium, Paint.Align.CENTER);
+                        labelSp, 0xFFF8FAFF, medium, Paint.Align.CENTER);
                 if (interactive) {
                     addHit(cellL + dp(4f), cellT, cellL + cellW - dp(4f),
                             cellT + cellH - dp(4f), "shortcut", i, null);
@@ -3619,20 +4299,28 @@ public class PocketShellView extends FrameLayout {
             fillRect(c, 0, top, W, top + dp(1f), 0x26FFFFFF);
 
             float sz = dp(38f);
-            float startL = insetL + dp(10f);
-            float startT = cy - sz * 0.5f;
+            float startL;
+            float tvL;
+            float menuL;
+            if (rtl) {
+                startL = W - insetR - dp(10f) - sz;
+                tvL = startL - sz - dp(6f);
+                menuL = tvL - sz - dp(6f);
+            } else {
+                startL = insetL + dp(10f);
+                tvL = startL + sz + dp(6f);
+                menuL = tvL + sz + dp(6f);
+            }
             drawStartGlyph(c, startL + sz * 0.5f, cy, sz * 0.62f);
             if (interactive) {
                 addHit(startL - dp(2f), top + dp(3f), startL + sz + dp(2f),
                         top + h - dp(3f), "start_btn", 0, null);
             }
-            float tvL = startL + sz + dp(6f);
             drawTaskViewGlyph(c, tvL + sz * 0.5f, cy, sz * 0.44f, C_DIM);
             if (interactive) {
                 addHit(tvL - dp(2f), top + dp(3f), tvL + sz + dp(2f),
                         top + h - dp(3f), "taskview_btn", 0, null);
             }
-            float menuL = tvL + sz + dp(6f);
             for (int i = -1; i <= 1; ++i) {
                 line(c, menuL + sz * 0.28f, cy + i * sz * 0.20f,
                         menuL + sz * 0.72f, cy + i * sz * 0.20f, dp(2.2f),
@@ -3643,62 +4331,94 @@ public class PocketShellView extends FrameLayout {
                         top + h - dp(3f), "menu_btn", 0, null);
             }
 
-            // Tray right: clock/date, network, runtime M3 chip, battery.
-            float right = W - insetR - dp(12f);
+            // Tray: clock/date, network, runtime M3 chip, battery.
             float timeSp = 13.5f;
             float dateSp = 9.5f;
-            float timeW = measure(timeText, timeSp, bold);
-            float dateW = measure(dateText, dateSp, regular);
-            float clockW = Math.max(timeW, dateW);
-            text(c, timeText, right, cy - dp(1.5f), timeSp, C_TEXT, bold,
-                    Paint.Align.RIGHT);
-            text(c, dateText, right, cy + dp(12f), dateSp, C_DIM, regular,
-                    Paint.Align.RIGHT);
-            float x = right - clockW - dp(12f);
+            float clockW = Math.max(measure(timeText, timeSp, bold),
+                    measure(dateText, dateSp, regular));
+            float x;
+            if (rtl) {
+                float left = insetL + dp(12f);
+                text(c, timeText, left, cy - dp(1.5f), timeSp, C_TEXT, bold,
+                        Paint.Align.LEFT);
+                text(c, dateText, left, cy + dp(12f), dateSp, C_DIM, regular,
+                        Paint.Align.LEFT);
+                x = left + clockW + dp(12f);
+            } else {
+                float right = W - insetR - dp(12f);
+                text(c, timeText, right, cy - dp(1.5f), timeSp, C_TEXT, bold,
+                        Paint.Align.RIGHT);
+                text(c, dateText, right, cy + dp(12f), dateSp, C_DIM, regular,
+                        Paint.Align.RIGHT);
+                x = right - clockW - dp(12f);
+            }
 
             // M3 runtime chip.
             float chipW = dp(38f);
             float chipH = dp(19f);
-            fillRound(c, x - chipW, cy - chipH * 0.5f, x, cy + chipH * 0.5f,
+            float chipL = rtl ? x : x - chipW;
+            float chipR = chipL + chipW;
+            fillRound(c, chipL, cy - chipH * 0.5f, chipR, cy + chipH * 0.5f,
                     dp(6f), 0xCC141A2B);
-            strokeRound(c, x - chipW, cy - chipH * 0.5f, x, cy + chipH * 0.5f,
+            strokeRound(c, chipL, cy - chipH * 0.5f, chipR, cy + chipH * 0.5f,
                     dp(6f), Math.max(1f, dp(0.8f)), 0x33FFFFFF);
             boolean m3Ready = "1".equals(info("m3_runtime", "0"))
                     && "1".equals(info("m3_bundle", "0"));
             resetShape();
             sp.setColor(m3Ready ? C_GREEN : C_AMBER);
-            c.drawCircle(x - chipW + dp(8f), cy, dp(2.6f), sp);
-            text(c, "M3", x - chipW + dp(14f), cy + spx(3.2f), 8.5f,
+            c.drawCircle(chipL + dp(8f), cy, dp(2.6f), sp);
+            text(c, "M3", chipL + dp(14f), cy + spx(3.2f), 8.5f,
                     m3Ready ? C_TEXT : C_AMBER, bold, Paint.Align.LEFT);
-            x -= chipW + dp(8f);
+            x = rtl ? chipR + dp(8f) : chipL - dp(8f);
 
             // Network glyph.
             float ns = dp(18f);
-            drawNetworkGlyph(c, x - ns * 0.5f, cy, ns * 0.44f,
-                    networkConnected ? C_CYAN : 0xFF6B7490, networkConnected);
-            x -= ns + dp(7f);
+            drawNetworkGlyph(c, rtl ? x + ns * 0.5f : x - ns * 0.5f, cy,
+                    ns * 0.44f, networkConnected ? C_CYAN : 0xFF6B7490,
+                    networkConnected);
+            x = rtl ? x + ns + dp(7f) : x - ns - dp(7f);
 
             // Battery glyph + percent.
             float bs = dp(21f);
-            drawBatteryGlyph(c, x - bs, cy, bs, batteryPct);
-            if (batteryPct >= 0) {
-                text(c, batteryPct + "%", x - bs - dp(4f), cy + spx(3.2f),
-                        8.5f, C_DIM, regular, Paint.Align.RIGHT);
-                x -= bs + measure(batteryPct + "%", 8.5f, regular) + dp(10f);
+            if (rtl) {
+                drawBatteryGlyph(c, x, cy, bs, batteryPct);
+                if (batteryPct >= 0) {
+                    text(c, batteryPct + "%", x + bs + dp(4f),
+                            cy + spx(3.2f), 8.5f, C_DIM, regular,
+                            Paint.Align.LEFT);
+                    x += bs + measure(batteryPct + "%", 8.5f, regular)
+                            + dp(10f);
+                } else {
+                    x += bs + dp(6f);
+                }
             } else {
-                x -= bs + dp(6f);
+                drawBatteryGlyph(c, x - bs, cy, bs, batteryPct);
+                if (batteryPct >= 0) {
+                    text(c, batteryPct + "%", x - bs - dp(4f),
+                            cy + spx(3.2f), 8.5f, C_DIM, regular,
+                            Paint.Align.RIGHT);
+                    x -= bs + measure(batteryPct + "%", 8.5f, regular)
+                            + dp(10f);
+                } else {
+                    x -= bs + dp(6f);
+                }
             }
             if (showHud) {
-                // tiny accent dot when HUD is on
                 resetShape();
                 sp.setColor(C_ACCENT);
                 c.drawCircle(x, cy, dp(2.5f), sp);
             }
 
-            // Open window buttons between Menu and the tray.
-            float trayLeft = x;
-            float winAreaL = menuL + sz + dp(8f);
-            float winAreaR = trayLeft - dp(8f);
+            // Open window buttons between the menu block and the tray.
+            float winAreaL;
+            float winAreaR;
+            if (rtl) {
+                winAreaL = x + dp(8f);
+                winAreaR = menuL - dp(8f);
+            } else {
+                winAreaL = menuL + sz + dp(8f);
+                winAreaR = x - dp(8f);
+            }
             int openCount = 0;
             for (WinInfo w : windows) {
                 if (w.open) openCount++;
@@ -3715,7 +4435,7 @@ public class PocketShellView extends FrameLayout {
                         / openCount;
                 if (bw > dp(108f)) bw = dp(108f);
                 if (bw < dp(36f)) bw = dp(36f);
-                float bx = winAreaL;
+                float bx = rtl ? winAreaR - bw : winAreaL;
                 for (int i = 0; i < windows.size(); ++i) {
                     WinInfo w = windows.get(i);
                     if (!w.open) continue;
@@ -3732,20 +4452,33 @@ public class PocketShellView extends FrameLayout {
                     }
                     float isz = Math.min(dp(20f), bw - dp(8f));
                     if (isz < dp(8f)) isz = dp(8f);
-                    drawAppIcon(c, bx + dp(6f) + isz * 0.5f, cy, isz,
-                            w.icon, w.c1, w.c2, false, null);
-                    if (bw >= dp(72f)) {
-                        float tx = bx + dp(8f) + isz + dp(5f);
-                        textEllipsis(c, w.title, tx, cy + spx(3.4f),
-                                bx + bw - tx - dp(6f), 9.5f,
-                                active ? C_TEXT : C_DIM, medium,
-                                Paint.Align.LEFT);
+                    if (rtl) {
+                        drawAppIcon(c, bx + bw - dp(6f) - isz * 0.5f, cy,
+                                isz, w.icon, w.c1, w.c2, false, null);
+                        if (bw >= dp(72f)) {
+                            float tx = bx + dp(6f);
+                            textEllipsis(c, w.title, bx + bw - dp(8f) - isz
+                                    - dp(5f), cy + spx(3.4f),
+                                    bw - isz - dp(19f), 9.5f,
+                                    active ? C_TEXT : C_DIM, medium,
+                                    Paint.Align.RIGHT);
+                        }
+                    } else {
+                        drawAppIcon(c, bx + dp(6f) + isz * 0.5f, cy, isz,
+                                w.icon, w.c1, w.c2, false, null);
+                        if (bw >= dp(72f)) {
+                            float tx = bx + dp(8f) + isz + dp(5f);
+                            textEllipsis(c, w.title, tx, cy + spx(3.4f),
+                                    bx + bw - tx - dp(6f), 9.5f,
+                                    active ? C_TEXT : C_DIM, medium,
+                                    Paint.Align.LEFT);
+                        }
                     }
                     if (interactive) addHit(r, "task_win", i, w.id);
                     tl.append(" win=").append(w.id)
                             .append(" cx=").append(Math.round(r.centerX()))
                             .append(" cy=").append(Math.round(r.centerY()));
-                    bx += bw + gap;
+                    bx += rtl ? -(bw + gap) : (bw + gap);
                 }
             }
             String tls = tl.toString();
@@ -3785,6 +4518,25 @@ public class PocketShellView extends FrameLayout {
             c.drawRoundRect(b, rad, rad, sp);
             strokeRound(c, b, rad, Math.max(1f, dp(focused ? 1.3f : 0.8f)),
                     focused ? 0x66FFFFFF : 0x30FFFFFF);
+            boolean resizing = w.id.equals(resizeWinId);
+            if (resizing) {
+                // Edge-resize indicator highlight: accent border + corner brackets.
+                strokeRound(c, b, rad, Math.max(2f, dp(2.2f)), C_ACCENT);
+                float br = dp(13f);
+                float bx0 = b.left + dp(2f);
+                float by0 = b.top + dp(2f);
+                float bx1 = b.right - dp(2f);
+                float by1 = b.bottom - dp(2f);
+                float bw = Math.max(2f, dp(2.4f));
+                line(c, bx0, by0, bx0 + br, by0, bw, C_CYAN);
+                line(c, bx0, by0, bx0, by0 + br, bw, C_CYAN);
+                line(c, bx1, by0, bx1 - br, by0, bw, C_CYAN);
+                line(c, bx1, by0, bx1, by0 + br, bw, C_CYAN);
+                line(c, bx0, by1, bx0 + br, by1, bw, C_CYAN);
+                line(c, bx0, by1, bx0, by1 - br, bw, C_CYAN);
+                line(c, bx1, by1, bx1 - br, by1, bw, C_CYAN);
+                line(c, bx1, by1, bx1, by1 - br, bw, C_CYAN);
+            }
             addHit(b, "win_focus", 0, w.id);
             fillRound(c, b.left + dp(1f), b.top + dp(1f),
                     b.right - dp(1f), b.top + th, rad * 0.8f,
@@ -3845,6 +4597,8 @@ public class PocketShellView extends FrameLayout {
                 drawTerminal(c, content);
             } else if ("launchlog".equals(w.id)) {
                 drawLaunchLog(c, content);
+            } else if ("search".equals(w.id)) {
+                drawSearch(c, content);
             }
             c.restore();
             if (!w.maximized) {
@@ -3865,52 +4619,128 @@ public class PocketShellView extends FrameLayout {
                 pointerX = W * 0.60f;
                 pointerY = H * 0.42f;
             }
-            float chipL = insetL + dp(8f);
-            float chipT = insetT + dp(8f);
-            String hint = "TRACKPAD • tap click • hold right-click • 2-finger pinch/scroll • edge scroll";
-            float tw = measure(hint, 8.2f, medium);
-            float chipR = chipL + tw + dp(20f);
-            fillRound(c, chipL, chipT, chipR, chipT + dp(22f), dp(11f),
+            float cardW = Math.min(dp(420f), W - insetL - insetR - dp(16f));
+            float cardL = rtl ? W - insetR - dp(8f) - cardW
+                    : insetL + dp(8f);
+            float cardT = insetT + dp(8f);
+            float cardH = dp(74f);
+            float l = cardL + dp(10f);
+            float r = cardL + cardW - dp(10f);
+            fillRound(c, cardL, cardT, cardL + cardW, cardT + cardH, dp(12f),
                     0xCC141A2B);
-            strokeRound(c, chipL, chipT, chipR, chipT + dp(22f), dp(11f),
-                    Math.max(1f, dp(0.8f)), 0x3AFFFFFF);
+            strokeRound(c, cardL, cardT, cardL + cardW, cardT + cardH,
+                    dp(12f), Math.max(1f, dp(0.8f)), 0x3AFFFFFF);
             resetShape();
-            sp.setColor(C_CYAN);
-            c.drawCircle(chipL + dp(9f), chipT + dp(11f), dp(2.4f), sp);
-            text(c, hint, chipL + dp(15f), chipT + dp(14.2f), 8.2f, C_TEXT,
-                    medium, Paint.Align.LEFT);
+            sp.setColor(capturedMouse ? C_AMBER : C_CYAN);
+            c.drawCircle(l + dp(2f), cardT + dp(11f), dp(2.4f), sp);
+            String hint = capturedMouse
+                    ? "TRACKPAD • CAPTURED DELTA • tap click • hold right-click"
+                    : "TRACKPAD MOUSE MODE • tap click • hold right-click • 2F scroll";
+            textEllipsis(c, hint, l + dp(8f), cardT + dp(14f),
+                    r - l - dp(8f), 8.2f, C_TEXT, medium,
+                    Paint.Align.LEFT);
+
+            // Pointer speed slider (40%..300%).
+            text(c, "Pointer speed", l, cardT + dp(35f), 8.4f, C_DIM, medium,
+                    Paint.Align.LEFT);
+            float trackL = l + dp(64f);
+            float trackR = Math.min(r - dp(44f), trackL + dp(190f));
+            float barY = cardT + dp(32f);
+            float barH = dp(4.5f);
+            float f = (clampInt(pointerSpeed, 40, 300) - 40) / 260f;
+            fillRound(c, trackL, barY, trackR, barY + barH, barH * 0.5f,
+                    0x33FFFFFF);
+            gradientRound(c, trackL, barY,
+                    trackL + Math.max(dp(5f), (trackR - trackL) * f),
+                    barY + barH, barH * 0.5f, C_ACCENT, C_PINK);
+            resetShape();
+            sp.setColor(0xFFFFFFFF);
+            c.drawCircle(trackL + (trackR - trackL) * f,
+                    barY + barH * 0.5f, barH * 1.3f, sp);
+            text(c, pointerSpeed + "%", trackR + dp(7f), cardT + dp(35f),
+                    8.4f, C_ACCENT, bold, Paint.Align.LEFT);
+            tpSpeedTrackRect.set(trackL, barY - dp(8f), trackR,
+                    barY + barH + dp(8f));
+            addHit(tpSpeedTrackRect, "tp_speed", 0, null);
+
+            // Row 3: captured delta and one-finger-draws toggles.
+            float cy3 = cardT + dp(57f);
+            float half = (r - l) * 0.5f;
+            text(c, "Captured delta", l + dp(2f), cy3 + spx(3.4f), 8.4f,
+                    capturedMouse ? C_TEXT : C_DIM, medium,
+                    Paint.Align.LEFT);
+            drawToggle(c, l + half - dp(10f), cy3, capturedMouse);
+            addHit(l, cy3 - dp(13f), l + half - dp(10f), cy3 + dp(13f),
+                    "tp_captured", 0, null);
+            float l2 = l + half;
+            text(c, "One finger draws", l2 + dp(2f), cy3 + spx(3.4f), 8.4f,
+                    oneFingerDraws ? C_TEXT : C_DIM, medium,
+                    Paint.Align.LEFT);
+            drawToggle(c, r, cy3, oneFingerDraws);
+            addHit(l2, cy3 - dp(13f), r, cy3 + dp(13f),
+                    "tp_onefinger", 0, null);
+            String tlog = "shell: trackpad overlay speed="
+                    + Math.round(tpSpeedTrackRect.centerX()) + ","
+                    + Math.round(tpSpeedTrackRect.centerY())
+                    + " captured=" + Math.round(l + half - dp(29f)) + ","
+                    + Math.round(cy3) + " onefinger="
+                    + Math.round(r - dp(19f)) + "," + Math.round(cy3);
+            if (!tlog.equals(lastTrackpadLog)) {
+                lastTrackpadLog = tlog;
+                host.logShell(tlog);
+            }
+
             long now = SystemClock.uptimeMillis();
             if (tpRippleX >= 0f && now - tpRippleAt < 260L) {
-                float f = (now - tpRippleAt) / 260f;
-                float rr = dp(8f + f * 14f);
+                float ff = (now - tpRippleAt) / 260f;
+                float rr = dp(8f + ff * 14f);
                 strokeRound(c, tpRippleX - rr, tpRippleY - rr,
                         tpRippleX + rr, tpRippleY + rr, dp(6f),
                         Math.max(1f, dp(1.6f)),
-                        (int) ((1f - f) * 0xCC58D7EB));
+                        (int) ((1f - ff) * 0xCC58D7EB));
             }
-            Path p = new Path();
-            p.moveTo(pointerX, pointerY);
-            p.lineTo(pointerX, pointerY + dp(17f));
-            p.lineTo(pointerX + dp(4.6f), pointerY + dp(12.6f));
-            p.lineTo(pointerX + dp(8.2f), pointerY + dp(20f));
-            p.lineTo(pointerX + dp(11.2f), pointerY + dp(18.6f));
-            p.lineTo(pointerX + dp(7.6f), pointerY + dp(11.2f));
-            p.lineTo(pointerX + dp(13.6f), pointerY + dp(10.8f));
-            p.close();
-            c.save();
-            c.translate(dp(1.4f), dp(1.4f));
-            resetShape();
-            sp.setColor(0x99000000);
-            c.drawPath(p, sp);
-            c.restore();
-            resetShape();
-            sp.setColor(0xFFFFFFFF);
-            c.drawPath(p, sp);
-            resetShape();
-            sp.setStyle(Paint.Style.STROKE);
-            sp.setStrokeWidth(Math.max(1f, dp(1.1f)));
-            sp.setColor(0xFF0B1020);
-            c.drawPath(p, sp);
+            if (capturedMouse) {
+                resetShape();
+                sp.setStyle(Paint.Style.STROKE);
+                sp.setStrokeWidth(Math.max(1.4f, dp(1.5f)));
+                sp.setColor(0xFFFFFFFF);
+                c.drawCircle(pointerX, pointerY, dp(6.5f), sp);
+                sp.setColor(0xFF0B1020);
+                sp.setStrokeWidth(Math.max(1f, dp(1f)));
+                c.drawCircle(pointerX, pointerY, dp(7.8f), sp);
+                line(c, pointerX - dp(10f), pointerY, pointerX - dp(3f),
+                        pointerY, dp(1.4f), C_AMBER);
+                line(c, pointerX + dp(3f), pointerY, pointerX + dp(10f),
+                        pointerY, dp(1.4f), C_AMBER);
+                line(c, pointerX, pointerY - dp(10f), pointerX,
+                        pointerY - dp(3f), dp(1.4f), C_AMBER);
+                line(c, pointerX, pointerY + dp(3f), pointerX,
+                        pointerY + dp(10f), dp(1.4f), C_AMBER);
+            } else {
+                Path p = new Path();
+                p.moveTo(pointerX, pointerY);
+                p.lineTo(pointerX, pointerY + dp(17f));
+                p.lineTo(pointerX + dp(4.6f), pointerY + dp(12.6f));
+                p.lineTo(pointerX + dp(8.2f), pointerY + dp(20f));
+                p.lineTo(pointerX + dp(11.2f), pointerY + dp(18.6f));
+                p.lineTo(pointerX + dp(7.6f), pointerY + dp(11.2f));
+                p.lineTo(pointerX + dp(13.6f), pointerY + dp(10.8f));
+                p.close();
+                c.save();
+                c.translate(dp(1.4f), dp(1.4f));
+                resetShape();
+                sp.setColor(0x99000000);
+                c.drawPath(p, sp);
+                c.restore();
+                resetShape();
+                sp.setColor(0xFFFFFFFF);
+                c.drawPath(p, sp);
+                resetShape();
+                sp.setStyle(Paint.Style.STROKE);
+                sp.setStrokeWidth(Math.max(1f, dp(1.1f)));
+                sp.setColor(0xFF0B1020);
+                c.drawPath(p, sp);
+            }
             if (!tpLastEvent.isEmpty()) {
                 float lx = Math.min(pointerX + dp(14f), W - dp(110f));
                 text(c, tpLastEvent, lx, pointerY + dp(25f), 8f, C_CYAN,
@@ -4073,7 +4903,7 @@ public class PocketShellView extends FrameLayout {
             RectF sr = startSearchRect;
             fillRound(c, sr, dp(18f), 0x26FFFFFF);
             strokeRound(c, sr, dp(18f), Math.max(1f, dp(1f)), 0x3DFFFFFF);
-            float iconCx = sr.left + dp(18f);
+            float iconCx = rtl ? sr.right - dp(18f) : sr.left + dp(18f);
             float iconCy = sr.centerY();
             resetShape();
             sp.setStyle(Paint.Style.STROKE);
@@ -4088,12 +4918,10 @@ public class PocketShellView extends FrameLayout {
             float footerH = dp(36f);
             float footerTop = card.bottom - footerH - dp(8f);
             startFooterRect.set(left, footerTop, right, card.bottom - dp(8f));
-            float recentBlockH = dp(58f);
-            float recentTop = footerTop - recentBlockH;
-            float gridTop = y + dp(18f);
-            float gridBottom = recentTop - dp(4f);
+            float contentTop = y;
+            float contentBottom = footerTop - dp(6f);
 
-            // Filter live.
+            // Live filter across pinned, recent, and the full Apps A-Z list.
             visiblePinned.clear();
             visibleRecent.clear();
             for (AppEntry e : pinnedEntries) {
@@ -4102,43 +4930,82 @@ public class PocketShellView extends FrameLayout {
             for (AppEntry e : recentEntries) {
                 if (matches(e.label, e.sub, searchQuery)) visibleRecent.add(e);
             }
+            if (allAppsStale) {
+                buildAllApps();
+                allAppsStale = false;
+            }
+            visibleApps.clear();
+            for (AppEntry e : allApps) {
+                if (matches(e.label, e.sub, searchQuery)) visibleApps.add(e);
+            }
 
-            text(c, "Pinned", left + dp(2f), y + dp(11f), 11.5f, C_DIM, medium,
-                    Paint.Align.LEFT);
+            // Two panes: Pinned + Recently added, and scrollable Apps A-Z.
+            float gap = dp(12f);
+            float innerW = right - left;
+            float leftW = Math.min(dp(250f), innerW * 0.44f);
+            if (leftW < dp(150f)) leftW = innerW * 0.44f;
+            float pinnedL;
+            float pinnedR;
+            float appsL;
+            float appsR;
+            if (rtl) {
+                appsL = left;
+                appsR = left + innerW - leftW - gap;
+                pinnedL = appsR + gap;
+                pinnedR = right;
+            } else {
+                pinnedL = left;
+                pinnedR = left + leftW;
+                appsL = pinnedR + gap;
+                appsR = right;
+            }
+            float divX = rtl ? appsR + gap * 0.5f : pinnedR + gap * 0.5f;
+            fillRect(c, divX, contentTop + dp(2f), divX + Math.max(1f, dp(0.8f)),
+                    contentBottom, 0x1FFFFFFF);
+
+            // ---- Left pane: Pinned grid (4 cols x 2 rows) ----
+            text(c, "Pinned", pinnedL + dp(2f), contentTop + dp(11f), 11.5f,
+                    C_DIM, medium, Paint.Align.LEFT);
             if (!searchQuery.trim().isEmpty()) {
                 text(c, visiblePinned.size() + " match"
                                 + (visiblePinned.size() == 1 ? "" : "es"),
-                        right - dp(2f), y + dp(11f), 9.5f, C_DIM2, regular,
-                        Paint.Align.RIGHT);
+                        pinnedR - dp(2f), contentTop + dp(11f), 9f, C_DIM2,
+                        regular, Paint.Align.RIGHT);
             }
-
+            float gridTop = contentTop + dp(20f);
+            float recentH = dp(64f);
+            float recentTop = Math.max(gridTop + dp(84f),
+                    contentBottom - recentH);
+            float gridBottom = recentTop - dp(6f);
             if (visiblePinned.isEmpty()) {
-                text(c, "No pinned matches for \"" + searchQuery + "\"", left
-                                + (right - left) * 0.5f,
-                        (gridTop + gridBottom) * 0.5f, 11.5f, C_DIM, regular,
+                text(c, "No pinned matches for \"" + searchQuery + "\"",
+                        (pinnedL + pinnedR) * 0.5f,
+                        (gridTop + gridBottom) * 0.5f, 10.5f, C_DIM, regular,
                         Paint.Align.CENTER);
             } else {
                 int cols = 4;
                 int totalSlots = 8;
                 float gridH = Math.max(dp(40f), gridBottom - gridTop);
                 float rowH = gridH / 2f;
-                float cellW = (right - left) / cols;
-                float iconSize = Math.max(dp(20f), Math.min(dp(38f), rowH
-                        - spx(10.5f) - dp(16f)));
-                float labelSp = 10.5f;
+                float cellW = (pinnedR - pinnedL) / cols;
+                float iconSize = Math.max(dp(18f), Math.min(dp(32f), rowH
+                        - spx(9.5f) - dp(12f)));
+                float labelSp = 9.5f;
                 for (int i = 0; i < visiblePinned.size() && i < totalSlots; ++i) {
                     AppEntry e = visiblePinned.get(i);
                     int col = i % cols;
                     int row = i / cols;
-                    float cellL = left + col * cellW;
+                    float cellL = rtl
+                            ? pinnedR - (col + 1) * cellW
+                            : pinnedL + col * cellW;
                     float cellT = gridTop + row * rowH;
                     float cx = cellL + cellW * 0.5f;
                     float cy = cellT + dp(2f) + iconSize * 0.5f;
-                    drawAppIcon(c, cx, cy, iconSize, e.icon, e.c1, e.c2, false,
-                            null);
-                    String label = ellipsize(e.label, cellW - dp(6f), labelSp,
+                    drawAppIcon(c, cx, cy, iconSize, e.icon, e.c1, e.c2,
+                            false, null);
+                    String label = ellipsize(e.label, cellW - dp(4f), labelSp,
                             regular);
-                    text(c, label, cx, cy + iconSize * 0.5f + dp(5f)
+                    text(c, label, cx, cy + iconSize * 0.5f + dp(4f)
                                     + spx(labelSp),
                             labelSp, C_TEXT, regular, Paint.Align.CENTER);
                     addHit(cellL, cellT, cellL + cellW, cellT + rowH,
@@ -4147,61 +5014,150 @@ public class PocketShellView extends FrameLayout {
             }
 
             // Recently added compact 2-column list.
-            text(c, "Recently added", left + dp(2f), recentTop + dp(12f),
+            text(c, "Recently added", pinnedL + dp(2f), recentTop + dp(11f),
                     11.5f, C_DIM, medium, Paint.Align.LEFT);
             if (visibleRecent.isEmpty()) {
-                text(c, "No recent matches", left + (right - left) * 0.5f,
-                        recentTop + dp(34f), 10.5f, C_DIM2, regular,
+                text(c, "No recent matches", (pinnedL + pinnedR) * 0.5f,
+                        recentTop + dp(38f), 10f, C_DIM2, regular,
                         Paint.Align.CENTER);
             } else {
                 int rCols = 2;
-                float rRowH = Math.max(dp(16f), Math.min(dp(21f),
-                        (footerTop - (recentTop + dp(18f)) - dp(4f)) / 2f));
-                float rCellW = (right - left) / rCols;
-                float listTop = recentTop + dp(17f);
+                float rRowH = Math.max(dp(15f), Math.min(dp(20f),
+                        (contentBottom - (recentTop + dp(17f)) - dp(2f)) / 2f));
+                float rCellW = (pinnedR - pinnedL) / rCols;
+                float listTop = recentTop + dp(16f);
                 float dotSize = Math.min(dp(11f), rRowH - dp(4f));
                 for (int i = 0; i < visibleRecent.size() && i < 4; ++i) {
                     AppEntry e = visibleRecent.get(i);
                     int col = i % rCols;
                     int row = i / rCols;
-                    float cellL = left + col * rCellW;
+                    float cellL = rtl
+                            ? pinnedR - (col + 1) * rCellW
+                            : pinnedL + col * rCellW;
                     float cellT = listTop + row * rRowH;
                     drawTinyIcon(c, cellL + dp(8f), cellT + rRowH * 0.5f,
                             dotSize, e.icon, e.c1, e.c2);
-                    String label = ellipsize(e.label, rCellW - dp(26f), 10.5f,
+                    String label = ellipsize(e.label, rCellW - dp(24f), 10f,
                             regular);
                     text(c, label, cellL + dp(18f), cellT + rRowH * 0.5f
-                                    + spx(10.5f) * 0.35f,
-                            10.5f, C_TEXT, regular, Paint.Align.LEFT);
+                                    + spx(10f) * 0.35f,
+                            10f, C_TEXT, regular, Paint.Align.LEFT);
                     addHit(cellL, cellT, cellL + rCellW, cellT + rRowH,
                             "start_recent", i, null);
                 }
             }
 
-            // Footer: user avatar/label left, Power/Exit right.
+            // ---- Right pane: scrollable 2-column Apps A-Z ----
+            text(c, "Apps A–Z", appsL + dp(2f), contentTop + dp(11f), 11.5f,
+                    C_DIM, medium, Paint.Align.LEFT);
+            text(c, visibleApps.size() + (searchQuery.trim().isEmpty()
+                            ? " apps" : " matches"),
+                    appsR - dp(54f), contentTop + dp(11f), 9f, C_DIM2,
+                    regular, Paint.Align.RIGHT);
+            float arrowSz = dp(22f);
+            float arrowT = contentTop;
+            RectF up = new RectF(appsR - arrowSz * 2f - dp(2f), arrowT,
+                    appsR - arrowSz - dp(2f), arrowT + arrowSz);
+            RectF down = new RectF(appsR - arrowSz, arrowT, appsR,
+                    arrowT + arrowSz);
+            fillRound(c, up, dp(6f), 0x1AFFFFFF);
+            fillRound(c, down, dp(6f), 0x1AFFFFFF);
+            text(c, "▲", up.centerX(), up.centerY() + spx(7f), 8.5f,
+                    startAppsScroll > 0 ? C_TEXT : C_DIM2, medium,
+                    Paint.Align.CENTER);
+            text(c, "▼", down.centerX(), down.centerY() + spx(7f), 8.5f,
+                    C_TEXT, medium, Paint.Align.CENTER);
+            addHit(up, "start_apps_up", 0, null);
+            addHit(down, "start_apps_down", 0, null);
+
+            float listTop = contentTop + dp(20f);
+            float listBottom = contentBottom;
+            float rowH = dp(30f);
+            int maxRows = Math.max(1,
+                    (int) Math.floor((listBottom - listTop) / rowH));
+            startAppsLastMaxRows = maxRows;
+            int totalRows = (visibleApps.size() + 1) / 2;
+            int maxScroll = Math.max(0, totalRows - maxRows);
+            startAppsScroll = clampInt(startAppsScroll, 0, maxScroll);
+            if (visibleApps.isEmpty()) {
+                text(c, searchQuery.trim().isEmpty()
+                                ? "No apps available"
+                                : "No apps match \"" + searchQuery + "\"",
+                        (appsL + appsR) * 0.5f, (listTop + listBottom) * 0.5f,
+                        10.5f, C_DIM2, regular, Paint.Align.CENTER);
+            } else {
+                float colW = (appsR - appsL) / 2f;
+                for (int r = 0; r < maxRows; ++r) {
+                    int rowIndex = startAppsScroll + r;
+                    if (rowIndex >= totalRows) break;
+                    for (int col = 0; col < 2; ++col) {
+                        int idx = rowIndex * 2 + col;
+                        if (idx >= visibleApps.size()) break;
+                        AppEntry e = visibleApps.get(idx);
+                        float cellL = rtl ? appsR - (col + 1) * colW
+                                : appsL + col * colW;
+                        float cellT = listTop + r * rowH;
+                        fillRound(c, cellL + dp(1f), cellT + dp(1f),
+                                cellL + colW - dp(3f), cellT + rowH - dp(2f),
+                                dp(6f), 0x0FFFFFFF);
+                        float isz = dp(20f);
+                        drawAppIcon(c, cellL + dp(13f),
+                                cellT + rowH * 0.5f, isz, e.icon, e.c1, e.c2,
+                                false, null);
+                        float tx = cellL + dp(27f);
+                        float tw = colW - dp(33f);
+                        String label = ellipsize(e.label, tw, 10f, medium);
+                        text(c, label, tx, cellT + dp(12.5f), 10f, C_TEXT,
+                                medium, Paint.Align.LEFT);
+                        String sub = ellipsize(e.sub, tw, 8f, regular);
+                        text(c, sub, tx, cellT + dp(23f), 8f, C_DIM,
+                                regular, Paint.Align.LEFT);
+                        addHit(cellL, cellT, cellL + colW, cellT + rowH,
+                                "start_app", idx, null);
+                    }
+                }
+                // Slim scrollbar on the pane's outer edge.
+                if (maxScroll > 0) {
+                    float trackH = listBottom - listTop;
+                    float thumbH = Math.max(dp(18f), trackH * maxRows
+                            / (float) totalRows);
+                    float thumbT = listTop + (trackH - thumbH)
+                            * (startAppsScroll / (float) maxScroll);
+                    float sbX = rtl ? appsL - dp(1f) : appsR + dp(1f);
+                    fillRound(c, sbX, thumbT, sbX + Math.max(dp(2f), dp(2.5f)),
+                            thumbT + thumbH, dp(2f), 0x66FFFFFF);
+                }
+            }
+
+            // Footer: avatar/label and Power button, mirrored on RTL.
             RectF fr = startFooterRect;
             fillRect(c, fr.left, fr.top, fr.right, fr.top + dp(1f),
                     0x1FFFFFFF);
             float fcy = (fr.top + dp(1f) + fr.bottom) * 0.5f;
             float avatarR = dp(11f);
+            float avatarX = rtl ? fr.right - avatarR : fr.left + avatarR;
             resetShape();
-            sp.setShader(new LinearGradient(fr.left, fcy - avatarR,
-                    fr.left + avatarR * 2f, fcy + avatarR,
+            sp.setShader(new LinearGradient(avatarX - avatarR,
+                    fcy - avatarR, avatarX + avatarR, fcy + avatarR,
                     new int[]{C_ACCENT, C_PINK}, null, Shader.TileMode.CLAMP));
-            c.drawCircle(fr.left + avatarR, fcy, avatarR, sp);
+            c.drawCircle(avatarX, fcy, avatarR, sp);
             resetShape();
             sp.setColor(0xFFFFFFFF);
-            c.drawCircle(fr.left + avatarR, fcy - dp(2.6f), dp(3.2f), sp);
-            c.drawRoundRect(new RectF(fr.left + avatarR - dp(5.6f),
-                    fcy + dp(1.8f), fr.left + avatarR + dp(5.6f),
+            c.drawCircle(avatarX, fcy - dp(2.6f), dp(3.2f), sp);
+            c.drawRoundRect(new RectF(avatarX - dp(5.6f),
+                    fcy + dp(1.8f), avatarX + dp(5.6f),
                     fcy + dp(7.8f)), dp(3.2f), dp(3.2f), sp);
-            text(c, "Local user", fr.left + avatarR * 2f + dp(9f),
-                    fcy - dp(1f), 11.5f, C_TEXT, medium, Paint.Align.LEFT);
-            text(c, "PocketNT Lab  •  M3 Blocked",
-                    fr.left + avatarR * 2f + dp(9f), fcy + dp(9.5f), 8.5f,
-                    C_DIM, regular, Paint.Align.LEFT);
+            float nameX = rtl ? fr.right - avatarR * 2f - dp(9f)
+                    : fr.left + avatarR * 2f + dp(9f);
+            Paint.Align nameAlign = rtl ? Paint.Align.RIGHT
+                    : Paint.Align.LEFT;
+            text(c, "Local user", nameX, fcy - dp(1f), 11.5f, C_TEXT, medium,
+                    nameAlign);
+            text(c, "PocketNT Lab  •  M3 Blocked", nameX, fcy + dp(9.5f),
+                    8.5f, C_DIM, regular, nameAlign);
             float powerR = dp(12f);
-            float pcx = fr.right - powerR - dp(2f);
+            float pcx = rtl ? fr.left + powerR + dp(2f)
+                    : fr.right - powerR - dp(2f);
             fillRound(c, pcx - dp(16f), fcy - dp(16f), pcx + dp(16f),
                     fcy + dp(16f), dp(9f), 0x1AFFFFFF);
             resetShape();
@@ -4212,10 +5168,17 @@ public class PocketShellView extends FrameLayout {
             c.drawArc(new RectF(pcx - dp(6.5f), fcy - dp(6.5f),
                     pcx + dp(6.5f), fcy + dp(6.5f)), -55f, 290f, false, sp);
             c.drawLine(pcx, fcy - dp(8f), pcx, fcy - dp(0.5f), sp);
-            addHit(pcx - dp(18f), fcy - dp(16f), fr.right, fcy + dp(16f),
-                    "start_power", 0, null);
-            addHit(fr.left, fr.top, fr.left + dp(170f), fr.bottom,
-                    "start_avatar", 0, null);
+            if (rtl) {
+                addHit(fr.left, fcy - dp(16f), pcx + dp(18f),
+                        fcy + dp(16f), "start_power", 0, null);
+                addHit(fr.right - dp(170f), fr.top, fr.right, fr.bottom,
+                        "start_avatar", 0, null);
+            } else {
+                addHit(pcx - dp(18f), fcy - dp(16f), fr.right,
+                        fcy + dp(16f), "start_power", 0, null);
+                addHit(fr.left, fr.top, fr.left + dp(170f), fr.bottom,
+                        "start_avatar", 0, null);
+            }
         }
 
         void handleStartHit(Hit h) {
@@ -4236,6 +5199,20 @@ public class PocketShellView extends FrameLayout {
                         setStartMenuOpen(false);
                         performEntry(visibleRecent.get(h.index));
                     }
+                    return;
+                case "start_app":
+                    if (h.index >= 0 && h.index < visibleApps.size()) {
+                        setStartMenuOpen(false);
+                        performEntry(visibleApps.get(h.index));
+                    }
+                    return;
+                case "start_apps_up":
+                    startAppsScroll = Math.max(0, startAppsScroll - 1);
+                    invalidate();
+                    return;
+                case "start_apps_down":
+                    startAppsScroll += 1;
+                    invalidate();
                     return;
                 case "start_avatar":
                     setStartMenuOpen(false);
@@ -4307,7 +5284,8 @@ public class PocketShellView extends FrameLayout {
             float rowH = dp(37f);
             float cardH = dp(12f) + dp(22f) + rowH + dp(54f) + rowH * 3
                     + dp(16f);
-            float left = insetL + dp(12f);
+            float left = rtl ? W - insetR - dp(12f) - cardW
+                    : insetL + dp(12f);
             float bottom = barTop - dp(8f);
             float top = bottom - cardH;
             RectF card = tmp;
@@ -4331,6 +5309,13 @@ public class PocketShellView extends FrameLayout {
                     Paint.Align.RIGHT);
             y += dp(22f);
             float rowCy = y + rowH * 0.5f;
+            String qlog = "shell: quickmenu trackpad cx="
+                    + Math.round((l + r) * 0.5f) + " cy="
+                    + Math.round(rowCy);
+            if (!qlog.equals(lastQuickMenuLog)) {
+                lastQuickMenuLog = qlog;
+                host.logShell(qlog);
+            }
             text(c, "Trackpad Mouse Mode", l, rowCy + spx(3.5f), 11.5f,
                     C_TEXT, medium, Paint.Align.LEFT);
             drawToggle(c, r, rowCy, trackpadMode);
@@ -4388,6 +5373,7 @@ public class PocketShellView extends FrameLayout {
                     return;
                 case "menu_btn":
                     quickMenuOpen = false;
+                    syncSearchEditState();
                     invalidate();
                     return;
                 case "quick_setup":
@@ -4435,12 +5421,20 @@ public class PocketShellView extends FrameLayout {
             float left;
             float top;
             if (desk) {
-                left = contextX + dp(8f);
+                left = rtl ? contextX - w - dp(8f) : contextX + dp(8f);
                 top = contextY + dp(8f);
+                if (rtl && left < insetL + dp(8f)) left = contextX + dp(8f);
+                if (!rtl && left + w > W - insetR - dp(10f)) {
+                    left = contextX - w - dp(8f);
+                }
             } else {
-                left = contextAnchor.right + dp(6f);
+                left = rtl ? contextAnchor.left - w - dp(6f)
+                        : contextAnchor.right + dp(6f);
                 top = contextAnchor.top;
-                if (left + w > W - insetR - dp(10f)) {
+                if (rtl && left < insetL + dp(8f)) {
+                    left = contextAnchor.right + dp(6f);
+                }
+                if (!rtl && left + w > W - insetR - dp(10f)) {
                     left = contextAnchor.left - w - dp(6f);
                 }
             }
@@ -4482,6 +5476,7 @@ public class PocketShellView extends FrameLayout {
             boolean desk = contextShortcut < 0 && contextDesktop;
             contextShortcut = -1;
             contextDesktop = false;
+            syncSearchEditState();
             if ("ctx_open".equals(h.kind) && s != null) {
                 performShortcut(s);
             } else if ("ctx_own".equals(h.kind)) {
@@ -5269,11 +6264,17 @@ public class PocketShellView extends FrameLayout {
                     netVal, netSub, kvInt(probe, "net_ready", 0) == 1
                             ? C_GREEN : C_AMBER);
             y += rowH + rowGap;
-            String stackVal = kv(probe, "net_dns_state", "?") + " • "
+            String activeDns = kv(probe, "net_active_dns_state",
+                    "NO ACTIVE DNS");
+            String dnsServers = kv(probe, "net_active_dns", "");
+            String stackVal = activeDns + " • "
                     + kv(probe, "net_stack_state", "?");
-            setupCard(c, setupCell(col[2], y, rowH), "DNS / DUAL-STACK",
-                    stackVal, kv(probe, "net_status", "no external traffic"),
-                    C_CYAN);
+            String stackSub = (dnsServers.isEmpty()
+                    ? kv(probe, "net_status", "no external traffic")
+                    : dnsServers)
+                    + " • DNS " + kv(probe, "net_dns_state", "?");
+            setupCard(c, setupCell(col[2], y, rowH), "ACTIVE DNS / STACK",
+                    stackVal, stackSub, C_CYAN);
             y += rowH + rowGap;
             String exitTxt = launchHasExit ? (" • exit " + launchExitCode) : "";
             int launchAccent = launchRunning ? C_GREEN
@@ -5417,12 +6418,24 @@ public class PocketShellView extends FrameLayout {
                     inner.bottom);
             RectF right = new RectF(inner.left + colW + gap, inner.top,
                     inner.right, inner.bottom);
-            float rowH = dp(38f);
-            float rg = dp(6f);
+            float rg = dp(4f);
+            float rowH = Math.max(dp(27f),
+                    Math.min(dp(36f), (left.height() - rg * 5f) / 6f));
             float y = left.top;
             RectF r = new RectF(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "TRACKPAD MOUSE MODE", trackpadMode,
-                    "Tap click • long-press right-click", "settings_trackpad");
+                    "Tap click • long-press right-click • speed/captured",
+                    "settings_trackpad");
+            y += rowH + rg;
+            r.set(left.left, y, left.right, y + rowH);
+            drawToggleRow(c, r, "CAPTURED MOUSE DELTA", capturedMouse,
+                    "Relative delta movement with wrap in Trackpad mode",
+                    "settings_captured");
+            y += rowH + rg;
+            r.set(left.left, y, left.right, y + rowH);
+            drawToggleRow(c, r, "ONE FINGER DRAWS", oneFingerDraws,
+                    "On: 1 finger moves pointer • Off: 1 finger scrolls",
+                    "settings_onefinger");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "PERFORMANCE HUD", showHud,
@@ -5440,8 +6453,10 @@ public class PocketShellView extends FrameLayout {
                     "settings_thermal");
 
             float ry = right.top;
+            float cardH = Math.max(dp(50f),
+                    Math.min(dp(64f), right.height() * 0.29f));
             RectF scaleCard = new RectF(right.left, ry, right.right,
-                    ry + dp(64f));
+                    ry + cardH);
             fillRound(c, scaleCard, dp(10f), 0x14FFFFFF);
             strokeRound(c, scaleCard, dp(10f), Math.max(1f, dp(0.7f)),
                     0x1BFFFFFF);
@@ -5454,16 +6469,61 @@ public class PocketShellView extends FrameLayout {
             drawScaleTrack(c, settingsScaleTrackRect, scaleCard.left + dp(15f),
                     scaleCard.right - dp(15f), scaleCard.top + dp(25f), 9f);
             addHit(settingsScaleTrackRect, "settings_scale", 0, null);
-            ry += dp(64f) + gap;
+            ry += cardH + dp(6f);
+
+            // Pointer speed card for Trackpad Mouse Mode.
+            RectF speedCard = new RectF(right.left, ry, right.right,
+                    ry + cardH);
+            fillRound(c, speedCard, dp(10f), 0x14FFFFFF);
+            strokeRound(c, speedCard, dp(10f), Math.max(1f, dp(0.7f)),
+                    0x1BFFFFFF);
+            text(c, "POINTER SPEED", speedCard.left + dp(11f),
+                    speedCard.top + dp(15f), 9f, C_TEXT, bold,
+                    Paint.Align.LEFT);
+            text(c, pointerSpeed + "%", speedCard.right - dp(11f),
+                    speedCard.top + dp(15f), 10.5f, C_ACCENT, bold,
+                    Paint.Align.RIGHT);
+            float spL = speedCard.left + dp(15f);
+            float spR = speedCard.right - dp(15f);
+            float spBarT = speedCard.top + dp(26f);
+            float spBarB = spBarT + dp(4.5f);
+            float spF = (clampInt(pointerSpeed, 40, 300) - 40) / 260f;
+            fillRound(c, spL, spBarT, spR, spBarB, dp(2.5f), 0x33FFFFFF);
+            gradientRound(c, spL, spBarT,
+                    spL + Math.max(dp(4f), (spR - spL) * spF), spBarB,
+                    dp(2.5f), C_ACCENT, C_PINK);
+            resetShape();
+            sp.setColor(0xFFFFFFFF);
+            c.drawCircle(spL + (spR - spL) * spF, (spBarT + spBarB) * 0.5f,
+                    dp(6f), sp);
+            resetShape();
+            sp.setStyle(Paint.Style.STROKE);
+            sp.setStrokeWidth(Math.max(1f, dp(1.4f)));
+            sp.setColor(C_ACCENT);
+            c.drawCircle(spL + (spR - spL) * spF, (spBarT + spBarB) * 0.5f,
+                    dp(6f), sp);
+            if (speedCard.height() >= dp(58f)) {
+                float tickY = spBarB + spx(8f) + dp(8f);
+                text(c, "40", spL, tickY, 8f, C_DIM2, regular,
+                        Paint.Align.LEFT);
+                text(c, "170", (spL + spR) * 0.5f, tickY, 8f, C_DIM2,
+                        regular, Paint.Align.CENTER);
+                text(c, "300%", spR, tickY, 8f, C_DIM2, regular,
+                        Paint.Align.RIGHT);
+            }
+            settingsTpSpeedTrackRect.set(spL - dp(8f), spBarT - dp(12f),
+                    spR + dp(8f), spBarB + dp(18f));
+            addHit(settingsTpSpeedTrackRect, "settings_tp_speed", 0, null);
+            ry += cardH + gap;
 
             RectF info = new RectF(right.left, ry, right.right, right.bottom);
             fillRound(c, info, dp(10f), 0x14FFFFFF);
             strokeRound(c, info, dp(10f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
             text(c, "SHELL", info.left + dp(11f), info.top + dp(16f), 9f,
                     C_ACCENT, bold, Paint.Align.LEFT);
-            String facts = "PocketNT Lab " + info("version", "0.2.0-alpha")
+            String facts = "PocketNT Lab " + info("version", "0.2.1-alpha")
                     + "\nLandscape sensorLandscape desktop\nImmersive sticky fullscreen + cutout insets\n"
-                    + "Original Canvas vector artwork • system fonts\nM3 launch contract: Blocked";
+                    + "Original Canvas vector artwork • system fonts\nRTL mirroring • M3 launch contract: Blocked";
             StaticLayout sl = makeLayout(facts, info.width() - dp(22f), 9.5f,
                     C_DIM);
             c.save();
@@ -5495,6 +6555,24 @@ public class PocketShellView extends FrameLayout {
                     prefs.edit().putBoolean("perf_hud", showHud).apply();
                     host.logShell("shell: perf_hud=" + (showHud ? "on" : "off"));
                     invalidate();
+                    return;
+                case "settings_captured":
+                    capturedMouse = !capturedMouse;
+                    prefs.edit().putBoolean("captured_mouse", capturedMouse)
+                            .apply();
+                    host.logShell("shell: captured_mouse="
+                            + (capturedMouse ? 1 : 0));
+                    invalidate();
+                    return;
+                case "settings_onefinger":
+                    oneFingerDraws = !oneFingerDraws;
+                    prefs.edit().putBoolean("one_finger_draws", oneFingerDraws)
+                            .apply();
+                    host.logShell("shell: one_finger_draws="
+                            + (oneFingerDraws ? 1 : 0));
+                    invalidate();
+                    return;
+                case "settings_tp_speed":
                     return;
                 case "settings_safe":
                     safeMode = !safeMode;
@@ -5581,6 +6659,10 @@ public class PocketShellView extends FrameLayout {
                         p.id = o.optString("id", "");
                         p.name = o.optString("name", p.id);
                         p.vendor = o.optString("vendor", "");
+                        p.group = o.optString("group", "");
+                        if (p.group.isEmpty()) {
+                            p.group = o.optString("category", "");
+                        }
                         p.category = o.optString("category", "");
                         p.officialUrl = o.optString("official_url", "");
                         p.downloadUrl = o.optString("download_url", "");
@@ -5631,7 +6713,348 @@ public class PocketShellView extends FrameLayout {
                     .apply();
             host.logShell("shell: pinned_program " + id + "="
                     + (added ? 1 : 0));
+            allAppsStale = true;
+            searchIndexStale = true;
             invalidate();
+        }
+
+        void drawSearch(Canvas c, RectF content) {
+            if (searchIndexStale && !searchIndexing) refreshSearchIndex();
+            float pad = dp(8f);
+            RectF inner = new RectF(content.left + pad, content.top + pad,
+                    content.right - pad, content.bottom - pad);
+            float fieldH = dp(28f);
+            float refreshW = dp(64f);
+            float fieldR = inner.right - refreshW - dp(6f);
+            fileSearchRect.set(inner.left, inner.top, fieldR,
+                    inner.top + fieldH);
+            fillRound(c, fileSearchRect, dp(8f), 0x1FFFFFFF);
+            strokeRound(c, fileSearchRect, dp(8f), Math.max(1f, dp(0.9f)),
+                    0x44FFFFFF);
+            addHit(fileSearchRect, "search_field", 0, null);
+            resetShape();
+            sp.setStyle(Paint.Style.STROKE);
+            sp.setStrokeWidth(Math.max(1.4f, dp(1.5f)));
+            sp.setColor(C_DIM);
+            float icx = inner.left + dp(13f);
+            float icy = inner.top + fieldH * 0.5f;
+            c.drawCircle(icx - dp(1f), icy - dp(1f), dp(4.6f), sp);
+            c.drawLine(icx + dp(2.6f), icy + dp(2.6f), icx + dp(6f),
+                    icy + dp(6f), sp);
+            textEllipsis(c, "Search C: and D: files…", inner.left + dp(24f),
+                    icy + spx(3f), fieldR - inner.left - dp(30f), 9f,
+                    C_DIM2, regular, Paint.Align.LEFT);
+            RectF rb = new RectF(fieldR + dp(6f), inner.top,
+                    inner.right, inner.top + fieldH);
+            drawPillButton(c, rb, searchIndexing ? "Indexing" : "Refresh",
+                    searchIndexing, true);
+            addHit(rb, "search_refresh", 0, null);
+
+            float headTop = inner.top + fieldH + dp(6f);
+            float headH = dp(22f);
+            float[] cw = {0.36f, 0.34f, 0.14f, 0.16f};
+            float[] colL = new float[4];
+            float[] colR = new float[4];
+            float avail = inner.width();
+            float offset = 0f;
+            for (int i = 0; i < 4; ++i) {
+                float w = avail * cw[i];
+                if (rtl) {
+                    colR[i] = inner.right - offset;
+                    colL[i] = colR[i] - w;
+                } else {
+                    colL[i] = inner.left + offset;
+                    colR[i] = colL[i] + w;
+                }
+                offset += w;
+            }
+            String[] headers = {"Name", "Path", "Size", "Date Modified"};
+            Paint.Align colAlign = rtl ? Paint.Align.RIGHT : Paint.Align.LEFT;
+            for (int i = 0; i < 4; ++i) {
+                RectF hr = new RectF(colL[i], headTop, colR[i],
+                        headTop + headH);
+                boolean active = searchSortCol == i;
+                fillRound(c, hr, dp(5f), active ? 0x336C5CE7 : 0x14FFFFFF);
+                String lbl = headers[i] + (active
+                        ? (searchSortAsc ? " ▲" : " ▼") : "");
+                float tx = rtl ? hr.right - dp(6f) : hr.left + dp(6f);
+                textEllipsis(c, lbl, tx, hr.centerY() + spx(3f),
+                        hr.width() - dp(12f), 8.8f,
+                        active ? C_CYAN : C_DIM, medium, colAlign);
+                addHit(hr, "search_sort", i, null);
+            }
+            float listTop = headTop + headH + dp(3f);
+            float listBottom = inner.bottom - dp(20f);
+            float rowH = dp(23f);
+            int maxRows = Math.max(1,
+                    (int) Math.floor((listBottom - listTop) / rowH));
+            searchLastMaxRows = maxRows;
+            int total = searchResults.size();
+            searchMaxScroll = Math.max(0, total - maxRows);
+            searchScroll = clampInt(searchScroll, 0, searchMaxScroll);
+            Date date = new Date();
+            for (int r = 0; r < maxRows; ++r) {
+                int idx = searchScroll + r;
+                if (idx >= total) break;
+                SearchItem it = searchResults.get(idx);
+                float top = listTop + r * rowH;
+                RectF rr = new RectF(inner.left, top, inner.right,
+                        top + rowH - dp(1f));
+                fillRound(c, rr, dp(5f),
+                        (r & 1) == 0 ? 0x14FFFFFF : 0x0BFFFFFF);
+                float icz = dp(14f);
+                drawTinyIcon(c, inner.left + dp(10f), rr.centerY(), icz,
+                        it.dir ? "files" : "search",
+                        it.dir ? 0xFF3D7DFF : 0xFF2D6CB5,
+                        it.dir ? 0xFF4FD6F0 : 0xFF58D7EB);
+                float baseY = rr.centerY() + spx(3f);
+                String nameLbl = ellipsize(it.name, colR[0] - colL[0]
+                        - dp(22f), 9.2f, medium);
+                float nameX = rtl ? colR[0] - dp(4f) : colL[0] + dp(18f);
+                textEllipsis(c, nameLbl, nameX, baseY,
+                        colR[0] - colL[0] - dp(8f), 9.2f, C_TEXT, medium,
+                        colAlign);
+                float tx1 = rtl ? colR[1] - dp(4f) : colL[1] + dp(4f);
+                textEllipsis(c, it.path, tx1, baseY,
+                        colR[1] - colL[1] - dp(8f), 8.4f, C_DIM, regular,
+                        colAlign);
+                String sz = it.dir ? "Folder" : ShellFiles.formatSize(it.size);
+                float tx2 = rtl ? colR[2] - dp(4f) : colL[2] + dp(4f);
+                textEllipsis(c, sz, tx2, baseY, colR[2] - colL[2] - dp(8f),
+                        8.4f, C_DIM, regular, colAlign);
+                String dt = "";
+                if (it.modified > 0) {
+                    date.setTime(it.modified);
+                    dt = searchDateFmt.format(date);
+                }
+                float tx3 = rtl ? colR[3] - dp(4f) : colL[3] + dp(4f);
+                textEllipsis(c, dt, tx3, baseY, colR[3] - colL[3] - dp(8f),
+                        8.2f, C_DIM2, regular, colAlign);
+                addHit(rr, "search_item", idx, null);
+            }
+            if (total == 0) {
+                String msg = searchIndexing
+                        ? "Indexing C: and D: files…"
+                        : (searchIndex.isEmpty()
+                                ? "Index is empty — tap Refresh"
+                                : "No objects match \"" + fileSearchQuery + "\"");
+                text(c, msg, (inner.left + inner.right) * 0.5f,
+                        (listTop + listBottom) * 0.5f, 10f, C_DIM2,
+                        regular, Paint.Align.CENTER);
+            }
+            if (searchMaxScroll > 0) {
+                float trackH = listBottom - listTop;
+                float thumbH = Math.max(dp(16f), trackH * maxRows
+                        / (float) total);
+                float thumbT = listTop + (trackH - thumbH)
+                        * (searchScroll / (float) searchMaxScroll);
+                float sbX = rtl ? inner.left : inner.right - dp(3f);
+                fillRound(c, sbX, thumbT, sbX + dp(2.5f), thumbT + thumbH,
+                        dp(2f), 0x66FFFFFF);
+            }
+            String status = total + " objects"
+                    + (searchIndexing ? " • Indexing…"
+                            : " • " + searchStatus + " (C: " + searchCcount
+                                    + " • D: " + searchDcount + ")");
+            textEllipsis(c, status, inner.left + dp(2f),
+                    inner.bottom + spx(8.2f) - dp(3f), inner.width() - dp(4f),
+                    8.2f, C_DIM, regular, Paint.Align.LEFT);
+        }
+
+        void handleSearchHit(Hit h) {
+            switch (h.kind) {
+                case "search_refresh":
+                    refreshSearchIndex();
+                    return;
+                case "search_sort":
+                    if (h.index == searchSortCol) {
+                        searchSortAsc = !searchSortAsc;
+                    } else {
+                        searchSortCol = clampInt(h.index, 0, 3);
+                        searchSortAsc = true;
+                    }
+                    rebuildSearchResults();
+                    searchScroll = 0;
+                    invalidate();
+                    return;
+                case "search_field":
+                    PocketShellView.this.focusFileSearchEdit();
+                    return;
+                case "search_item":
+                    if (h.index < 0 || h.index >= searchResults.size()) return;
+                    SearchItem it = searchResults.get(h.index);
+                    if (it.dir) {
+                        if ("c".equals(it.kind) && it.file != null) {
+                            ensureFilesInit();
+                            cStack.clear();
+                            ArrayList<File> chain = new ArrayList<>();
+                            File f = it.file;
+                            while (f != null) {
+                                chain.add(0, f);
+                                if (f.equals(cRoot)) break;
+                                f = f.getParentFile();
+                            }
+                            cStack.addAll(chain);
+                            cCurrent = it.file;
+                        } else if ("d".equals(it.kind)
+                                && !it.docId.isEmpty()
+                                && !dTreeUri.isEmpty()) {
+                            ensureFilesInit();
+                            dDocStack.clear();
+                            dDocStack.add(dRootDocId);
+                            if (!it.docId.equals(dRootDocId)) {
+                                dDocStack.add(it.docId);
+                            }
+                            refreshD(it.docId);
+                        }
+                        goScreen(SCREEN_FILES);
+                        return;
+                    }
+                    if (it.windowsExecutable) {
+                        if ("c".equals(it.kind) && it.file != null) {
+                            launchExe(it.file.getAbsolutePath(), it.name);
+                        } else if ("d".equals(it.kind)
+                                && !it.contentUri.isEmpty()) {
+                            startSafImport("exe", it.contentUri);
+                        }
+                        return;
+                    }
+                    note("search open_with name=" + it.name);
+                    if ("c".equals(it.kind) && it.file != null) {
+                        host.openWith(it.file.getAbsolutePath(), "", it.name);
+                    } else {
+                        host.openWith("", it.contentUri, it.name);
+                    }
+                    return;
+                default:
+            }
+        }
+
+        String programGroupOf(ProgramEntry p) {
+            if (p == null) return "Other";
+            if (p.group != null && !p.group.isEmpty()) return p.group;
+            if (p.category != null && !p.category.isEmpty()) return p.category;
+            return "Other";
+        }
+
+        void drawProgramRow(Canvas c, RectF r, int i, Set<String> pinned) {
+            ProgramEntry p = programs.get(i);
+            int ci = i % programC1.length;
+            float rowH = r.height();
+            fillRound(c, r, dp(9f), 0x14FFFFFF);
+            strokeRound(c, r, dp(9f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
+            float iconSize = Math.min(dp(26f), rowH - dp(12f));
+            drawAppIcon(c, r.left + dp(8f) + iconSize * 0.5f,
+                    r.top + dp(15f) + iconSize * 0.5f, iconSize, "program",
+                    programC1[ci], programC2[ci], false, p.id);
+            DownloadJob job = downloads.get(p.id);
+            String state = job == null ? "idle" : job.state;
+            boolean pinnedHash = ProgramDownloader.validSha(p.sha256)
+                    && p.sizeBytes > 0;
+            String pinLbl = pinned.contains(p.id) ? "Pinned" : "Pin";
+            String rightLbl;
+            String midLbl = null;
+            if ("downloading".equals(state)) {
+                rightLbl = "Cancel";
+            } else if ("verified".equals(state)) {
+                rightLbl = "Launch";
+                midLbl = "Open site";
+            } else if (pinnedHash) {
+                rightLbl = "Download";
+                midLbl = "Open site";
+            } else {
+                rightLbl = "Open site";
+            }
+            float btnH = dp(22f);
+            float by = r.top + dp(7f);
+            float bPad = dp(9f);
+            float pinW = measure(pinLbl, 8.6f, medium) + bPad * 2f;
+            float rightW = measure(rightLbl, 8.6f, medium) + bPad * 2f;
+            float midW = midLbl == null ? 0f
+                    : measure(midLbl, 8.6f, medium) + bPad * 2f;
+            float gapB = dp(4f);
+            float pinR = r.right - dp(7f);
+            float pinL2 = pinR - pinW;
+            float rightR = pinL2 - gapB;
+            float rightL2 = rightR - rightW;
+            float midR = rightL2 - gapB;
+            float midL2 = midR - midW;
+            float textL = r.left + iconSize + dp(15f);
+            float textR = (midLbl != null ? midL2 : rightL2) - dp(8f);
+            float textW = Math.max(dp(90f), textR - textL);
+            textEllipsis(c, p.name, textL, r.top + dp(15f), textW, 11f,
+                    C_TEXT, bold, Paint.Align.LEFT);
+            String line2 = p.vendor + " • " + programGroupOf(p) + " • "
+                    + p.license;
+            textEllipsis(c, line2, textL, r.top + dp(27f), textW, 8.2f,
+                    C_DIM, regular, Paint.Align.LEFT);
+            String line3;
+            int line3Color = C_DIM2;
+            if ("downloading".equals(state)) {
+                int pct = job == null ? 0 : job.pct;
+                long rec = job == null ? 0 : job.received;
+                line3 = "Downloading " + pct + "% • "
+                        + ShellFiles.formatSize(rec) + " / "
+                        + ShellFiles.formatSize(p.sizeBytes)
+                        + " — tap Cancel";
+                line3Color = C_CYAN;
+            } else if ("verifying".equals(state)) {
+                line3 = "Verifying saved file SHA-256…";
+                line3Color = C_CYAN;
+            } else if ("verified".equals(state)) {
+                line3 = "SHA-256 verified • Ready to run";
+                line3Color = C_GREEN;
+            } else if ("error".equals(state)) {
+                line3 = "Failed: " + (job == null ? "" : job.message);
+                line3Color = C_RED;
+            } else if ("cancelled".equals(state)) {
+                line3 = "Canceled — tap Download to retry";
+                line3Color = C_AMBER;
+            } else if (pinnedHash) {
+                line3 = "SHA-256 pinned • "
+                        + ShellFiles.formatSize(p.sizeBytes) + " • "
+                        + p.notes;
+            } else {
+                line3 = "Official download page • " + p.notes;
+            }
+            textEllipsis(c, line3, textL, r.top + dp(46f),
+                    r.width() - iconSize - dp(22f), 8.1f, line3Color,
+                    regular, Paint.Align.LEFT);
+            RectF pinB = new RectF(pinL2, by, pinR, by + btnH);
+            drawPillButton(c, pinB, pinLbl, false, true);
+            addHit(pinB, "program_pin", i, null);
+            RectF rightB = new RectF(rightL2, by, rightR, by + btnH);
+            if ("downloading".equals(state)) {
+                drawPillButton(c, rightB, "Cancel", true, true);
+                addHit(rightB, "program_cancel", i, null);
+            } else if ("verified".equals(state)) {
+                drawPillButton(c, rightB, "Launch", true, true);
+                addHit(rightB, "program_launch", i, null);
+            } else if (pinnedHash) {
+                drawPillButton(c, rightB, "Download", true, true);
+                addHit(rightB, "program_download", i, null);
+            } else {
+                drawPillButton(c, rightB, "Open site", false, true);
+                addHit(rightB, "program_open", i, null);
+            }
+            if (midLbl != null) {
+                RectF midB = new RectF(midL2, by, midR, by + btnH);
+                drawPillButton(c, midB, midLbl, false, true);
+                addHit(midB, "program_open", i, null);
+            }
+            if ("downloading".equals(state) && job != null) {
+                float barL = textL;
+                float barR = r.right - dp(7f);
+                float barY = r.bottom - dp(4f);
+                fillRound(c, barL, barY, barR, barY + dp(2f), dp(1f),
+                        0x22FFFFFF);
+                float f = clampInt(job.pct, 0, 100) / 100f;
+                if (f > 0f) {
+                    gradientRound(c, barL, barY,
+                            barL + Math.max(dp(3f), (barR - barL) * f),
+                            barY + dp(2f), dp(1f), C_ACCENT, C_CYAN);
+                }
+            }
         }
 
         void drawPrograms(Canvas c, RectF content) {
@@ -5650,142 +7073,135 @@ public class PocketShellView extends FrameLayout {
                     inner.top + dp(22f));
             fillRound(c, note, dp(8f), 0x1FFFC266);
             strokeRound(c, note, dp(8f), Math.max(1f, dp(0.7f)), 0x33FFC266);
-            textEllipsis(c, "User-initiated HTTPS downloads • progress + cancel • SHA-256 verified to app-private downloads/ before Ready to run",
+            textEllipsis(c, programs.size()
+                            + " official programs • grouped catalog • HTTPS downloads + progress/cancel • SHA-256 verified when pinned",
                     note.left + dp(9f), note.centerY() + spx(3f),
                     note.width() - dp(18f), 8.6f, C_AMBER, medium,
                     Paint.Align.LEFT);
-            float listTop = note.bottom + dp(5f);
-            int n = programs.size();
-            float gap = dp(4f);
-            float rowH = Math.max(dp(37f),
-                    (inner.bottom - listTop - gap * (n - 1)) / n);
-            Set<String> pinned = pinnedProgramIds();
-            for (int i = 0; i < n; ++i) {
-                ProgramEntry p = programs.get(i);
-                int ci = i % programC1.length;
-                float top = listTop + i * (rowH + gap);
-                RectF r = new RectF(inner.left, top, inner.right, top + rowH);
-                fillRound(c, r, dp(9f), 0x14FFFFFF);
-                strokeRound(c, r, dp(9f), Math.max(1f, dp(0.7f)),
-                        0x1BFFFFFF);
-                float iconSize = Math.min(dp(26f), rowH - dp(10f));
-                drawAppIcon(c, r.left + dp(8f) + iconSize * 0.5f,
-                        r.centerY(), iconSize, "program", programC1[ci],
-                        programC2[ci], false, p.id);
-                DownloadJob job = downloads.get(p.id);
-                String state = job == null ? "idle" : job.state;
-                boolean pinnedHash = ProgramDownloader.validSha(p.sha256)
-                        && p.sizeBytes > 0;
-                String pinLbl = pinned.contains(p.id) ? "Pinned" : "Pin";
-                String rightLbl;
-                String midLbl = null;
-                if ("downloading".equals(state)) {
-                    rightLbl = "Cancel";
-                } else if ("verified".equals(state)) {
-                    rightLbl = "Launch";
-                    midLbl = "Open site";
-                } else if (pinnedHash) {
-                    rightLbl = "Download";
-                    midLbl = "Open site";
-                } else {
-                    rightLbl = "Open site";
+
+            // Build grouped display list in fixed category order.
+            programRows.clear();
+            String[] order = {"Basics", "Everyday Tools", "Gaming",
+                    "Dev & Coding", "Media & Creative", "Productivity"};
+            Set<String> usedGroups = new HashSet<>();
+            for (String g : order) {
+                boolean any = false;
+                for (int i = 0; i < programs.size(); ++i) {
+                    if (!g.equals(programGroupOf(programs.get(i)))) continue;
+                    if (!any) {
+                        programRows.add("H:" + g);
+                        any = true;
+                    }
+                    programRows.add(i);
                 }
-                float btnH = Math.min(dp(23f), rowH - dp(10f));
-                float bPad = dp(10f);
-                float pinW = measure(pinLbl, 9f, medium) + bPad * 2f;
-                float rightW = measure(rightLbl, 9f, medium) + bPad * 2f;
-                float midW = midLbl == null ? 0f
-                        : measure(midLbl, 9f, medium) + bPad * 2f;
-                float gapB = dp(5f);
-                float pinR = r.right - dp(7f);
-                float pinL2 = pinR - pinW;
-                float rightR = pinL2 - gapB;
-                float rightL2 = rightR - rightW;
-                float midR = rightL2 - gapB;
-                float midL2 = midR - midW;
-                float textL = r.left + iconSize + dp(15f);
-                float textR = (midLbl != null ? midL2 : rightL2) - dp(8f);
-                float textW = Math.max(dp(90f), textR - textL);
-                textEllipsis(c, p.name, textL, r.top + dp(14f), textW, 11.2f,
-                        C_TEXT, bold, Paint.Align.LEFT);
-                String line2 = p.vendor + " • " + p.category + " • "
-                        + p.license;
-                textEllipsis(c, line2, textL, r.top + dp(26f), textW, 8.4f,
-                        C_DIM, regular, Paint.Align.LEFT);
-                String line3;
-                int line3Color = C_DIM2;
-                if ("downloading".equals(state)) {
-                    int pct = job == null ? 0 : job.pct;
-                    long rec = job == null ? 0 : job.received;
-                    line3 = "Downloading " + pct + "% • "
-                            + ShellFiles.formatSize(rec) + " / "
-                            + ShellFiles.formatSize(p.sizeBytes)
-                            + " — tap Cancel";
-                    line3Color = C_CYAN;
-                } else if ("verifying".equals(state)) {
-                    line3 = "Verifying saved file SHA-256…";
-                    line3Color = C_CYAN;
-                } else if ("verified".equals(state)) {
-                    line3 = "SHA-256 verified • Ready to run";
-                    line3Color = C_GREEN;
-                } else if ("error".equals(state)) {
-                    line3 = "Failed: " + (job == null ? "" : job.message);
-                    line3Color = C_RED;
-                } else if ("cancelled".equals(state)) {
-                    line3 = "Canceled — tap Download to retry";
-                    line3Color = C_AMBER;
-                } else if (pinnedHash) {
-                    line3 = "SHA-256 pinned • "
-                            + ShellFiles.formatSize(p.sizeBytes) + " • "
-                            + p.notes;
-                } else {
-                    line3 = "SHA-256 not pinned — Open site only";
-                    line3Color = C_AMBER;
-                }
-                if (rowH >= dp(42f)) {
-                    textEllipsis(c, line3, textL, r.top + dp(38f), textW,
-                            7.8f, line3Color, regular, Paint.Align.LEFT);
-                }
-                float by = r.centerY() - btnH * 0.5f;
-                RectF pinB = new RectF(pinL2, by, pinR, by + btnH);
-                drawPillButton(c, pinB, pinLbl, pinned.contains(p.id), true);
-                addHit(pinB, "program_pin", i, null);
-                RectF rightB = new RectF(rightL2, by, rightR, by + btnH);
-                if ("downloading".equals(state)) {
-                    drawPillButton(c, rightB, "Cancel", false, true);
-                    addHit(rightB, "program_cancel", i, null);
-                } else if ("verified".equals(state)) {
-                    drawPillButton(c, rightB, "Launch", true, true);
-                    addHit(rightB, "program_launch", i, null);
-                } else if (pinnedHash) {
-                    drawPillButton(c, rightB, "Download", true, true);
-                    addHit(rightB, "program_download", i, null);
-                } else {
-                    drawPillButton(c, rightB, "Open site", false, true);
-                    addHit(rightB, "program_open", i, null);
-                }
-                if (midLbl != null) {
-                    RectF midB = new RectF(midL2, by, midR, by + btnH);
-                    drawPillButton(c, midB, midLbl, false, true);
-                    addHit(midB, "program_open", i, null);
-                }
-                if ("downloading".equals(state) && job != null) {
-                    float barL = textL;
-                    float barR = r.right - dp(7f);
-                    float barY = r.bottom - dp(4f);
-                    fillRound(c, barL, barY, barR, barY + dp(2f), dp(1f),
-                            0x22FFFFFF);
-                    float f = clampInt(job.pct, 0, 100) / 100f;
-                    if (f > 0f) {
-                        gradientRound(c, barL, barY,
-                                barL + Math.max(dp(3f), (barR - barL) * f),
-                                barY + dp(2f), dp(1f), C_ACCENT, C_CYAN);
+                if (any) usedGroups.add(g);
+            }
+            for (int i = 0; i < programs.size(); ++i) {
+                String g = programGroupOf(programs.get(i));
+                if (usedGroups.contains(g)) continue;
+                programRows.add("H:" + g);
+                usedGroups.add(g);
+                for (int j = 0; j < programs.size(); ++j) {
+                    if (g.equals(programGroupOf(programs.get(j)))) {
+                        programRows.add(j);
                     }
                 }
+            }
+
+            float listTop = note.bottom + dp(5f);
+            float listBottom = inner.bottom - dp(28f);
+            float headH = dp(24f);
+            float rowH = dp(62f);
+            float gap = dp(4f);
+            float totalH = 0f;
+            for (Object o : programRows) {
+                totalH += (o instanceof String ? headH : rowH) + gap;
+            }
+            if (totalH > 0f) totalH -= gap;
+            float viewH = Math.max(dp(40f), listBottom - listTop);
+            programMaxScroll = Math.max(0, Math.round(totalH - viewH));
+            programScroll = clampInt(programScroll, 0, programMaxScroll);
+
+            Set<String> pinned = pinnedProgramIds();
+            c.save();
+            c.clipRect(inner.left, listTop, inner.right, listBottom);
+            float y = listTop - programScroll;
+            for (Object o : programRows) {
+                if (o instanceof String) {
+                    String g = ((String) o).substring(2);
+                    String up = g.toUpperCase(Locale.US);
+                    float tw = measure(up, 9f, bold);
+                    text(c, up, inner.left + dp(4f), y + dp(16f), 9f,
+                            C_CYAN, bold, Paint.Align.LEFT);
+                    float lx = inner.left + dp(12f) + tw;
+                    if (lx < inner.right) {
+                        line(c, lx, y + dp(13f), inner.right, y + dp(13f),
+                                Math.max(1f, dp(0.8f)), 0x33FFFFFF);
+                    }
+                    y += headH + gap;
+                } else {
+                    int idx = (Integer) o;
+                    RectF r = new RectF(inner.left, y, inner.right,
+                            y + rowH);
+                    if (r.bottom > listTop && r.top < listBottom) {
+                        drawProgramRow(c, r, idx, pinned);
+                    }
+                    y += rowH + gap;
+                }
+            }
+            c.restore();
+
+            // Scroll controls + status footer.
+            float footCy = inner.bottom - dp(9f);
+            String foot = "Showing " + programs.size() + " programs"
+                    + (programMaxScroll > 0 ? " • scroll ▲▼ or drag" : "");
+            textEllipsis(c, foot, inner.left + dp(2f), footCy + spx(3f),
+                    inner.width() - dp(100f), 8.4f, C_DIM, regular,
+                    Paint.Align.LEFT);
+            float aw = dp(34f);
+            float ah = dp(20f);
+            float downR = inner.right;
+            float downL = downR - aw;
+            float upR = downL - dp(4f);
+            float upL = upR - aw;
+            RectF upB = new RectF(upL, footCy - ah * 0.5f, upR,
+                    footCy + ah * 0.5f);
+            RectF dnB = new RectF(downL, footCy - ah * 0.5f, downR,
+                    footCy + ah * 0.5f);
+            fillRound(c, upB, dp(6f), 0x24FFFFFF);
+            fillRound(c, dnB, dp(6f), 0x24FFFFFF);
+            text(c, "▲", upB.centerX(), upB.centerY() + spx(7f), 8f,
+                    programScroll > 0 ? C_TEXT : C_DIM2, medium,
+                    Paint.Align.CENTER);
+            text(c, "▼", dnB.centerX(), dnB.centerY() + spx(7f), 8f,
+                    programScroll < programMaxScroll ? C_TEXT : C_DIM2,
+                    medium, Paint.Align.CENTER);
+            addHit(upB, "program_scroll_up", 0, null);
+            addHit(dnB, "program_scroll_down", 0, null);
+            if (programMaxScroll > 0) {
+                float trackH = listBottom - listTop;
+                float thumbH = Math.max(dp(18f), trackH * viewH
+                        / Math.max(viewH, totalH));
+                float thumbT = listTop + (trackH - thumbH)
+                        * (programScroll / (float) programMaxScroll);
+                float sbX = inner.right - dp(4f);
+                fillRound(c, sbX, thumbT, sbX + dp(2.5f), thumbT + thumbH,
+                        dp(2f), 0x66FFFFFF);
             }
         }
 
         void handleProgramHit(Hit h) {
+            if ("program_scroll_up".equals(h.kind)) {
+                programScroll = Math.max(0,
+                        programScroll - Math.round(dp(140f)));
+                invalidate();
+                return;
+            }
+            if ("program_scroll_down".equals(h.kind)) {
+                programScroll += Math.round(dp(140f));
+                invalidate();
+                return;
+            }
             if (h.index < 0 || h.index >= programs.size()) return;
             ProgramEntry p = programs.get(h.index);
             if ("program_open".equals(h.kind)) {
@@ -5884,6 +7300,11 @@ public class PocketShellView extends FrameLayout {
                 goScreen(SCREEN_LAUNCHLOG);
                 return;
             }
+            if ("open_search".equals(action)) {
+                goScreen(SCREEN_DESKTOP);
+                openWindow("search", true, true);
+                return;
+            }
             syncSearchEditState();
             invalidate();
         }
@@ -5980,6 +7401,9 @@ public class PocketShellView extends FrameLayout {
             } else if ("trash".equals(s.action)) {
                 panelBackScreen = SCREEN_DESKTOP;
                 goScreen(SCREEN_TRASH);
+            } else if ("search".equals(s.action)) {
+                goScreen(SCREEN_DESKTOP);
+                openWindow("search", true, true);
             } else if (s.action != null && s.action.startsWith("program:")) {
                 String pid = s.action.substring("program:".length());
                 DownloadJob job = downloads.get(pid);
@@ -5987,8 +7411,13 @@ public class PocketShellView extends FrameLayout {
                         && !job.path.isEmpty()) {
                     launchExe(job.path, s.label);
                 } else {
-                    honestM3Prompt(s.label);
+                    showDialog(s.label + " — not installed",
+                            s.label + " is in the official catalog. Open Get Programs to download it (HTTPS + progress + cancel + SHA-256 verification when pinned).\\n\\nM3 launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.",
+                            "Open Get Programs", "open_programs", "Close");
                 }
+            } else if (s.action != null && s.action.startsWith("exe:")) {
+                String path = s.action.substring("exe:".length());
+                launchExe(path, new File(path).getName());
             } else {
                 honestM3Prompt(s.label);
             }
@@ -6044,7 +7473,60 @@ public class PocketShellView extends FrameLayout {
                 case "saf":
                     host.startSafPicker();
                     return;
+                case "search":
+                    goScreen(SCREEN_DESKTOP);
+                    openWindow("search", true, true);
+                    return;
+                case "ps":
+                    consoleLines.add("PowerShell-style Console (notes)");
+                    consoleLines.add("PS C:\\> Get-ChildItem C:\\");
+                    consoleLines.add("Console is a local note buffer; real .exe output requires M3 on a real ARM64 phone (Blocked).");
+                    goScreen(SCREEN_TERMINAL);
+                    return;
+                case "run":
+                    showDialog("Run",
+                            "Launch a file from app-private C: or SAF D:.\\n\\nUse File Search to find any .exe/.msi by name. M3 launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout; other files open with the Android chooser.",
+                            "Open File Search", "open_search", "Close");
+                    return;
+                case "hud":
+                    showHud = !showHud;
+                    hudOverride = false;
+                    getContext().getSharedPreferences("pocket_shell",
+                            Context.MODE_PRIVATE).edit()
+                            .putBoolean("perf_hud", showHud).apply();
+                    host.logShell("shell: perf_hud="
+                            + (showHud ? "on" : "off"));
+                    note("hud " + (showHud ? "on" : "off"));
+                    invalidate();
+                    return;
+                case "cleanup":
+                    cleanupCaches();
+                    return;
+                case "services":
+                    servicesStatusDialog();
+                    return;
+                case "sshnotes":
+                    sshNotesDialog();
+                    return;
                 default:
+                    if (e.action != null && e.action.startsWith("program:")) {
+                        String pid = e.action.substring("program:".length());
+                        DownloadJob job = downloads.get(pid);
+                        if (job != null && "verified".equals(job.state)
+                                && !job.path.isEmpty()) {
+                            launchExe(job.path, e.label);
+                        } else {
+                            showDialog(e.label + " — not installed",
+                                    e.label + " is in the official catalog. Open Get Programs to download it (HTTPS + progress + cancel + SHA-256 verification when pinned).\\n\\nM3 launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.",
+                                    "Open Get Programs", "open_programs", "Close");
+                        }
+                        return;
+                    }
+                    if (e.action != null && e.action.startsWith("exe:")) {
+                        String path = e.action.substring("exe:".length());
+                        launchExe(path, new File(path).getName());
+                        return;
+                    }
                     honestM3Prompt(e.label);
             }
         }
@@ -6088,7 +7570,7 @@ public class PocketShellView extends FrameLayout {
                     + " • Thermal: " + thermalText(thermalStatus) + "\n"
                     + "Network: " + networkName + "\n"
                     + "M3: " + info("m3_status", "M3 BUNDLE MISSING") + "\n"
-                    + "Version: " + info("version", "0.2.0-alpha");
+                    + "Version: " + info("version", "0.2.1-alpha");
             showDialog("Device report", body, "Open Setup & Checks",
                     "open_setup", "Close");
         }

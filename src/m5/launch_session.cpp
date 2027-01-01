@@ -222,7 +222,14 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
   if (cache_ok && !cache_dir.empty()) {
     copy_text(out->shader_cache_dir, sizeof(out->shader_cache_dir),
               cache_dir.c_str());
-    if (m4::shader_cache_ensure_dir(cache_dir.c_str())) {
+    char heal_report[48] = {};
+    int heal = m4::shader_cache_launch_begin(cfg.data_dir, cache_dir.c_str(),
+                                             heal_report, sizeof(heal_report));
+    if (heal > 0) out->cache_healed = 1;
+    copy_text(out->cache_heal_report, sizeof(out->cache_heal_report),
+              heal_report);
+    if ((heal == 0 || heal == 1) &&
+        m4::shader_cache_ensure_dir(cache_dir.c_str())) {
       out->shader_cache_ok = 1;
       copy_text(out->env_dxvk_state_cache,
                 sizeof(out->env_dxvk_state_cache), cache_dir.c_str());
@@ -276,6 +283,11 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
   }
   copy_text(out->status, sizeof(out->status), status);
   copy_text(out->setup_prompt_text, sizeof(out->setup_prompt_text), "");
+  /* No child will start from this prepare-only path, so end the crash
+   * marker cleanly. session_launch keeps it only when a child spawns. */
+  if (!out->spawn_ready) {
+    m4::shader_cache_launch_end(cfg.data_dir, 1);
+  }
   return POCKETNT_SESSION_OK;
 }
 
@@ -283,6 +295,7 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
   if (!out) return POCKETNT_SESSION_ERR_ARG;
   int rc = session_prepare(cfg, out);
   if (rc != POCKETNT_SESSION_OK) {
+    m4::shader_cache_launch_end(cfg.data_dir, 1);
     if (out->audio_session.initialized) session_audio_teardown(out);
     return rc;
   }
@@ -351,11 +364,13 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     return POCKETNT_SESSION_OK;
   }
   copy_text(out->status, sizeof(out->status), "LAUNCH SPAWN FAILED (FORK)");
+  m4::shader_cache_launch_end(cfg.data_dir, 1);
   session_audio_teardown(out);
   return POCKETNT_SESSION_ERR_SPAWN;
 #else
   copy_text(out->status, sizeof(out->status),
             "LAUNCH SPAWN UNSUPPORTED ON THIS HOST");
+  m4::shader_cache_launch_end(cfg.data_dir, 1);
   session_audio_teardown(out);
   return POCKETNT_SESSION_ERR_SPAWN;
 #endif

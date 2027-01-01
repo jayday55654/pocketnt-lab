@@ -124,6 +124,16 @@ public class ShellDialog extends Dialog {
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (key == KeyEvent.KEYCODE_BACK) {
+            int source = event.getSource();
+            // Hardware/Bluetooth mice can deliver their right button as
+            // KEYCODE_BACK. Never let that leave the desktop or trigger
+            // Android Back; show the desktop context menu instead.
+            if ((source & InputDevice.SOURCE_MOUSE) != 0
+                    || source == InputDevice.SOURCE_MOUSE
+                    || source == InputDevice.SOURCE_STYLUS) {
+                if (down) shell.handleHardwareRightClick(-1f, -1f);
+                return true;
+            }
             if (down) shell.handleBackKey();
             return true;
         }
@@ -156,6 +166,18 @@ public class ShellDialog extends Dialog {
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
         int source = event.getSource();
+        if ((source & InputDevice.SOURCE_MOUSE) != 0) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_BUTTON_PRESS
+                    && (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) {
+                shell.handleHardwareRightClick(event.getX(), event.getY());
+                return true;
+            }
+            if (action == MotionEvent.ACTION_BUTTON_RELEASE
+                    && (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) {
+                return true;
+            }
+        }
         if ((source & InputDevice.SOURCE_JOYSTICK) != 0
                 || (source & InputDevice.SOURCE_GAMEPAD) != 0) {
             if (shell.handleGamepadMotion(event)) return true;

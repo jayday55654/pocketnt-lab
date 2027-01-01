@@ -393,7 +393,7 @@ no online game networking, external DNS, or TLS runtime code exists yet.
 `config/upstreams.json` pins every core component (repo, tag, verified 40-char
 SHA or null, license, milestone, channel) plus advisory entries for Mesa
 26.2+/27.0-devel (Turnip/PanVK) and `ntsync-android` (manual tracking) and
-`everettjf/PocketNT` (`v0.5.7`, GPL-3.0, `advisory: true`,
+`everettjf/PocketNT` (`v0.6.2`, commit `bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`, GPL-3.0, `advisory: true`,
 `watch_releases: true`, note `feature-parity reference only — do not copy code`).
 `scripts/check-upstreams.py` uses only the Python 3 standard library, reads
 the manifest, and checks each non-advisory repo against GitHub Releases

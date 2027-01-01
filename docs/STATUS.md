@@ -287,7 +287,7 @@ pushes; never auto-merge, and any bump needs 4/4 CI + 16 KB alignment + M3
 smoke checks. Current verified targets: DXVK `v3.2.1` (target v3.2+),
 VKD3D-Proton `v3.2`, SDL3 `release-3.4.22`, Box64 `v0.4.6`, FEX
 `FEX-2612.1`, proton-wine `proton-11.0-3-20261229`; Mesa 26.2+/27.0-devel
-(Turnip/PanVK), ntsync-android, and `everettjf/PocketNT` `v0.5.7` (GPL-3.0,
+(Turnip/PanVK), ntsync-android, and `everettjf/PocketNT` `v0.6.2` (`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`; GPL-3.0,
 feature-parity reference only — do not copy code) are advisory. See
 [ROADMAP.md](ROADMAP.md).
 
@@ -333,6 +333,37 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
 - Ergonomics: `.exe`/`.msi` installer launcher, shortcut creation, Wine prefix
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
+
+## Visual shell v0.2.1-alpha (native Android Java)
+
+`v0.2.1-alpha` (versionCode 4) upgrades the original Java shell while keeping
+original code only (zero PocketNT GPL-3.0 code, zero Microsoft/Windows icons or
+binaries):
+- **Desktop + Start menu:** smaller, cleaner shortcut icons with crisp labels;
+  rounded Start menu with live search, Pinned grid, Recently added, and a
+  scrollable 2-column Apps A-Z list (built-in tools, 27 catalog programs, C:
+  apps) with instant refresh on install/pin; RTL mirroring for taskbar, Start
+  menu and menus; Setup launch log geometry unchanged.
+- **File Search window:** indexes real app-private `drive_c/` and persisted SAF
+  D: in the background, instant filter, sortable Name/Path/Size/Date Modified,
+  `N objects` counter, tap to open folders, launch gated `.exe`/`.msi`, or send
+  other files to Android's "Open with" chooser (`PocketFileProvider` shares C:
+  files read-only).
+- **Get Programs:** 27 official programs in 6 ordered groups (Basics, Everyday
+  Tools, Gaming, Dev & Coding, Media & Creative, Productivity) with rounded
+  scrollable grouped rows, status (not installed / downloading % / ready /
+  installed), Pin, Open site, Cancel/Download/Launch; official HTTPS pages only,
+  no bundled `.exe`/`.msi`, 7-Zip SHA-256 pinned and verified. Manifest at
+  `config/get-programs.json` and `assets/config/get-programs.json`.
+- **Input & compat:** Trackpad Mouse Mode overlay with pointer speed slider
+  (40-300%), captured-mouse delta mode, one-finger-draws toggle; hardware/
+  Bluetooth right mouse button no longer triggers Android Back; window
+  edge-resize highlight; self-healing cache with crash-marker quarantine
+  (`shader_cache_launch_begin/end`); active network/VPN DNS state in `net_probe`
+  and Setup; up to 4 GB VRAM advertised via gpu_compat/mem_budget; advisory
+  PocketNT pin bumped to `v0.6.2` (`bca8a4948c8decd27fad4ef3e7fe2a94b69e658d`).
+- **Still Blocked:** M3 remains Blocked until a real ARM64 phone proves
+  x64/i386 `.exe` stdout. Emulator x86_64 has CPU gate n/a.
 
 ## Visual shell v0.2.0-alpha (native Android Java)
 
