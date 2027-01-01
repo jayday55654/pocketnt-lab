@@ -909,10 +909,10 @@ public class PocketShellView extends FrameLayout {
                     "terminal", "terminal", 0xFF1E8E6E, 0xFF57D68D));
             pinnedEntries.add(new AppEntry("Task Monitor", "Live device overview",
                     "monitor", "monitor", 0xFF2D6CB5, 0xFF58D7EB));
-            pinnedEntries.add(new AppEntry("Registry / Config",
-                    "Settings and profiles", "registry", "registry",
+            pinnedEntries.add(new AppEntry("Registry",
+                    "Registry / Config Viewer", "registry", "registry",
                     0xFFB5562D, 0xFFFFB05C));
-            pinnedEntries.add(new AppEntry("Setup & Updates", "Checks and M3 gate",
+            pinnedEntries.add(new AppEntry("Setup", "Setup & Checks • M3 gate",
                     "setup", "setup", 0xFF6C5CE7, 0xFFB388FF));
             pinnedEntries.add(new AppEntry("Get Programs", "Curated official pages",
                     "programs", "programs", 0xFFE8613C, 0xFFFFB05C));
@@ -4428,7 +4428,8 @@ public class PocketShellView extends FrameLayout {
                     .append(" cy=").append(Math.round(cy))
                     .append(" start cx=").append(Math.round(startL + sz * 0.5f))
                     .append(" cy=").append(Math.round(cy))
-                    .append(" menu cx=").append(Math.round(menuL + sz * 0.5f));
+                    .append(" menu cx=").append(Math.round(menuL + sz * 0.5f))
+                    .append(" cy=").append(Math.round(cy));
             if (openCount > 0 && winAreaR - winAreaL > dp(36f)) {
                 float gap = dp(4f);
                 float bw = (winAreaR - winAreaL - gap * (openCount - 1))
@@ -6741,9 +6742,6 @@ public class PocketShellView extends FrameLayout {
             c.drawCircle(icx - dp(1f), icy - dp(1f), dp(4.6f), sp);
             c.drawLine(icx + dp(2.6f), icy + dp(2.6f), icx + dp(6f),
                     icy + dp(6f), sp);
-            textEllipsis(c, "Search C: and D: files…", inner.left + dp(24f),
-                    icy + spx(3f), fieldR - inner.left - dp(30f), 9f,
-                    C_DIM2, regular, Paint.Align.LEFT);
             RectF rb = new RectF(fieldR + dp(6f), inner.top,
                     inner.right, inner.top + fieldH);
             drawPillButton(c, rb, searchIndexing ? "Indexing" : "Refresh",
