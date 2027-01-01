@@ -440,10 +440,11 @@ never replayed logs.
   `m3-bionic-bundle.yml` (with the `preloader-16k` job that rebuilds ONLY
   `loader/preloader.c` from `ad1a826e` using NDK r27c and the 16 KB page-size
   link flags, then installs it into the audit tree and ships it as
-  `wine-preloader-16k`) and `scripts/run-m3-device-smoke.sh` exist, but no
-  hardware run has been done and the manual workflow's 35/35 patched-tree audit
-  has not yet been observed here. The published release `.wcp` still ships the
-  4 KB preloader; the bootstrap replacement/bypass fallback is in
+  `wine-preloader-16k`) and `scripts/run-m3-device-smoke.sh` exist; the manual
+  workflow's 35/35 patched-tree audit passed in run `53092395251`
+  (`total=35 pass=35 fail=0`), but no hardware run has been done. The
+  published release `.wcp` still ships the 4 KB preloader; the bootstrap
+  replacement/bypass fallback is in
   `src/translator/README.md`. Neither path has run on a device.
   Dynamic ELFs need Termux libraries via RUNPATH
   `/data/data/com.termux/files/usr/lib` that a stock phone lacks. App sandbox,
