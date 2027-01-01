@@ -412,15 +412,46 @@ run_negative_case() {
   return 0
 }
 
+wait_for_android_services() {
+  local timeout="${1:-120}"
+  for _ in $(seq 1 "$timeout"); do
+    if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | tail -n 1 || true)" = "1" ] &&
+       adb shell service check activity 2>/dev/null | grep -q 'Service activity: found' &&
+       adb shell service check package 2>/dev/null | grep -q 'Service package: found'; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+if ! wait_for_android_services 180; then
+  echo "FAIL: Android activity/package services not ready after boot" >&2
+  capture_artifacts
+  exit 1
+fi
 ss_pid="$(adb shell pidof system_server 2>/dev/null | tr -d '\r' | awk '{print $1}' || true)"
-adb install -r "$APK"
+install_rc=0
+adb install -r "$APK" || install_rc=$?
+if [ "$install_rc" -ne 0 ]; then
+  echo "adb install failed (rc=$install_rc); waiting for Android services and retrying"
+  wait_for_android_services 180 || true
+  adb install -r "$APK"
+fi
 adb shell svc power stayon true || true
 adb shell input keyevent 224 || true
 adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
 adb shell settings put global hide_error_dialogs 1 || true
-adb logcat -c
-adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
+adb logcat -c || true
+wait_for_android_services 120 || true
+start_rc=0
+adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || start_rc=$?
+if [ "$start_rc" -ne 0 ]; then
+  echo "am start failed (rc=$start_rc); waiting for Android services and retrying"
+  wait_for_android_services 180 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
+fi
 for i in $(seq 1 30); do
   status="$(adb logcat -d -s PocketNT:I | grep -E "$PATTERN" | tail -n 1 || true)"
   [ -n "$status" ] && break
@@ -576,6 +607,7 @@ if [ "$alive_result" != "PASS" ]; then
     else
       echo "app process gone without an app crash (emulator memory pressure or system restart); relaunching app and re-checking"
     fi
+    wait_for_android_services 180 || true
     for i in $(seq 1 30); do
       adb shell pm path com.pocketnt.lab > /dev/null 2>&1 && break
       sleep 2
@@ -592,6 +624,18 @@ if [ "$alive_result" != "PASS" ]; then
       esac
       sleep 1
     done
+    if [ -z "$surface_line" ]; then
+      wait_for_android_services 180 || true
+      adb logcat -c || true
+      adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
+      for i in $(seq 1 30); do
+        surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
+        case "$surface_line" in
+          *"surface: PASS"*|*"surface: FAIL"*) break ;;
+        esac
+        sleep 1
+      done
+    fi
     adb logcat -d -s PocketNT:I > "$LOGCAT" || true
     if ! grep -qE 'surface: PASS provider=[a-z0-9_]+ device="[^"]*" size=[0-9]+x[0-9]+ format=[0-9]+ present=[a-z]+ images=[0-9]+ frame=[0-9]+' "$LOGCAT"; then
       capture_artifacts
