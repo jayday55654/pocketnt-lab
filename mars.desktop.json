@@ -1,0 +1,33 @@
+{
+  "brand": "Mars",
+  "mode": "dual-engine-hybrid",
+  "ui": {
+    "theme": "dark-glass",
+    "accent": "#ff5a36",
+    "taskbar_position": "bottom",
+    "show_performance_hud": true
+  },
+  "engines": {
+    "arm64_nt": {
+      "enabled": true,
+      "type": "user-mode-nt-arm64-no-vm",
+      "bin": "${POCKETNT_ARM64_BIN:-}",
+      "description": "Fast path for native Windows ARM64 / ARM64EC / ARM64X apps"
+    },
+    "pc_game_translator": {
+      "enabled": true,
+      "type": "wine-box64-dxvk",
+      "wine_bin": "${MARS_WINE_BIN:-wine}",
+      "box64_bin": "${MARS_BOX64_BIN:-box64}",
+      "dxvk_enabled": true,
+      "vkd3d_enabled": true,
+      "icd_fallback_order": ["turnip", "adreno", "vortek", "system"]
+    }
+  },
+  "runner": {
+    "target_abi": "arm64-v8a",
+    "page_alignment_bytes": 16384,
+    "audio_backend": "aaudio",
+    "input_backend": "android-gamepad-xinput"
+  }
+}
