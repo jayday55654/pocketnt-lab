@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(pocketnt_lab VERSION 0.2.1 LANGUAGES C CXX)
+project(pocketnt_lab VERSION 0.3.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -204,6 +204,9 @@ else()
   add_executable(pocketnt_shader_cache_check tests/host_shader_cache_check.cpp)
   target_link_libraries(pocketnt_shader_cache_check PRIVATE pocketnt_m4)
   add_test(NAME shader_cache_check COMMAND pocketnt_shader_cache_check)
+  add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
+  add_test(NAME runtime_manifest_check
+    COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(pocketnt_ui_model_check tests/host_ui_model_check.cpp)
   target_link_libraries(pocketnt_ui_model_check PRIVATE
     pocketnt_ui pocketnt_path_gate pocketnt_m4)

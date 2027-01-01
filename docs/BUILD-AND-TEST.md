@@ -91,6 +91,15 @@ Tests:
 - `get_programs_check` (80 checks): curated official-URL Get programs manifest
   (including the pinned 7-Zip 25.01 x64 entry and unpinned open-site entries)
   and user-initiated download state machine with SHA-256 verification.
+- `runtime_manifest_check` (62 checks): `config/runtime-manifest.json` /
+  `assets/config/runtime-manifest.json` byte-identical, 3 required parts and 4
+  pinned files (`proton-11.0-3-arm64ec.wcp`, `box64ec.dll`, `wowbox64.dll`,
+  `wine-preloader-16k`) with exact public HTTPS URLs, sizes and SHA-256 pins,
+  no expiring GitHub Actions artifact/API URLs or query strings, optional
+  FEX-2612.1 / DXVK v3.2.1 / VKD3D-Proton v3.2 / SDL3 release-3.4.22 tracked
+  honestly as `tracked_not_downloaded`, and static wiring checks for
+  `RuntimeDownloader.java`, the Setup download/cancel/retry UI, manual SAF
+  `.wcp` fallback, v0.3.0-alpha version bump, and the runtime release workflow.
 - `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
   contract (app-private paths, no `HODLL64`, exact Wow64 registry keys,
   named-pipe permission flags).
@@ -134,11 +143,17 @@ ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
 
 `scripts/build-apk.sh` builds the native targets, compiles
 `app/java/com/pocketnt/lab/PocketntActivity.java` with `javac` + `d8` into
-`classes.dex`, stages `lib/<abi>/*.so`, runs `aapt2`, `zipalign -P 16`, and
-`apksigner` with a debug keystore generated inside the build directory. Build
-outputs are ignored by git. `.github/workflows/release.yml` runs on `v*` tags,
-builds and verifies the arm64-v8a APK, writes `SHA256SUMS.txt`, and creates a
-prerelease with the APK + checksums attached.
+`classes.dex`, stages `lib/<abi>/*.so`, copies `get-programs.json` and
+`runtime-manifest.json` into `assets/config/`, runs `aapt2`, `zipalign -P 16`,
+and `apksigner` with a debug keystore generated inside the build directory.
+Build outputs are ignored by git. `.github/workflows/release.yml` runs on `v*`
+tags, builds and verifies the arm64-v8a APK, writes `SHA256SUMS.txt`, and
+creates a prerelease with the APK + checksums attached.
+`.github/workflows/m3-runtime-release.yml` is a manual workflow that rebuilds
+and verifies the pinned runtime assets (`box64ec.dll`, `wowbox64.dll`,
+`wine-preloader-16k`) and publishes them to the public non-expiring release tag
+`m3-runtime-v1` (used by `config/runtime-manifest.json`; no binary is committed
+or bundled in the app).
 
 `tests/ci-check.sh` checks:
 

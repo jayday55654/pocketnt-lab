@@ -6,11 +6,14 @@ a real Vulkan triangle on screen through a `VK_KHR_android_surface` swapchain,
 runs an offscreen Vulkan triangle in the device probe, emits a machine-readable
 JSON device report, and tests driver selection and fallback paths.
 
-Milestone 1 and Milestone 2 are implemented. The `v0.2.1-alpha` Java shell adds
-real Android functionality (floating multitasking windows including fast File
-Search, real `C:`/SAF `D:` Files with Android "Open with" for non-executables,
-SAF bundle import, 27-program grouped Get Programs catalog with HTTPS downloader
-and SHA-256 verify, pinned shortcuts, own-window tasks, live
+Milestone 1 and Milestone 2 are implemented. The `v0.3.0-alpha` Java shell adds
+real Android functionality (one-tap 3-part Wine + Box64 runtime downloader in
+Setup & Checks with pinned public HTTPS URLs, SHA-256 verification before move,
+and automatic atomic `m3_bootstrap` staging; floating multitasking windows
+including fast File Search, real `C:`/SAF `D:` Files with Android "Open with"
+for non-executables, manual SAF bundle import fallback, 27-program grouped Get
+Programs catalog with HTTPS downloader and SHA-256 verify, pinned shortcuts,
+own-window tasks, live
 gamepad/trackpad/audio/network probes with active/VPN DNS reporting, trackpad
 pointer speed/captured-mouse delta/one-finger-draws controls, self-healing
 shader/runtime cache, RTL mirroring, and a gated M3 launch runner with Launch
@@ -47,9 +50,9 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 
 ## App UI screens (model/UI ready)
 
-**Desktop visual shell (v0.2.1-alpha, native Android Java Views/Canvas):**
+**Desktop visual shell (v0.3.0-alpha, native Android Java Views/Canvas):**
 `PocketShellView.java`, `ShellDialog.java`, `PocketntActivity.java`,
-`ShellFiles.java`, and `ProgramDownloader.java` render the normal non-smoke
+`ShellFiles.java`, `ProgramDownloader.java`, and `RuntimeDownloader.java` render the normal non-smoke
 app launch as a fullscreen landscape shell. A deep navy load splash with an
 original pocketnt-lab emblem fades into a desktop with a procedural
 purple/indigo + magenta/orange wallpaper (no image blobs, no Microsoft or
@@ -70,9 +73,11 @@ filter, sortable Name/Path/Size/Date Modified columns, an objects counter, and
 tap-to-open (launch gated .exe/.msi or Android "Open with" chooser for other
 files). Get Programs is a rounded grouped catalog (Basics, Everyday Tools, Gaming,
 Dev & Coding, Media & Creative, Productivity; 27 official programs, official
-HTTPS pages, no bundled binaries, 7-Zip SHA-256 pinned).
+HTTPS pages, no bundled binaries, 7-Zip SHA-256 pinned). Setup & Checks adds a
+single "Download & Set Up Runtime" strip above its 3-column checks grid for the
+one-tap M3 runtime downloader.
 
-`v0.2.1-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
+`v0.3.0-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
 real-phone behavior still unverified):
 - **Floating multitasking windows:** Files, Setup & Checks, Get Programs,
   Terminal / Console, and Launch Log open as real draggable, resizable,
@@ -91,6 +96,22 @@ real-phone behavior still unverified):
   skipped result), real `ShortcutManager.requestPinShortcut` pinned shortcuts,
   and real `FLAG_ACTIVITY_NEW_DOCUMENT | FLAG_ACTIVITY_MULTIPLE_TASK`
   "Window of its own" document tasks.
+- **One-tap M3 runtime downloader (v0.3.0-alpha):** Setup & Checks has a single
+  "Download & Set Up Runtime" button. `RuntimeDownloader.java` loads
+  `assets/config/runtime-manifest.json` (3 required parts, 4 pinned files:
+  upstream `proton-11.0-3-arm64ec.wcp` plus public release tag `m3-runtime-v1`
+  assets `box64ec.dll`, `wowbox64.dll`, `wine-preloader-16k`). Each file
+  downloads over public HTTPS to app-private `m3-bundle/<name>.part` with live
+  per-file progress %, Cancel and Retry; exact byte size and SHA-256 are
+  checked BEFORE moving the file to its final name. The downloader then writes
+  the strict `m3-box64-wow64.reg` (`box64ec.dll`/`wowbox64.dll`) and
+  automatically runs `libpocketnt_m3_bootstrap.so` (atomic `runtime/` +
+  `prefix/` swap with rollback; replaces the preloader with `wine-preloader-16k`
+  on 16 KB hosts; x86_64 emulator honestly reports the CPU gate skipped).
+  Manual SAF `.wcp` import remains as the offline fallback. No runtime binary
+  is bundled in the APK; optional FEX-2612.1 (4 KB only), DXVK v3.2.1,
+  VKD3D-Proton v3.2 and SDL3 release-3.4.22 are tracked honestly as
+  `tracked_not_downloaded`.
 - **Get Programs:** background HTTPS downloader with redirect handling, live
   progress %, cancel, and SHA-256 + byte-size verification before saving into
   app-private `downloads/`. The pinned 7-Zip 25.01 x64 installer
@@ -159,6 +180,7 @@ backups, thermal guard, controller layouts, and the safe-PR watcher rule.
 | --- | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Turnip loader for `arm64-v8a` (CMake FetchContent) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Linker namespace hooks (submodule of libadrenotools) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
+| Box64 v0.4.6 PE DLLs + `wine-preloader-16k` | public release `m3-runtime-v1` (`.github/workflows/m3-runtime-release.yml`, Box64 commit `585183f5d39a8d19a62ca65f8f7ac8d5acda6703`, preloader source GameNative/proton-wine `ad1a826e`) | One-tap M3 runtime downloader (`config/runtime-manifest.json`) | Pinned by exact size + SHA-256 in the manifest and published on the non-expiring public runtime release tag. Not bundled in the APK. No DLL/WCP is committed. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Standalone Bionic `Bin/FEX` spike | Superseded for Milestone 3 (spike commit `287b5b89`). Not integrated. |
 | Wine (ARM64EC + new WoW64) | GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`) | Planned Milestone 3 runtime | Audited candidate, not integrated. Milestone 3 is Blocked. |
 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Planned D3D11/DXGI PE DLLs | Planned for Milestone 4. Not integrated. Re-check the pin against the Milestone 3 ABI. |
@@ -258,7 +280,7 @@ CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`,
 `m3_bootstrap_check`, `m3_launch_check`, `gpu_compat_check`,
 `input_layer_check`, `m5_readiness_check`, `launch_session_check`,
 `get_programs_check`, `bcn_decode_check`, `mem_budget_check`,
-`shader_cache_check`, `ui_model_check`),
+`shader_cache_check`, `runtime_manifest_check`, `ui_model_check`),
 `check-upstreams-test.py`,
 `arm64-v8a` build, 16 KB LOAD alignment of every `.so`
 and the `arm64-v8a` `pocketnt_probe` binary, APK zip entry 16 KB alignment
@@ -273,7 +295,7 @@ line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
 non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
 `screen-desktop.png`) plus landscape PNG checks, `--es screen splash|start`
 captures `screen-splash.png` and `screen-start.png` from the Java shell with
-non-blank landscape checks, the `v0.2.1-alpha` shell multitasking smoke
+non-blank landscape checks, the `v0.3.0-alpha` shell multitasking smoke
 (floating Files/Setup/Programs/Terminal/Launch Log/File Search windows with
 maximize/restore, drag, resize, minimize/taskbar restore, Task View, Start menu
 All Apps, Trackpad Mouse Mode overlay controls, and

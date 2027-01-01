@@ -87,6 +87,7 @@ fi
 cp "$DEX_DIR/classes.dex" "$STAGE/classes.dex"
 mkdir -p "$STAGE/assets/config"
 cp config/get-programs.json "$STAGE/assets/config/get-programs.json"
+cp config/runtime-manifest.json "$STAGE/assets/config/runtime-manifest.json"
 
 "$BT/aapt2" compile --dir app/res -o "$BUILD_DIR/res.zip"
 "$BT/aapt2" link -o "$BUILD_DIR/unsigned.apk" \

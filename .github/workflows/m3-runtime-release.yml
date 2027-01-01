@@ -1,27 +1,20 @@
 name: M3 Runtime Release
 
-# Builds and publishes the persistent public M3 runtime resources for the
-# One-Tap Install All Resources flow. The app manifest (config/runtime-manifest.json)
-# pins the exact public release asset URLs, sizes and SHA-256 values.
-#
-# Public release assets (tag m3-runtime-v*):
-#   box64ec.dll        Box64 v0.4.6 ARM64EC PE DLL (MIT)
-#   wowbox64.dll       Box64 v0.4.6 WoWBox64 PE DLL (MIT)
-#   wine-preloader-16k 16 KB aligned replacement rebuilt from pinned
-#                      GameNative/proton-wine loader/preloader.c only
-#   SHA256SUMS.txt     SHA-256 checksums of the three files above
-#
-# No binaries are stored in git or in the APK. Milestone 3 stays Blocked until
-# a real ARM64 phone proves x64/i386 .exe stdout runs.
+# Builds the three pinned public M3 runtime parts used by the in-app one-tap
+# downloader (config/runtime-manifest.json) and publishes them as immutable
+# release assets under the non-expiring tag m3-runtime-v1:
+#   box64ec.dll, wowbox64.dll  (Box64 v0.4.6 PE DLLs, ARM64 runner)
+#   wine-preloader-16k         (rebuilt ONLY from loader/preloader.c at
+#                               GameNative/proton-wine ad1a826e with NDK r27c)
+# The third pinned runtime file, proton-11.0-3-arm64ec.wcp, is published by
+# upstream GameNative/proton-wine at tag proton-11.0-3-20261229.
+# Milestone 3 stays Blocked until a real ARM64 phone prints x64/i386 .exe stdout.
 
 on:
-  push:
-    tags:
-      - 'm3-runtime-v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing m3-runtime-v* tag to publish'
+        description: 'Runtime release tag (default m3-runtime-v1)'
         required: true
         default: 'm3-runtime-v1'
         type: string
@@ -30,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pocketnt-m3-runtime-${{ inputs.tag || github.ref_name }}
+  group: m3-runtime-release-${{ inputs.tag || 'm3-runtime-v1' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
       - name: Cache Android NDK r27c
         id: ndk-cache
         uses: actions/cache@v4
@@ -83,11 +77,11 @@ jobs:
             -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
             -o "$out/wine-preloader-16k" "$out/preloader.o"
           chmod 755 "$out/wine-preloader-16k"
-          expected=8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534
-          actual="$(sha256sum "$out/wine-preloader-16k" | awk '{print $1}')"
-          echo "wine-preloader-16k sha256=$actual"
-          test "$actual" = "$expected"
-          sha256sum "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.sha256"
+          sha256sum "$out/wine-preloader-16k"
+          printf '%s  %s\n' \
+            8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534 \
+            "$out/wine-preloader-16k" | sha256sum --check
+          test "$(stat -c '%s' "$out/wine-preloader-16k")" = 28688
       - name: Upload wine-preloader-16k artifact
         uses: actions/upload-artifact@v4
         with:
@@ -105,7 +99,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ca-certificates curl gcc git libc6-dev libzydis-dev \
-            ninja-build python3 xz-utils file
+            ninja-build python3 xz-utils
       - name: Install pinned LLVM-MinGW AArch64
         run: |
           set -euo pipefail
@@ -130,35 +124,38 @@ jobs:
             585183f5d39a8d19a62ca65f8f7ac8d5acda6703
           test "$(git -C "$RUNNER_TEMP/box64-src" rev-parse HEAD)" = \
             585183f5d39a8d19a62ca65f8f7ac8d5acda6703
-      - name: Configure and build Box64 PE DLLs
+      - name: Configure Box64 PE DLLs
         run: |
-          set -euo pipefail
           cmake -S "$RUNNER_TEMP/box64-src" -B "$RUNNER_TEMP/box64-build" \
             -G Ninja \
             -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON \
             -DARM64EC=ON -DWOW64=ON \
             -DCMAKE_BUILD_TYPE=Release
+      - name: Build box64ec and wowbox64
+        run: |
           cmake --build "$RUNNER_TEMP/box64-build" \
             --target box64ec wowbox64 -j"$(nproc)"
-      - name: Verify PE DLLs and stage files
+      - name: Verify pinned Box64 DLL hashes and sizes
         run: |
           set -euo pipefail
-          box64ec="$RUNNER_TEMP/box64-build/box64ec-prefix/src/box64ec-build/box64ec.dll"
-          wowbox64="$RUNNER_TEMP/box64-build/wowbox64-prefix/src/wowbox64-build/wowbox64.dll"
-          test -f "$box64ec"
-          test -f "$wowbox64"
-          out="$RUNNER_TEMP/runtime-box64-pe"
+          out="$RUNNER_TEMP/runtime-box64"
           mkdir -p "$out"
-          cp "$box64ec" "$out/box64ec.dll"
-          cp "$wowbox64" "$out/wowbox64.dll"
-          file "$out/box64ec.dll" "$out/wowbox64.dll"
-          sha256sum "$out/box64ec.dll" "$out/wowbox64.dll" | tee "$out/sha256.txt"
-          ls -l "$out/box64ec.dll" "$out/wowbox64.dll"
-      - name: Upload Box64 PE DLL artifacts
+          cp "$RUNNER_TEMP/box64-build/box64ec-prefix/src/box64ec-build/box64ec.dll" "$out/box64ec.dll"
+          cp "$RUNNER_TEMP/box64-build/wowbox64-prefix/src/wowbox64-build/wowbox64.dll" "$out/wowbox64.dll"
+          printf '%s  %s\n' \
+            2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110 \
+            "$out/box64ec.dll" | sha256sum --check
+          printf '%s  %s\n' \
+            a65bb937679883bc3f3ccfed8dad3c885afd334f7ebb398feced2094400cb170 \
+            "$out/wowbox64.dll" | sha256sum --check
+          test "$(stat -c '%s' "$out/box64ec.dll")" = 5315584
+          test "$(stat -c '%s' "$out/wowbox64.dll")" = 4707328
+          ls -l "$out"
+      - name: Upload runtime Box64 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: runtime-box64-pe-dlls
-          path: ${{ runner.temp }}/runtime-box64-pe
+          name: runtime-box64-v0.4.6-pe-dlls
+          path: ${{ runner.temp }}/runtime-box64
           retention-days: 7
           if-no-files-found: error
 
@@ -167,65 +164,66 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Download built artifacts
+      - name: Download preloader-16k artifact
         uses: actions/download-artifact@v4
         with:
-          path: ${{ runner.temp }}/runtime-dist
-      - name: Stage runtime assets and checksums
+          name: runtime-wine-preloader-16k
+          path: dist/preloader
+      - name: Download Box64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: runtime-box64-v0.4.6-pe-dlls
+          path: dist/box64
+      - name: Stage pinned runtime assets and verify
         run: |
           set -euo pipefail
-          src="$RUNNER_TEMP/runtime-dist"
-          dist="$RUNNER_TEMP/runtime-release"
-          mkdir -p "$dist"
-          cp "$src/runtime-box64-pe-dlls/box64ec.dll" "$dist/box64ec.dll"
-          cp "$src/runtime-box64-pe-dlls/wowbox64.dll" "$dist/wowbox64.dll"
-          cp "$src/runtime-wine-preloader-16k/wine-preloader-16k" "$dist/wine-preloader-16k"
-          chmod 755 "$dist/wine-preloader-16k"
-          test "$(sha256sum "$dist/wine-preloader-16k" | awk '{print $1}')" = \
-            8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534
-          file "$dist/box64ec.dll" "$dist/wowbox64.dll" "$dist/wine-preloader-16k"
-          (
-            cd "$dist"
-            sha256sum box64ec.dll wowbox64.dll wine-preloader-16k > SHA256SUMS.txt
-            cat SHA256SUMS.txt
-            sha256sum --check SHA256SUMS.txt
-          )
-          ls -l "$dist"
-      - name: Create or update public runtime release
+          mkdir -p dist/assets
+          cp dist/preloader/wine-preloader-16k dist/assets/wine-preloader-16k
+          cp dist/box64/box64ec.dll dist/assets/box64ec.dll
+          cp dist/box64/wowbox64.dll dist/assets/wowbox64.dll
+          chmod 755 dist/assets/wine-preloader-16k
+          cd dist/assets
+          test "$(stat -c '%s' box64ec.dll)" = 5315584
+          test "$(stat -c '%s' wowbox64.dll)" = 4707328
+          test "$(stat -c '%s' wine-preloader-16k)" = 28688
+          sha256sum box64ec.dll wowbox64.dll wine-preloader-16k | tee SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          ls -l
+      - name: Publish persistent public runtime release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          RUNTIME_TAG: ${{ inputs.tag || 'm3-runtime-v1' }}
         run: |
           set -euo pipefail
-          tag="$RELEASE_TAG"
-          dist="$RUNNER_TEMP/runtime-release"
-          notes="Persistent public M3 runtime resources (${tag}) for the PocketNT Lab One-Tap Install All Resources flow.
+          tag="$RUNTIME_TAG"
+          dir=dist/assets
+          notes="Public M3 runtime assets for the PocketNT Lab one-tap downloader (config/runtime-manifest.json). This is a runtime dependency release, not an app release.
 
-          - box64ec.dll and wowbox64.dll: CI-built from Box64 v0.4.6 (MIT), commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703.
-          - wine-preloader-16k: 16 KB aligned replacement rebuilt in CI from pinned GameNative/proton-wine loader/preloader.c only (commit ad1a826e2c9932c0a4478450ffecf8ba79245e52).
-          - SHA256SUMS.txt: SHA-256 checksums for the three files above.
-          - The Wine bundle proton-11.0-3-arm64ec.wcp is not mirrored here; the app downloads it from the official GameNative/proton-wine release.
-          - No binaries are committed to git or bundled in the APK. Milestone 3 stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout."
+          - Tag: ${tag}
+          - Files: box64ec.dll (Box64 v0.4.6 PE DLL), wowbox64.dll (Box64 v0.4.6 WoWBox64 PE DLL), wine-preloader-16k (16 KB LOAD alignment, rebuilt from GameNative/proton-wine loader/preloader.c only with NDK r27c)
+          - SHA-256: see SHA256SUMS.txt. The app refuses any file whose size or SHA-256 does not match the manifest.
+          - Built from pinned upstreams: ptitSeb/box64 v0.4.6 commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703; GameNative/proton-wine commit ad1a826e2c9932c0a4478450ffecf8ba79245e52; LLVM-MinGW llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64.
+          - The Wine runtime file proton-11.0-3-arm64ec.wcp is hosted upstream by GameNative/proton-wine at tag proton-11.0-3-20261229.
+          - Milestone 3 stays Blocked until a real ARM64 phone prints x64/i386 .exe stdout; this release does not claim Wine execution works."
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" \
-              "$dist/box64ec.dll" "$dist/wowbox64.dll" \
-              "$dist/wine-preloader-16k" "$dist/SHA256SUMS.txt" --clobber
-            gh release edit "$tag" --title "M3 runtime resources ${tag}" --notes "$notes" --prerelease
+            gh release upload "$tag" "$dir/box64ec.dll" "$dir/wowbox64.dll" \
+              "$dir/wine-preloader-16k" "$dir/SHA256SUMS.txt" --clobber
+            gh release edit "$tag" --title "M3 runtime ${tag}" --notes "$notes" --latest=false
           else
-            gh release create "$tag" \
-              "$dist/box64ec.dll" "$dist/wowbox64.dll" \
-              "$dist/wine-preloader-16k" "$dist/SHA256SUMS.txt" \
-              --title "M3 runtime resources ${tag}" \
+            gh release create "$tag" "$dir/box64ec.dll" "$dir/wowbox64.dll" \
+              "$dir/wine-preloader-16k" "$dir/SHA256SUMS.txt" \
+              --title "M3 runtime ${tag}" \
               --notes "$notes" \
-              --prerelease \
-              --verify-tag
+              --target main \
+              --latest=false
           fi
       - name: Verify public HTTP 200 without auth and checksum match
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RUNTIME_TAG: ${{ inputs.tag || 'm3-runtime-v1' }}
         run: |
           set -euo pipefail
-          tag="$RELEASE_TAG"
+          tag="$RUNTIME_TAG"
           base="https://github.com/jayday55654/pocketnt-lab/releases/download/${tag}"
           sleep 4
           for f in box64ec.dll wowbox64.dll wine-preloader-16k SHA256SUMS.txt; do

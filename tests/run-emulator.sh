@@ -558,7 +558,7 @@ parse_rect() {
 }
 
 setup_launchlog_xy() {
-  local rect="$1" d="$2" rx ry rw rh innerl innert innerr innerb gap colw rowgap rowh celll cellr bw bx by minrow
+  local rect="$1" d="$2" rx ry rw rh innerl innert innerr innerb gap colw rowgap rowh celll cellr bw bh pad bgap btnl bx by minrow gridtop celltop
   parse_rect "$rect"
   rx=$RX
   ry=$RY
@@ -569,16 +569,24 @@ setup_launchlog_xy() {
   innert=$((ry + $(px_dp 30 "$d") + $(px_dp 2 "$d") + $(px_dp 8 "$d")))
   innerr=$((rx + rw - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
   innerb=$((ry + rh - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
+  # v0.3.0-alpha Setup & Checks: runtime downloader strip (40dp + 6dp gap)
+  # above a 3-column x 5-row grid; last cell of column 3 is a 2x2 button grid.
+  gridtop=$((innert + $(px_dp 40 "$d") + $(px_dp 6 "$d")))
   colw=$(((innerr - innerl - 2 * gap) / 3))
   rowgap=$(px_dp 4 "$d")
-  rowh=$(((innerb - innert - 5 * rowgap) / 6))
+  rowh=$(((innerb - gridtop - 4 * rowgap) / 5))
   minrow=$(px_dp 34 "$d")
   [ "$rowh" -lt "$minrow" ] && rowh=$minrow
+  pad=$(px_dp 5 "$d")
+  bgap=$(px_dp 3 "$d")
+  bh=$(((rowh - 2 * pad - bgap) / 2))
+  bw=$(((colw - 2 * pad - bgap) / 2))
   celll=$((innerl + 2 * (colw + gap)))
   cellr=$((celll + colw))
-  bw=$(((cellr - celll - $(px_dp 12 "$d") - $(px_dp 5 "$d")) / 2))
-  bx=$((cellr - $(px_dp 6 "$d") - bw / 2))
-  by=$((innert + 4 * (rowh + rowgap) + rowh / 2))
+  celltop=$((gridtop + 4 * (rowh + rowgap)))
+  btnl=$((cellr - pad - bw))
+  bx=$((btnl + bw / 2))
+  by=$((celltop + rowh / 2 - bh / 2 - bgap / 2))
   printf '%s %s\n' "$bx" "$by"
 }
 

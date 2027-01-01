@@ -650,6 +650,13 @@ int pocketnt_m3_bootstrap_stage(const char* data_dir, const char* bundle_dir,
     return fail_stage(POCKETNT_M3_ERR_IO, "copy reg file failed: " + why);
   }
 
+  std::string reg_path;
+  std::string reg_old;
+  if (!join_path(prefix_dir, POCKETNT_M3_BUNDLE_REG, &reg_path) ||
+      !join_path(prefix_dir, ".reg.old" + suffix, &reg_old)) {
+    return fail_stage(POCKETNT_M3_ERR_ARG, "reg path is too long");
+  }
+  remove_tree(reg_old);
   struct stat lst {};
   bool had_runtime = lstat(runtime_dir.c_str(), &lst) == 0;
   if (had_runtime) {
@@ -663,18 +670,28 @@ int pocketnt_m3_bootstrap_stage(const char* data_dir, const char* bundle_dir,
     return fail_stage(POCKETNT_M3_ERR_IO,
                       "cannot install staged runtime directory");
   }
-  if (had_runtime) remove_tree(old_dir);
 
-  std::string reg_path;
-  if (!join_path(prefix_dir, POCKETNT_M3_BUNDLE_REG, &reg_path)) {
-    unlink(reg_tmp.c_str());
-    return set_error(report, POCKETNT_M3_ERR_ARG, "reg path is too long");
+  // Install prefix registry atomically. If the reg swap fails, roll back both
+  // the reg backup and the freshly swapped runtime directory.
+  auto rollback_runtime = [&]() {
+    remove_tree(runtime_dir);
+    if (had_runtime) rename(old_dir.c_str(), runtime_dir.c_str());
+  };
+  struct stat reg_lst {};
+  bool had_reg = lstat(reg_path.c_str(), &reg_lst) == 0;
+  if (had_reg && rename(reg_path.c_str(), reg_old.c_str()) != 0) {
+    rollback_runtime();
+    return fail_stage(POCKETNT_M3_ERR_IO,
+                      "cannot backup existing reg file");
   }
   if (rename(reg_tmp.c_str(), reg_path.c_str()) != 0) {
-    unlink(reg_tmp.c_str());
-    return set_error(report, POCKETNT_M3_ERR_IO,
-                     "cannot install staged reg file");
+    if (had_reg) rename(reg_old.c_str(), reg_path.c_str());
+    rollback_runtime();
+    return fail_stage(POCKETNT_M3_ERR_IO,
+                      "cannot install staged reg file");
   }
+  if (had_reg) remove_tree(reg_old);
+  if (had_runtime) remove_tree(old_dir);
 
   copy_text(report->runtime_dir, sizeof(report->runtime_dir), runtime_dir);
   copy_text(report->prefix_dir, sizeof(report->prefix_dir), prefix_dir);

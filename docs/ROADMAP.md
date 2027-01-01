@@ -59,7 +59,15 @@ tags were verified through the GitHub API on 2026-12-31.
    `src/m5/launch_session.*` (compiled/wired, pending real ARM64 phone test):
    it requires the app-private bundle/runtime/prefix, shows a Setup prompt
    when missing, and spawns only an app-private `.exe` on ARM64 with a passing
-   CPU gate.
+   CPU gate. v0.3.0-alpha adds a one-tap 3-part runtime downloader in Setup &
+   Checks (`config/runtime-manifest.json`): upstream `proton-11.0-3-arm64ec.wcp`
+   plus public `m3-runtime-v1` release assets `box64ec.dll`, `wowbox64.dll`
+   and `wine-preloader-16k`, each pinned by exact byte size and SHA-256,
+   verified on a `.part` file before moving, then staged automatically through
+   `src/m3-bootstrap/` (atomic `runtime/` + `prefix/` swap with rollback and
+   16 KB preloader replacement). Manual SAF `.wcp` import stays as an offline
+   fallback. The runtime assets are published publicly, not bundled; M3 stays
+   Blocked until a real ARM64 phone prints `.exe` stdout.
 2. **Pluggable CPU translators.** Box64 v0.4.6 (`box64ec.dll` +
    `wowbox64.dll`, MIT) is the primary 16 KB-capable target. FEX-2612.1
    (`libarm64ecfex.dll` + `libwow64fex.dll`, MIT) is an optional fast backend on

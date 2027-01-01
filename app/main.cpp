@@ -405,7 +405,7 @@ void fill_ui_device(android_app* app, State* st) {
   d.battery_pct = -1;
   d.thermal_status = -1;
   d.network_state = -1;
-  copy_text(d.app_version, sizeof(d.app_version), "0.2.1-alpha");
+  copy_text(d.app_version, sizeof(d.app_version), "0.3.0-alpha");
   if (app && app->activity) {
     pocketnt_ui_android_fill_runtime(app->activity, &d);
     pocketnt_ui_android_fill_insets(app->activity, &d);
@@ -1060,7 +1060,7 @@ Java_com_pocketnt_lab_PocketntActivity_nativeShellInfo(JNIEnv* env, jclass) {
     return env ? env->NewStringUTF(buf) : nullptr;
   }
   if (st->ui) pocketnt_ui_refresh_live_checks(st->ui);
-  shell_kv(buf, sizeof(buf), &off, "version", "0.2.1-alpha");
+  shell_kv(buf, sizeof(buf), &off, "version", "0.3.0-alpha");
   shell_kv(buf, sizeof(buf), &off, "abi", pocketnt_vk_abi_name());
   shell_kv_int(buf, sizeof(buf), &off, "bits", pocketnt_vk_abi_bits());
   shell_kv_int(buf, sizeof(buf), &off, "page", st->caps.host_page_bytes);

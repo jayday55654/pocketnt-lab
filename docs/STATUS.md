@@ -31,6 +31,31 @@ audio stub, network readiness, and input state; there is no live Oboe/SDL3
 audio or controller connection yet. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
 is independent of the translator.
 
+**v0.3.0-alpha one-tap runtime downloader (M3 still Blocked):** Setup & Checks
+has a single "Download & Set Up Runtime" button wired to
+`RuntimeDownloader.java`. It reads `assets/config/runtime-manifest.json`
+(byte-identical to `config/runtime-manifest.json`), which pins 3 required parts
+/ 4 files with exact public HTTPS URLs, byte sizes and SHA-256:
+`proton-11.0-3-arm64ec.wcp` (upstream GameNative/proton-wine tag
+`proton-11.0-3-20261229`, 119,112,401 B) plus `box64ec.dll` (5,315,584 B),
+`wowbox64.dll` (4,707,328 B) and `wine-preloader-16k` (28,688 B) from public
+release tag `m3-runtime-v1` (published by
+`.github/workflows/m3-runtime-release.yml`, no login-gated or expiring artifact
+URLs). Downloads run in the background to app-private `m3-bundle/<name>.part`
+with live per-file progress %, cancel and retry; size and SHA-256 are checked
+BEFORE moving to the final name. The downloader writes the strict
+`m3-box64-wow64.reg` (`box64ec.dll` + `wowbox64.dll`) and automatically calls
+`libpocketnt_m3_bootstrap.so`, which extracts and swaps `m3/runtime/` and
+`m3/prefix/` atomically with rollback on failure and installs
+`wine-preloader-16k` on 16 KB hosts. Manual SAF `.wcp` import stays as the
+offline fallback. Optional FEX-2612.1 (4 KB only), DXVK v3.2.1,
+VKD3D-Proton v3.2 and SDL3 release-3.4.22 are listed honestly as
+`tracked_not_downloaded` (no fake sizes or SHA pins). On the x86_64 emulator
+the CPU gate is n/a, so bootstrap stays skipped and reports that honestly; no
+binary is bundled in the APK and no `.exe` stdout is claimed. Host
+`runtime_manifest_check` passes 62 checks. M3 remains **Blocked** until a real
+ARM64 phone prints x64/i386 `.exe` stdout.
+
 ## What Milestone 2 does
 
 Milestone 2 detects the GPU family at runtime, tries ICDs in order, loads a user
@@ -45,7 +70,7 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 | --- | --- | --- |
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Used by `arm64-v8a` build (FetchContent in `CMakeLists.txt`). Upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Pulled by libadrenotools as a submodule. Upstream HEAD on 2026-12-31. |
-| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm` and uploads artifacts only. No Box64 code or DLL is committed. |
+| Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm`. `v0.3.0-alpha` adds `.github/workflows/m3-runtime-release.yml`, which rebuilds and verifies the exact pinned Box64 DLLs and `wine-preloader-16k` and publishes them as public, non-expiring release assets under tag `m3-runtime-v1` (no Actions artifact URLs). `config/runtime-manifest.json` pins all required runtime files by exact size + SHA-256 for the in-app downloader. No Box64 code or DLL is committed or bundled in the APK. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Bionic candidate: GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`), LGPL-2.1-or-later (fork; GitHub reports NOASSERTION). Linux ARM64 CI reference: Hangover `hangover-12.0-rc3` (`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`) | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). Candidate audited, not integrated; no committed binaries. NDK r27d + bylaws LLVM-MinGW 20250920 + Termux sysroot build; `wineandroid.drv` disabled; release `.wcp` verified (`proton-11.0-3-arm64ec.wcp` 119,112,401 B) but ships no CPU translator DLLs. Linux ARM64 CI smoke host: Hangover Wine submodule `4ddf1ba125d126a583e064172e1c114a3f0e6de0`. Details in `src/translator/README.md`. |
 | DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
@@ -333,6 +358,26 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
 - Ergonomics: `.exe`/`.msi` installer launcher, shortcut creation, Wine prefix
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
+
+## Visual shell v0.3.0-alpha (native Android Java)
+
+`v0.3.0-alpha` (versionCode 5) adds the one-tap 3-part M3 runtime downloader
+while keeping all `v0.2.1-alpha` shell features intact (original code only,
+zero PocketNT GPL-3.0 code, zero Microsoft/Windows icons or binaries):
+- **Runtime downloader:** Setup & Checks shows a full-width "Download & Set Up
+  Runtime" strip (with live per-file progress %, Cancel and Retry) above a
+  3-column x 5-row checks grid; the download/cancel/retry actions are
+  `setup_runtime_download` / `setup_runtime_cancel`. Required files use only
+  pinned public HTTPS release URLs from `config/runtime-manifest.json`; strict
+  size + SHA-256 on `.part` before move; automatic `m3_bootstrap` atomic
+  staging with rollback and 16 KB `wine-preloader-16k` replacement; manual
+  SAF `.wcp` import fallback unchanged. Optional M4/M5 resources tracked
+  honestly and not downloaded.
+- **Catalog and labels:** Get Programs status wording now shows "Not
+  installed" / "Downloading %" / "Installed • Ready to run"; Start menu
+  entries renamed "Setup & Checks" and "Cleanup / Cache Repair".
+- **Blocked:** M3 stays Blocked until a real ARM64 phone proves x64/i386
+  `.exe` stdout; x86_64 emulator reports CPU gate n/a and bootstrap skipped.
 
 ## Visual shell v0.2.1-alpha (native Android Java)
 
@@ -674,7 +719,7 @@ CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `input_layer_check` 46 checks, `m5_readiness_check` 49 checks,
 `launch_session_check` 61 checks, `get_programs_check` 80 checks,
 `bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
-`ui_model_check` 239 checks),
+`runtime_manifest_check` 62 checks, `ui_model_check` 239 checks),
 `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored

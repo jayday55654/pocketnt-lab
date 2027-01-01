@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "version": "1",
+  "note": "Pinned M3 runtime downloader manifest for one-tap setup. All required files use public, non-expiring HTTPS release URLs with exact byte size and SHA-256. The app verifies size and SHA-256 of each .part file BEFORE moving it into app-private m3-bundle/ and before libpocketnt_m3_bootstrap.so extracts runtime/ and prefix/. No binary is bundled in the APK or committed to this repository. Optional M4/M5 resources are tracked honestly and are not downloaded. Milestone 3 stays Blocked until a real ARM64 phone prints x64/i386 .exe stdout.",
+  "required": [
+    {
+      "id": "proton-wcp",
+      "name": "Wine 11.0-3 ARM64EC runtime (.wcp)",
+      "hosts": "4 KB and 16 KB",
+      "required_on_16k": true,
+      "files": [
+        {
+          "name": "proton-11.0-3-arm64ec.wcp",
+          "url": "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261229/proton-11.0-3-arm64ec.wcp",
+          "size_bytes": 119112401,
+          "sha256": "2c4ac9a76fea23798b531db64ba3bfab97496afbc8e83af296a56847b5c2b9bc",
+          "upstream": "GameNative/proton-wine tag proton-11.0-3-20261229 (commit ad1a826e2c9932c0a4478450ffecf8ba79245e52)",
+          "license": "LGPL-2.1-or-later"
+        }
+      ]
+    },
+    {
+      "id": "box64-pe",
+      "name": "Box64 v0.4.6 PE DLLs (box64ec.dll + wowbox64.dll)",
+      "hosts": "4 KB and 16 KB",
+      "required_on_16k": true,
+      "files": [
+        {
+          "name": "box64ec.dll",
+          "url": "https://github.com/jayday55654/pocketnt-lab/releases/download/m3-runtime-v1/box64ec.dll",
+          "size_bytes": 5315584,
+          "sha256": "2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110",
+          "upstream": "ptitSeb/box64 tag v0.4.6 (commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703), built with LLVM-MinGW llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64",
+          "license": "MIT"
+        },
+        {
+          "name": "wowbox64.dll",
+          "url": "https://github.com/jayday55654/pocketnt-lab/releases/download/m3-runtime-v1/wowbox64.dll",
+          "size_bytes": 4707328,
+          "sha256": "a65bb937679883bc3f3ccfed8dad3c885afd334f7ebb398feced2094400cb170",
+          "upstream": "ptitSeb/box64 tag v0.4.6 (commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703), built with LLVM-MinGW llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64",
+          "license": "MIT"
+        }
+      ]
+    },
+    {
+      "id": "wine-preloader-16k",
+      "name": "wine-preloader-16k (16 KB LOAD alignment)",
+      "hosts": "16 KB phones; pinned on all hosts and applied on 16 KB page size",
+      "required_on_16k": true,
+      "files": [
+        {
+          "name": "wine-preloader-16k",
+          "url": "https://github.com/jayday55654/pocketnt-lab/releases/download/m3-runtime-v1/wine-preloader-16k",
+          "size_bytes": 28688,
+          "sha256": "8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534",
+          "upstream": "GameNative/proton-wine ad1a826e2c9932c0a4478450ffecf8ba79245e52 loader/preloader.c only, rebuilt with NDK r27c and 16 KB max/common page size",
+          "license": "LGPL-2.1-or-later"
+        }
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "id": "fex",
+      "name": "FEX-2612.1",
+      "role": "Optional secondary 4 KB-kernel translator backend (not used on 16 KB)",
+      "tag": "FEX-2612.1",
+      "url": "https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612.1",
+      "size_bytes": 0,
+      "sha256": "",
+      "status": "tracked_not_downloaded",
+      "note": "Advisory only. Not integrated and not offered by the one-tap downloader. FEX supports 4 KB host pages only."
+    },
+    {
+      "id": "dxvk",
+      "name": "DXVK v3.2.1",
+      "role": "M4 D3D9/D3D10/D3D11 to Vulkan translation (host-tested helpers only)",
+      "tag": "v3.2.1",
+      "url": "https://github.com/doitsujin/dxvk/releases/tag/v3.2.1",
+      "size_bytes": 0,
+      "sha256": "",
+      "status": "tracked_not_downloaded",
+      "note": "Advisory only. No DXVK binary is bundled, downloaded or integrated yet."
+    },
+    {
+      "id": "vkd3d-proton",
+      "name": "VKD3D-Proton v3.2",
+      "role": "M4 D3D12 to Vulkan translation (not integrated)",
+      "tag": "v3.2",
+      "url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2",
+      "size_bytes": 0,
+      "sha256": "",
+      "status": "tracked_not_downloaded",
+      "note": "Advisory only. No VKD3D-Proton binary is bundled, downloaded or integrated yet."
+    },
+    {
+      "id": "sdl3",
+      "name": "SDL3 release-3.4.22",
+      "role": "M5 controller, hotplug, IME and audio tracking (not integrated)",
+      "tag": "release-3.4.22",
+      "url": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22",
+      "size_bytes": 0,
+      "sha256": "",
+      "status": "tracked_not_downloaded",
+      "note": "Advisory only. No SDL3 binary is bundled, downloaded or integrated yet."
+    }
+  ]
+}

@@ -1,0 +1,221 @@
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+int checks = 0;
+int failures = 0;
+void check(bool ok, const char* name) {
+  ++checks;
+  if (!ok) {
+    std::fprintf(stderr, "FAIL: %s\n", name);
+    ++failures;
+  }
+}
+
+std::string read_file(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+bool has(const std::string& s, const std::string& needle) {
+  return s.find(needle) != std::string::npos;
+}
+
+int count_occ(const std::string& s, const std::string& needle) {
+  int n = 0;
+  size_t pos = 0;
+  while ((pos = s.find(needle, pos)) != std::string::npos) {
+    ++n;
+    pos += needle.size();
+  }
+  return n;
+}
+
+bool is_hex_sha(const std::string& s) {
+  if (s.size() != 64) return false;
+  for (char c : s) {
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+  }
+  return true;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  const char* source_dir = argc > 1 ? argv[1] : ".";
+  std::string root = source_dir;
+  std::string json = read_file(root + "/config/runtime-manifest.json");
+  check(!json.empty(), "runtime manifest exists");
+  check(has(json, "\"schema\": 1"), "runtime manifest schema 1");
+  check(has(json, "\"required\": ["), "runtime manifest has required parts");
+  check(has(json, "\"optional\": ["), "runtime manifest has optional resources");
+  check(json.find("http://") == std::string::npos,
+        "runtime manifest has no plain HTTP");
+
+  // No expiring or login-gated GitHub Actions artifact / API URLs.
+  check(json.find("actions/artifacts") == std::string::npos,
+        "no GitHub Actions artifact URLs");
+  check(json.find("api.github.com") == std::string::npos,
+        "no GitHub API URLs");
+  check(json.find("actions/runs") == std::string::npos,
+        "no workflow run URLs");
+  check(json.find("?") == std::string::npos,
+        "no query-string expiring URLs");
+
+  // Three required parts, four pinned files, exact size + SHA-256 pins.
+  check(count_occ(json, "\"required_on_16k\": true") == 3,
+        "three required parts pinned for 16 KB hosts");
+  check(count_occ(json, "\"size_bytes\": 0") == 4,
+        "four optional resources tracked without fake sizes");
+  check(count_occ(json, "\"status\": \"tracked_not_downloaded\"") == 4,
+        "optional resources marked tracked_not_downloaded");
+
+  const struct {
+    const char* name;
+    const char* url;
+    const char* sha;
+    const char* size;
+  } pins[] = {
+      {"proton-11.0-3-arm64ec.wcp",
+       "https://github.com/GameNative/proton-wine/releases/download/"
+       "proton-11.0-3-20261229/proton-11.0-3-arm64ec.wcp",
+       "2c4ac9a76fea23798b531db64ba3bfab97496afbc8e83af296a56847b5c2b9bc",
+       "\"size_bytes\": 119112401"},
+      {"box64ec.dll",
+       "https://github.com/jayday55654/pocketnt-lab/releases/download/"
+       "m3-runtime-v1/box64ec.dll",
+       "2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110",
+       "\"size_bytes\": 5315584"},
+      {"wowbox64.dll",
+       "https://github.com/jayday55654/pocketnt-lab/releases/download/"
+       "m3-runtime-v1/wowbox64.dll",
+       "a65bb937679883bc3f3ccfed8dad3c885afd334f7ebb398feced2094400cb170",
+       "\"size_bytes\": 4707328"},
+      {"wine-preloader-16k",
+       "https://github.com/jayday55654/pocketnt-lab/releases/download/"
+       "m3-runtime-v1/wine-preloader-16k",
+       "8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534",
+       "\"size_bytes\": 28688"},
+  };
+  for (const auto& p : pins) {
+    std::string name_frag = std::string("\"name\": \"") + p.name + "\"";
+    check(has(json, name_frag), p.name);
+    check(has(json, p.url), "pinned public HTTPS URL");
+    check(has(json, std::string("\"sha256\": \"") + p.sha + "\""),
+          "pinned SHA-256");
+    check(has(json, p.size), "pinned exact byte size");
+    check(is_hex_sha(p.sha), "pin is 64 lowercase hex");
+  }
+  check(has(json, "\"id\": \"box64-pe\""),
+        "Box64 PE part present");
+  check(has(json, "\"id\": \"wine-preloader-16k\""),
+        "preloader part present");
+  check(has(json, "\"id\": \"proton-wcp\""), "Proton .wcp part present");
+
+  // Every non-empty sha256 field in the manifest is a valid 64-hex pin.
+  int valid_shas = 0;
+  size_t pos = 0;
+  const std::string key = "\"sha256\": \"";
+  while ((pos = json.find(key, pos)) != std::string::npos) {
+    pos += key.size();
+    size_t end = json.find('"', pos);
+    if (end == std::string::npos) break;
+    std::string val = json.substr(pos, end - pos);
+    if (!val.empty() && is_hex_sha(val)) ++valid_shas;
+    pos = end + 1;
+  }
+  check(valid_shas == 4, "four required files carry valid SHA-256 pins");
+
+  // Optional/M4/M5 resources tracked honestly.
+  check(has(json, "FEX-2612.1") &&
+            has(json, "https://github.com/FEX-Emu/FEX/releases/tag/FEX-2612.1"),
+        "FEX-2612.1 tracked honestly");
+  check(has(json, "DXVK v3.2.1") &&
+            has(json, "https://github.com/doitsujin/dxvk/releases/tag/v3.2.1"),
+        "DXVK v3.2.1 tracked honestly");
+  check(has(json, "VKD3D-Proton v3.2") &&
+            has(json, "https://github.com/HansKristian-Work/vkd3d-proton/"
+                      "releases/tag/v3.2"),
+        "VKD3D-Proton v3.2 tracked honestly");
+  check(has(json, "SDL3 release-3.4.22") &&
+            has(json, "https://github.com/libsdl-org/SDL/releases/tag/"
+                      "release-3.4.22"),
+        "SDL3 release-3.4.22 tracked honestly");
+
+  // assets copy is byte-identical to config manifest.
+  std::string assets_json =
+      read_file(root + "/assets/config/runtime-manifest.json");
+  check(!assets_json.empty(), "assets runtime manifest exists");
+  check(assets_json == json, "assets runtime manifest matches config");
+
+  // Build script stages the runtime manifest into the APK assets.
+  std::string build_sh = read_file(root + "/scripts/build-apk.sh");
+  check(has(build_sh, "config/runtime-manifest.json") &&
+            has(build_sh, "assets/config/runtime-manifest.json"),
+        "build-apk stages runtime-manifest.json");
+
+  // Downloader source: HTTPS, .part verify-before-move, strict reg, no HODLL64.
+  std::string dl =
+      read_file(root + "/app/java/com/pocketnt/lab/RuntimeDownloader.java");
+  check(!dl.empty(), "RuntimeDownloader.java exists");
+  check(has(dl, "config/runtime-manifest.json"),
+        "downloader reads runtime manifest asset");
+  check(has(dl, "m3-bundle"), "downloader targets app-private m3-bundle");
+  check(has(dl, "\".part\""), "downloader uses .part file");
+  check(has(dl, "M3-box64-wow64.reg") ||
+            has(dl, "m3-box64-wow64.reg"),
+        "downloader writes strict reg file");
+  check(has(dl, "box64ec.dll") && has(dl, "wowbox64.dll"),
+        "reg maps both Box64 PE DLLs");
+  check(!has(dl, "HODLL64"), "downloader has no HODLL64");
+  check(has(dl, "sha256") && has(dl, "renameTo"),
+        "downloader verifies SHA-256 before moving");
+  check(has(dl, "cancel"), "downloader supports cancel");
+
+  // UI wiring: single Download & Set Up Runtime button, cancel/retry, setup.
+  std::string ui =
+      read_file(root + "/app/java/com/pocketnt/lab/PocketShellView.java");
+  check(has(ui, "Download & Set Up Runtime"),
+        "Setup has one Download & Set Up Runtime button");
+  check(has(ui, "setup_runtime_download") &&
+            has(ui, "setup_runtime_cancel"),
+        "Setup runtime download/cancel hits wired");
+  check(has(ui, "Retry Download & Setup"),
+        "Setup shows retry after error/cancel");
+  check(has(ui, "RuntimeDownloader.loadManifest") &&
+            has(ui, "startRuntimeBootstrap") &&
+            has(ui, "runM3Bootstrap"),
+        "downloader automatically runs m3_bootstrap");
+  check(has(ui, "startSafImport") &&
+            has(ui, "Import .wcp"),
+        "manual SAF .wcp import fallback kept");
+
+  // Version bump and release/runtime workflow wiring.
+  std::string manifest = read_file(root + "/app/AndroidManifest.xml");
+  check(has(manifest, "android:versionCode=\"5\"") &&
+            has(manifest, "android:versionName=\"0.3.0-alpha\""),
+        "AndroidManifest version 0.3.0-alpha code 5");
+  std::string main_cpp = read_file(root + "/app/main.cpp");
+  check(has(main_cpp, "\"0.3.0-alpha\""), "native shell reports 0.3.0-alpha");
+  std::string runtime_wf =
+      read_file(root + "/.github/workflows/m3-runtime-release.yml");
+  check(has(runtime_wf, "m3-runtime-v1") &&
+            has(runtime_wf, "runtime-wine-preloader-16k") &&
+            has(runtime_wf, "runtime-box64-v0.4.6-pe-dlls"),
+        "runtime release workflow publishes m3-runtime-v1 assets");
+  check(has(runtime_wf, "8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534") &&
+            has(runtime_wf, "2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110") &&
+            has(runtime_wf, "a65bb937679883bc3f3ccfed8dad3c885afd334f7ebb398feced2094400cb170"),
+        "runtime release workflow verifies pinned asset hashes");
+  std::string release_wf = read_file(root + "/.github/workflows/release.yml");
+  check(has(release_wf, "default: 'v0.3.0-alpha'"),
+        "release workflow default tag v0.3.0-alpha");
+
+  std::printf("runtime_manifest_check: %d checks, %d failures\n", checks,
+              failures);
+  return failures == 0 ? 0 : 1;
+}
