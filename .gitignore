@@ -8,10 +8,14 @@ prefixes/
 *.o
 *.so
 *.a
+*.dll
 *.apk
 *.aab
 *.dex
 *.iso
 *.exe
 *.msi
+*.wcp
+*.wcp.xz
+*rootfs*
 *.log

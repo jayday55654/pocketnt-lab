@@ -22,11 +22,15 @@ complete. See
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green (run `52997012507`, commit `3aa11247`). |
-| 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. Run `52997012507` (commit `3aa11247`): `verify`, `android`, `emulator`, `emulator-16k` all green; on-screen triangle passed on both emulator images. |
+| 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main` (live status: GitHub Actions). |
+| 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. `verify`, `android`, `emulator`, `emulator-16k` are green on `main` (live status: GitHub Actions); on-screen triangle passed on both emulator images. |
 | 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate added and host-tested. No stubs. |
 | 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Not started. |
 | 5 | Oboe audio, controller/touch input | Not started. |
+
+GitHub Actions shows the live CI status for the latest `main` commit.
+`config/upstreams.json` is the live source of truth for upstream pins; the
+pin table below is a snapshot.
 
 Details: [docs/STATUS.md](docs/STATUS.md)
 
@@ -37,12 +41,11 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 | libadrenotools | `8fae8ce254dfc1344527e05301e43f37dea2df80` | Turnip loader for `arm64-v8a` (CMake FetchContent) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
 | liblinkernsbypass | `aa3975893d83ef1bc84c321ec60c65fbf1287887` | Linker namespace hooks (submodule of libadrenotools) | Used by Milestone 2. Matches upstream HEAD on 2026-12-31. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | Standalone Bionic `Bin/FEX` spike | Superseded for Milestone 3 (spike commit `287b5b89`). Not integrated. |
-| Wine (ARM64EC + new WoW64) | Not pinned yet | Planned Milestone 3 runtime | Not integrated. Pin is chosen when Milestone 3 work starts. |
-| DXVK | `v2.7.1` (`c3dd74be6baec53786d4e064a572185b70347a17`) | Planned D3D11/DXGI PE DLLs | Planned for Milestone 4. Not integrated. Re-check the pin against the Milestone 3 ABI. |
+| Wine (ARM64EC + new WoW64) | GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`) | Planned Milestone 3 runtime | Audited candidate, not integrated. Milestone 3 is Blocked. |
+| DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Planned D3D11/DXGI PE DLLs | Planned for Milestone 4. Not integrated. Re-check the pin against the Milestone 3 ABI. |
 
-Newest upstream DXVK release is `v3.2.1` (2026-12-08). The planned baseline is
-`v2.7.1` because it matches the Vulkan 1.3 / Wine 8.14+ target. Re-check this at
-Milestone 4.
+`config/upstreams.json` is the live source of truth for all pins. DXVK tracks
+`v3.2.1` (target v3.2+; SHA not yet pinned). Re-check the pin at Milestone 4.
 
 ## Build and test
 
@@ -83,6 +86,7 @@ Checks:
 ```sh
 ./tests/ci-check.sh modes
 ./tests/ci-check.sh so-align build/android
+./tests/ci-check.sh probe-align build/apk/pocketnt_probe
 ./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so
 ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk
 ./tests/smoke-check.sh
@@ -129,7 +133,8 @@ More detail and the Galaxy S26+ (Adreno 840) checklist:
 
 CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`,
 `device_report_check` for the JSON device report schema), `arm64-v8a` build,
-16 KB LOAD alignment of every `.so`, app library size (limit 102,400 B) and no
+16 KB LOAD alignment of every `.so` and the `arm64-v8a` `pocketnt_probe`
+binary, app library size (limit 102,400 B) and no
 libc++ dependency, APK icon resources, and the `x86_64` app on Android 35
 emulator images with 4 KB and 16 KB pages. The emulator tests check the status
 line, the `PocketNT cpu:` gate line (reports `n/a` on `x86_64`), the on-screen
