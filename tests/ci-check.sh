@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | apk-align <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw>" >&2
   exit 2
 }
 
@@ -58,6 +58,52 @@ check_apk_icon() {
     return 1
   fi
   echo "APK launcher icon check ok: ${#required[@]} icon resources present"
+}
+
+check_apk_align() {
+  local apk="${1:-}"
+  if [ -z "$apk" ] || [ ! -f "$apk" ]; then
+    echo "FAIL: APK not found: ${apk:-<none>}" >&2
+    return 1
+  fi
+  python3 - "$apk" <<'PY'
+import struct
+import sys
+import zipfile
+
+apk = sys.argv[1]
+try:
+    zf = zipfile.ZipFile(apk)
+except Exception as exc:
+    sys.exit(f"FAIL: cannot open APK: {apk}: {exc}")
+entries = [i for i in zf.infolist()
+           if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+if not entries:
+    sys.exit(f"FAIL: no lib/*/*.so entries in APK: {apk}")
+failed = []
+with open(apk, "rb") as fh:
+    for info in sorted(entries, key=lambda i: i.filename):
+        fh.seek(info.header_offset)
+        local = fh.read(30)
+        if len(local) != 30 or local[:4] != b"PK\x03\x04":
+            failed.append(f"{info.filename}: invalid local header")
+            continue
+        nlen = struct.unpack_from("<H", local, 26)[0]
+        elen = struct.unpack_from("<H", local, 28)[0]
+        data_off = info.header_offset + 30 + nlen + elen
+        if info.compress_type != 0:
+            failed.append(f"{info.filename}: compressed (method {info.compress_type})")
+            continue
+        if data_off % 16384 != 0:
+            failed.append(f"{info.filename}: data offset {data_off} not 16 KB aligned")
+            continue
+        print(f"APK entry 16 KB aligned: {info.filename} offset={data_off}")
+if failed:
+    for line in failed:
+        print(f"FAIL: {line}", file=sys.stderr)
+    sys.exit(1)
+print(f"APK zip entry 16 KB alignment check ok: {len(entries)} .so entries")
+PY
 }
 
 check_app_lib() {
@@ -308,6 +354,10 @@ case "$1" in
   apk-icon)
     [ "$#" -eq 2 ] || usage
     check_apk_icon "$2"
+    ;;
+  apk-align)
+    [ "$#" -eq 2 ] || usage
+    check_apk_align "$2"
     ;;
   app-lib)
     [ "$#" -eq 2 ] || usage

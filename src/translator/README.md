@@ -294,6 +294,104 @@ sub-page trap, split mapping, or per-4 KB protection emulation.
   builtins from `lib/wine/aarch64-windows`). No `HODLL64` variable exists for
   the x64/ARM64EC path.
 
+## App-private bootstrap module and wine-preloader 16 KB plan (2027-01-01)
+
+Status: **Blocked**. The bootstrap module and the preloader plan are app-side
+prep and host tests only. No on-device `.exe` run exists.
+
+### App-private bootstrap (`src/m3-bootstrap/`)
+
+`src/m3-bootstrap/m3_bootstrap.h` is a C API compiled for Android as
+`libpocketnt_m3_bootstrap.so` (bundled in the APK) and linked into the app as
+a gated one-shot call. `pocketnt_m3_bootstrap_auto()` returns `SKIPPED` with no
+log and no file changes unless all of these hold:
+`<internalDataPath>/m3-bundle/proton-11.0-3-arm64ec.wcp` exists, the runtime
+CPU gate passed, the data path is app-private, the host page size is 4096 or
+16384, and `POCKETNT_M3_BOOTSTRAP` is not `0`. On x86_64 emulators the CPU
+gate reports `n/a` (`gate_ok=0`), so the existing Vulkan triangle and JSON
+report behavior stay untouched.
+
+- `.wcp` extraction (`src/m3-bootstrap/m3_wcp.cpp`): Zstd streaming decode
+  (facebook/zstd `v1.5.7`, pinned tarball SHA-256 in `CMakeLists.txt`, static
+  link only into the M3 library) and a POSIX/PAX/GNU tar parser. It supports
+  regular files, directories, relative symlinks, PAX `path`/`linkpath`/`size`
+  headers, and GNU long names. It rejects absolute paths, `..`, symlink targets
+  that escape the destination, writes through symlinks, hardlinks, device
+  nodes, bad checksums, truncated Zstd streams, more than 12,000 entries, and
+  more than 2 GiB extracted data. File modes are kept (no setuid/setgid bits).
+- `pocketnt_m3_bootstrap_stage()` extracts into a staging directory under
+  `<data_dir>/m3/`, checks the layout (`profile.json`,
+  `lib/wine/aarch64-unix/ntdll.so`), checks both translator DLLs as PE with
+  machine ARM64EC (`0xA641`), ARM64X (`0xA64E`), or ARM64 (`0xAA64`), copies them
+  to `runtime/lib/wine/aarch64-windows/{box64ec.dll,wowbox64.dll}`, checks
+  `m3-box64-wow64.reg` (both Wow64 keys with `box64ec.dll`/`wowbox64.dll`
+  defaults, no `HODLL64`), and installs `runtime/` and
+  `prefix/m3-box64-wow64.reg` with rename. Failures keep the previous runtime.
+- Path policy (`src/path-gate/`): absolute paths only. `/sdcard`, `/storage`,
+  `/mnt`, `/media`, `/data/media`, `..` traversal, and resolving symlinks to
+  those paths are rejected for data and bundle directories. Nothing is
+  executed and nothing is read from shared storage.
+- Local check: the extractor parsed the real ignored
+  `build/proton-wine-artifacts/proton-11.0-3-arm64ec.wcp` (`sha256
+  2c4ac9a7...`) with 2,253 entries (2,228 files, 11 directories, 14 symlinks,
+  899,460,680 bytes) and zero errors. Host tests create their own synthetic
+  fixtures; no `.wcp`, `.dll`, or `.exe` is committed.
+- Current limit: staging is synchronous on the app init path when a bundle is
+  present. No bundle is shipped in the APK, so normal app startup does no work.
+  Moving staging to a worker thread belongs to the M3 launcher UI work.
+
+### `wine-preloader` 4 KB ELF: root cause and 16 KB fix plan
+
+The only non-16 KB ELF in `proton-11.0-3-arm64ec.wcp` is
+`lib/wine/aarch64-unix/wine-preloader` (`PT_LOAD` `p_align` `0x1000`; the other
+34 ELFs are `0x4000`).
+
+Root cause (source at `ad1a826e`, ignored `build/proton-wine-src`):
+`configure.ac:1013` (`linux-android*`) sets
+`WINEPRELOADER_LDFLAGS="-static -nostartfiles -nodefaultlibs -Wl,-Ttext=0x7d400000"`.
+The upstream build script exports `LDFLAGS=... -Wl,-z,max-page-size=16384`
+(`build-scripts/build-step-arm64ec.sh:52`), but the preloader's static link
+does not apply that page size to its program headers, so the release binary
+keeps the toolchain default 4 KB page alignment.
+
+Rebuild fix (preferred, proven by compile check): append the page-size flags
+to the preloader link flags in `configure.ac`:
+
+```
+WINEPRELOADER_LDFLAGS="-static -nostartfiles -nodefaultlibs -Wl,-Ttext=0x7d400000 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+```
+
+`loader/Makefile.in:21` passes `$(WINEPRELOADER_LDFLAGS)` to the preloader
+link. Local check on 2027-01-01 with NDK r27c:
+`aarch64-linux-android29-clang` compiling `loader/preloader.c` at `ad1a826e`
+with the base flags gives four `PT_LOAD` entries at `0x1000` (same as the
+release); adding `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`
+gives four `PT_LOAD` entries at `0x4000` with valid offset/vaddr congruence
+(`0x000000/0x200000`, `0x004000/0x7d400000`, `0x006d00/0x7d406d00`,
+`0x007598/0x7d40b598`). Repackage the `.wcp` with the upstream
+`build-proton.yml` flow; the existing ELF audit in `m3-bionic-bundle.yml` then
+goes 35/35. No Wine binary is committed here.
+
+Bypass/replacement fallback (implemented in the bootstrap for the current
+release):
+
+- On a 16 KB host page, if the extracted preloader fails the 16 KB ELF check
+  (AArch64 ELF64 `ET_EXEC`/`ET_DYN`, every `PT_LOAD` `p_align >= 16384` and a
+  multiple of 16384), the bootstrap uses an optional
+  `<bundle>/wine-preloader-16k` when it passes the same check and installs it
+  (`preloader=replaced-16k`).
+- Otherwise it removes the 4 KB `wine-preloader` and the `bin/wine-preloader`
+  symlink (`preloader=bypassed-4k`). Wine's `preloader_exec()`
+  (`dlls/ntdll/unix/loader.c:548-575`) calls `execv` on the `-preloader`
+  binary and falls through to `execv(argv[1])`, the PIE `wine` loader (`LOAD`
+  align `0x4000`). Trade-off: without the preloader, Wine does not pre-reserve
+  the low address ranges; the `wine` loader still starts.
+- On 4 KB hosts the 4 KB preloader stays (`preloader=kept-4k`); an already
+  16 KB preloader reports `ok-16k`.
+
+Neither path has run on a 16 KB Android device yet. Milestone 3 stays
+**Blocked** until real x86_64/i386 `.exe` stdout runs on an ARM64 phone.
+
 ## Milestone 3 contract (short form)
 
 The full contract, spike findings, and host inventory are in

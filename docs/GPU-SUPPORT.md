@@ -30,9 +30,9 @@ overrides. The release app uses app-private storage paths only.
 | `VK_KHR_external_memory_fd` | Reported as `extmem_fd`. Required only for cross-process sharing. |
 | `VK_EXT_external_memory_dma_buf` | Reported as `dmabuf`. `cross_process` requires fd + dma_buf. Not required for single-process rendering. |
 | `VK_EXT_graphics_pipeline_library` | Reported as `gpl`, including the feature bit. Not enabled in any pipeline yet (Milestone 4). |
-| BCn texture support | Reported as `bcn` from `textureCompressionBC`. Software BCn fallback is not implemented yet (Milestone 4). |
-| Persistent shader cache | Not implemented yet (Milestone 4). |
-| RAM/VRAM cap heuristic | Not implemented yet (Milestone 4). |
+| BCn texture support | Reported as `bcn` from `textureCompressionBC`. A standalone host-tested software BCn decoder exists for BC1-BC5 (`src/m4/bcn_decode.*`); BC6H/BC7 are not implemented. Not wired into DXVK or the app yet (Milestone 4). |
+| Persistent shader cache | Standalone host-tested path/hash helper (`src/m4/shader_cache.*`): app-private `<data>/shader-cache/v<format>/<gpu-key16>/<pipeline-sha256>.bin`, version-keyed by driver/GPU. Not wired into rendering yet (Milestone 4). |
+| RAM/VRAM cap heuristic | Standalone host-tested heuristic (`src/m4/mem_budget.*`): guest cap 2 GB on 6 GB RAM to 7 GB on 16 GB, VRAM cap 1.5-4 GB, shader cache cap 192-512 MB, reduced by low available RAM. Not wired into rendering yet (Milestone 4). |
 | 16 KB ELF check | Every custom ICD and Turnip driver must be ELF64 with all `PT_LOAD` aligned to 16 KB. Vendor HALs must meet the host page size. |
 | Runtime CPU feature gate | `src/cpu-gate/`: on `arm64-v8a`, reads `AT_HWCAP` and checks FEAT_FP (`HWCAP_FP`) and FEAT_CRC32 (`HWCAP_CRC32`) for the ARMv8.0-A translator baseline. Reports `pass`, `blocked`, or `n/a` (non-arm64). App shows `CPU: ... GATE: PASS|BLOCKED|N/A` and logs `PocketNT cpu:`. Host-tested with synthetic HWCAP values; independent of the translator. |
 | Shared storage block | `/sdcard`, `/storage`, `/mnt`, `/media`, `/data/media`, `..` traversal, and symlinks to blocked paths are rejected before `dlopen`. |
@@ -40,13 +40,15 @@ overrides. The release app uses app-private storage paths only.
 ## What is tested where
 
 - Android CI (`android`): `arm64-v8a` build, 16 KB LOAD alignment of every
-  `.so` and the `arm64-v8a` `pocketnt_probe` binary, app library size and C++
-  runtime, and APK launcher icon resources.
+  `.so` and the `arm64-v8a` `pocketnt_probe` binary, APK zip entry 16 KB
+  alignment (`apk-align`), app library size and C++ runtime, and APK launcher
+  icon resources.
 - Host tests (CI `verify`): provider order for each GPU family, PanVK opt-in
   only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
   corrupt file and corrupt Turnip ZIP rejection, CPU gate decisions (pass,
-  missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`), and the
-  JSON device report schema.
+  missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`), the
+  JSON device report schema, M3 bootstrap staging/safety, software BCn decode
+  BC1-BC5, RAM/VRAM budget tiers, and shader cache path/hash helpers.
 - Emulator CI (`emulator`, `emulator-16k`): SwiftShader software Vulkan on
   Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, the
   on-screen `VK_KHR_android_surface` swapchain triangle (logcat line and screen
@@ -152,5 +154,8 @@ This device has not been tested. Use this list for the first real-device run.
    triangle lines. If a run fails, save `adb logcat -d` and run
    `scripts/parse-game-crash.sh <log>`.
 
-Software BCn fallback, GPL pipeline use, persistent shader cache, RAM/VRAM cap,
-DXVK, audio, and input are Milestone 4 and 5 items. They are not in this APK.
+Standalone host-tested M4 helpers (software BCn decode BC1-BC5, RAM/VRAM
+budget heuristic, persistent shader cache path/hash) exist in `src/m4/` but
+are not wired into the app, DXVK, or this APK yet. GPL pipeline use, DXVK,
+audio, and input are still not implemented. The manifest keeps no networking
+permissions until networking code is added.

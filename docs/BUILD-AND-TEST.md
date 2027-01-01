@@ -55,6 +55,20 @@ Tests:
   `vk_result`) and a `requirements` verdict object (`pass`, `fail`, or
   `untested`) for `page_size_4k`, `cpu_gate`, `vulkan_api`,
   `android_surface`, `bcn`, and `memory_features`.
+- `m3_bootstrap_check` (84 checks): app-private/shared-storage path policy,
+  bootstrap gate, 16 KB ELF check, synthetic Zstd+tar `.wcp` extraction
+  (PAX long path, modes, symlinks), unsafe entry rejection (absolute, `..`,
+  escaping symlink, write through symlink, hardlink, device node, bad magic,
+  truncated Zstd, bad checksum, blocked paths), PE/reg validation, 16 KB
+  `wine-preloader` replacement/bypass on synthetic bundles, staged/atomic
+  failure behavior, and `pocketnt_m3_bootstrap_auto()` skip rules.
+- `bcn_decode_check` (49 checks): software BC1-BC5 block and image decode
+  (including alpha modes, punch-through, edge clipping), BC6H/BC7 unsupported.
+- `mem_budget_check` (25 checks): RAM/VRAM budget caps from 4 to 24 GB, low
+  available RAM scaling, floors, and monotonic bounds.
+- `shader_cache_check` (31 checks): SHA-256 vectors, version/GPU/driver-keyed
+  fingerprints, app-private cache path and entry hashes, shared-storage
+  rejection, and cache directory creation.
 
 ## Native builds and APKs
 
@@ -89,6 +103,7 @@ the build directory. Build outputs are ignored by git.
 ./tests/ci-check.sh so-align build/android             # 16 KB LOAD alignment
 ./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so  # <= 102400 B, no libc++
 ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk     # launcher icons present
+./tests/ci-check.sh apk-align build/apk/pocketnt-lab-debug.apk    # stored .so entries at 16 KB offsets
 ./tests/smoke-check.sh                                 # env probe, script syntax, tools
 ```
 
@@ -147,8 +162,8 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 
 | Job | What it does |
 | --- | --- |
-| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh`, host CMake build, `ctest` |
-| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh`, host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (8 tests) |
+| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
 
@@ -247,6 +262,15 @@ i386-only `HODLL=wowbox64.dll` fallback only if needed. Full logs are saved
 under `build/m3-device-logs/<UTC timestamp>/`. Milestone 3 remains **Blocked**
 until a real on-device run produces both markers; no on-device run has been
 performed yet.
+
+The app-side staging module `src/m3-bootstrap/` (`libpocketnt_m3_bootstrap.so`)
+is gated and host-tested: it extracts the `.wcp` (Zstd + tar) into app-private
+storage, validates and copies the Box64 PE DLLs, and validates/copies
+`m3-box64-wow64.reg`. `scripts/run-m3-device-smoke.sh` remains the adb runner.
+The `wine-preloader` 16 KB rebuild fix and the bootstrap replacement/bypass
+fallback are documented in [src/translator/README.md](../src/translator/README.md).
+The app manifest keeps no `INTERNET`/`ACCESS_NETWORK_STATE` permissions until
+networking code is added; the M3/M4 helpers need none.
 
 ## Upstream watcher
 

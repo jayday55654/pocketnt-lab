@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "cpu_gate.h"
+#include "m3_bootstrap.h"
 #include "page_guard.hpp"
 #include "vk_caps.h"
 
@@ -71,6 +72,7 @@ struct State {
   int surface_rc = -1;
   bool ready = false;
   bool drawn = false;
+  bool m3_checked = false;
 };
 
 void stop_surface(State* st) {
@@ -273,6 +275,21 @@ void handle_cmd(android_app* app, int32_t cmd) {
                           st->caps.host_page_bytes,
                           st->caps.requires_16k_shim,
                           st->caps.fallback_reason[0] ? st->caps.fallback_reason : "none");
+      if (!st->m3_checked) {
+        st->m3_checked = true;
+        PocketntM3BootstrapReport m3{};
+        int m3rc =
+            pocketnt_m3_bootstrap_auto(internal_dir, st->cpu.gate_ok, &m3);
+        if (m3rc != POCKETNT_M3_SKIPPED) {
+          __android_log_print(m3rc == POCKETNT_M3_OK ? ANDROID_LOG_INFO
+                                                     : ANDROID_LOG_WARN,
+                              "PocketNT",
+                              "m3 bootstrap: %s rc=%d preloader=%s entries=%d \"%s\"",
+                              m3rc == POCKETNT_M3_OK ? "PASS" : "FAIL", m3rc,
+                              m3.preloader_action, m3.extracted_entries,
+                              m3.error);
+        }
+      }
     }
     if (st && app->window) {
       if (!(st->caps.status == 0 && start_surface(app, st))) {

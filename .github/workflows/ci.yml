@@ -40,6 +40,8 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0'
       - name: Build debug APK
         run: ./scripts/build-apk.sh build/apk
+      - name: Check 16KB alignment of APK zip entries
+        run: ./tests/ci-check.sh apk-align build/apk/pocketnt-lab-debug.apk
       - name: Check 16KB LOAD alignment of arm64-v8a pocketnt_probe
         run: ./tests/ci-check.sh probe-align build/apk/pocketnt_probe
       - name: Check app library size and C++ runtime

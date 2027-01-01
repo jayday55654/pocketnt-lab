@@ -7,7 +7,8 @@ runs an offscreen Vulkan triangle in the device probe, emits a machine-readable
 JSON device report, and tests driver selection and fallback paths.
 
 Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
-(Milestones 3 to 5) are not built yet. Milestone 3 pivots to Wine (ARM64EC +
+(Milestones 3 to 5) are not integrated yet; Milestone 4 has standalone,
+host-tested helper modules. Milestone 3 pivots to Wine (ARM64EC +
 new WoW64) with Windows PE translator DLLs. It is blocked: no Wine ARM64EC
 build and no PE translator DLL are in this repo yet. The old standalone
 Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded: Bin/FEX needs
@@ -24,8 +25,8 @@ complete. See
 | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main` (live status: GitHub Actions). |
 | 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. `verify`, `android`, `emulator`, `emulator-16k` are green on `main` (live status: GitHub Actions); on-screen triangle passed on both emulator images. |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate added and host-tested. No stubs. |
-| 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Not started. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate, gated app-private `.wcp`/Box64-DLL/reg staging module (`src/m3-bootstrap/`, host-tested), and the `wine-preloader` 16 KB rebuild/replacement plan are added. No on-device run. No stubs. |
+| 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Partial (helpers only). Standalone host-tested helpers: software BCn decode BC1-BC5 (BC6H/BC7 not yet), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 or Vulkan integration yet. |
 | 5 | Oboe audio, controller/touch input | Not started. |
 
 GitHub Actions shows the live CI status for the latest `main` commit.
@@ -89,6 +90,7 @@ Checks:
 ./tests/ci-check.sh probe-align build/apk/pocketnt_probe
 ./tests/ci-check.sh app-lib build/apk/native/libpocketnt_app.so
 ./tests/ci-check.sh apk-icon build/apk/pocketnt-lab-debug.apk
+./tests/ci-check.sh apk-align build/apk/pocketnt-lab-debug.apk
 ./tests/smoke-check.sh
 ```
 
@@ -123,8 +125,10 @@ More detail: [docs/BUILD-AND-TEST.md](docs/BUILD-AND-TEST.md)
 | Unknown vendor | No family match | System Vulkan, vendor HALs, SwiftShader | `POCKETNT_VK_ICD` | Policy tested on host. |
 | Emulator SwiftShader | `ranchu`, `swiftshader`, `goldfish` | SwiftShader HAL, system Vulkan | `POCKETNT_VK_ICD` | CI tested on Android 35 x86_64, 4 KB and 16 KB pages. |
 
-PanVK is never selected automatically. BCn texture support is reported (`bcn`),
-but the software BCn fallback is not implemented yet (Milestone 4).
+PanVK is never selected automatically. BCn texture support is reported (`bcn`).
+A standalone software BCn decoder helper (BC1-BC5; BC6H/BC7 not yet) is
+host-tested in `src/m4/`, but it is not wired into DXVK or the app yet
+(Milestone 4).
 
 More detail and the Galaxy S26+ (Adreno 840) checklist:
 [docs/GPU-SUPPORT.md](docs/GPU-SUPPORT.md)
@@ -132,9 +136,11 @@ More detail and the Galaxy S26+ (Adreno 840) checklist:
 ## CI vs. real-device test gaps
 
 CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`,
-`device_report_check` for the JSON device report schema), `arm64-v8a` build,
-16 KB LOAD alignment of every `.so` and the `arm64-v8a` `pocketnt_probe`
-binary, app library size (limit 102,400 B) and no
+`device_report_check` for the JSON device report schema,
+`m3_bootstrap_check`, `bcn_decode_check`, `mem_budget_check`,
+`shader_cache_check`), `arm64-v8a` build, 16 KB LOAD alignment of every `.so`
+and the `arm64-v8a` `pocketnt_probe` binary, APK zip entry 16 KB alignment
+(`apk-align`), app library size (limit 102,400 B) and no
 libc++ dependency, APK icon resources, and the `x86_64` app on Android 35
 emulator images with 4 KB and 16 KB pages. The emulator tests check the status
 line, the `PocketNT cpu:` gate line (reports `n/a` on `x86_64`), the on-screen
@@ -148,7 +154,10 @@ adrenotools and liblinkernsbypass, Mali/Xclipse/PowerVR drivers, PanVK opt-in,
 hardware capability flags (external memory fd, dma_buf, GPL, BCn), the
 on-screen Vulkan triangle on a real GPU, the JSON device report from a phone
 (`scripts/pull-device-report.sh`), device UI readability, and long-run
-stability. Milestones 3 to 5 features are not in this build.
+stability. Milestones 3 to 5 features are not in this build. The M3 app-private
+bootstrap module and the `wine-preloader` 16 KB replacement/bypass are
+host-tested only; the manifest keeps no `INTERNET`/`ACCESS_NETWORK_STATE`
+permissions until networking code is added.
 
 ## Docs
 
