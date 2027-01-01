@@ -10,8 +10,8 @@ M3 -> M4 -> M5 blueprint, Windows 11-style shell, updates, and networking.
 
 | Milestone | Scope | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green (run `52997012507`, commit `3aa11247`) |
-| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | Run `52997012507` (commit `3aa11247`): all four jobs green (see CI section). |
+| 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` (live status: GitHub Actions) |
+| 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | All four jobs green on `main` (live status: GitHub Actions; see CI section). |
 | 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` stages a Bionic smoke bundle (`.wcp` + Box64 v0.4.6 DLLs + hello `.exe` + Wow64 reg) and honestly fails its 16 KB ELF gate because `lib/wine/aarch64-unix/wine-preloader` is 4 KB aligned (`0x1000`, 1 of 35 ELFs); `scripts/run-m3-device-smoke.sh` is the adb runner, no on-device run exists. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Not started | No DXVK/D3D11 code or BCn fallback yet |
 | 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
@@ -44,7 +44,7 @@ renders the on-screen `VK_KHR_android_surface` + `VK_KHR_swapchain` triangle
 | Box64 | `v0.4.6` (`585183f5d39a8d19a62ca65f8f7ac8d5acda6703`) | **Primary 16 KB-capable translator target**: Windows PE DLLs `box64ec.dll` (Box64EC) + `wowbox64.dll` (WoWBox64). Local x86_64 spike built nothing (missing LLVM-MinGW). Manual workflow `.github/workflows/m3-box64-pe.yml` builds both DLLs on `ubuntu-22.04-arm` and uploads artifacts only. No Box64 code or DLL is committed. |
 | FEX-Emu | `FEX-2612.1` (`89de358992ff7d14a789010f320d067866d9697d`) | **Superseded** for the standalone Bionic `Bin/FEX` spike (`287b5b89`). **Secondary 4 KB-kernel backend**: Windows PE DLLs `libarm64ecfex.dll` (x64 via HODLL64) + `libwow64fex.dll` (i386 via HODLL). Spike built nothing. Not integrated; no FEX code in the repo. |
 | Wine (ARM64EC + new WoW64) | Bionic candidate: GameNative `proton-wine` `proton-11.0-3-20261229` (`ad1a826e2c9932c0a4478450ffecf8ba79245e52`), LGPL-2.1-or-later (fork; GitHub reports NOASSERTION). Linux ARM64 CI reference: Hangover `hangover-12.0-rc3` (`27d73d7c99b2976c422078c8f78a5fbd08f5f47f`) | Planned M3 core ABI (syscalls/unixcalls natively on ARM64; native Android Vulkan). Candidate audited, not integrated; no committed binaries. NDK r27d + bylaws LLVM-MinGW 20250920 + Termux sysroot build; `wineandroid.drv` disabled; release `.wcp` verified (`proton-11.0-3-arm64ec.wcp` 119,112,401 B) but ships no CPU translator DLLs. Linux ARM64 CI smoke host: Hangover Wine submodule `4ddf1ba125d126a583e064172e1c114a3f0e6de0`. Details in `src/translator/README.md`. |
-| DXVK | target v3.2+ (`v3.2.1` verified latest 2026-12-31; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
+| DXVK | `v3.2.1` (target v3.2+; SHA not yet pinned) | Zlib. Planned for Milestone 4. Not integrated. Tracked in `config/upstreams.json`. |
 | VKD3D-Proton | target v3.2 (`v3.2` verified latest 2026-12-31; SHA not yet pinned) | LGPL-2.1. Planned for Milestone 4 (D3D12). Not integrated. Tracked in `config/upstreams.json`. |
 | SDL3 | target 3.4.x (`release-3.4.22` verified latest stable 2026-12-31; SHA not yet pinned) | Zlib. Planned for Milestone 5 (controllers, hotplug, IME, audio). Not integrated. Tracked in `config/upstreams.json`. |
 | Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel ([tags](https://gitlab.freedesktop.org/mesa/mesa/-/tags)) | MIT. Advisory only (no single GitHub release repo); custom ICDs for Adreno (Turnip) and Mali (PanVK). |
@@ -347,7 +347,7 @@ and `libpocketnt_gpu_vk.so`, runs it over adb, validates JSON, and writes
 | Variable | Use |
 | --- | --- |
 | `POCKETNT_VK_PROVIDER` | `auto`, `turnip`, `panvk`, `xclipse`, `powervr`, `system` |
-| `POCKETNT_VK_ICD` | Explicit custom ICD path (strict 16 KB ELF check) |
+| `POCKETNT_VK_ICD` | Dev/probe-only custom ICD path override (strict 16 KB ELF check). The release app uses app-private paths only. |
 | `POCKETNT_TURNIP_ZIP` | Explicit Turnip ZIP path (probe tests) |
 | `POCKETNT_DATA_DIR` | App-private data dir (probe tests) |
 | `POCKETNT_GPU_FAMILY` | Host test override: `adreno`, `mali`, `xclipse`, `powervr`, `swiftshader` |
@@ -356,19 +356,22 @@ and `libpocketnt_gpu_vk.so`, runs it over adb, validates JSON, and writes
 ## CI vs. real-device test gaps
 
 CI runs on GitHub-hosted `ubuntu-latest` with Android 35 `x86_64` emulator
-images and SwiftShader (CPU Vulkan), not a phone GPU. Run `52997012507` on
-commit `3aa11247`: `verify`, `android`, `emulator`, and `emulator-16k` passed.
-Both emulator jobs logged `surface: PASS ...` (1080x2400, SwiftShader
-Subzero), passed the `screen.png` triangle check, alive 10 s, offscreen
-SwiftShader triangle, JSON report schema, and five negative fallback cases
-(corrupt ICD, failed ICD negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip
-ZIP). `tests/run-emulator.sh` relaunches the app once if the emulator kills it
-with no app crash record; an app crash or a second failure still fails.
+images and SwiftShader (CPU Vulkan), not a phone GPU. Live CI status is in
+GitHub Actions for the latest `main` commit; `config/upstreams.json` is the
+live source of truth for upstream pins. The `verify`, `android`, `emulator`,
+and `emulator-16k` jobs cover both emulator images: both emulator jobs check
+`surface: PASS ...` (1080x2400, SwiftShader Subzero), the `screen.png`
+triangle pixels, alive 10 s, offscreen SwiftShader triangle, JSON report
+schema, and five negative fallback cases (corrupt ICD, failed ICD
+negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP).
+`tests/run-emulator.sh` relaunches the app once if the emulator kills it with
+no app crash record; an app crash or a second failure still fails.
 
 CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `cpu_gate_check`, `device_report_check`), `arm64-v8a` NDK r27c build with
-16 KB LOAD alignment on every `.so` and Turnip hooks in the APK, app library
-size under 102,400 B with no libc++ dependency, and probe JSON validation.
+16 KB LOAD alignment on every `.so` and on the `arm64-v8a` `pocketnt_probe`
+binary, Turnip hooks in the APK, app library size under 102,400 B with no
+libc++ dependency, and probe JSON validation.
 
 Needs a real phone:
 
