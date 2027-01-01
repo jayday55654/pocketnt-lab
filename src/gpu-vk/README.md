@@ -89,6 +89,17 @@ with its `ANativeWindow`. The renderer:
   images=N frame=N` to logcat, or `surface: FAIL <reasons>` and records the
   candidate reasons. Failed candidates are skipped; if every candidate fails,
   the app falls back to the CPU status screen;
+- presents CPU-rendered app UI frames through the same Vulkan swapchain when
+the UI is opened from the smoke Vulkan view: `pocketnt_vk_surface_present_canvas()`
+  uploads the 0xRRGGBB canvas into an `R8G8B8A8_UNORM` texture and draws a
+  fullscreen textured triangle (`ui_vert.inc`, `ui_frag.inc` compiled with the
+  NDK r27c `glslc`). The app keeps the `ANativeWindow` owned by Vulkan and
+  never calls `ANativeWindow_lock` on a Vulkan window and never calls
+  `native_window_api_disconnect`; the CPU `ANativeWindow_lock` path is used
+  only when no Vulkan surface exists (normal launches and `--es screen`).
+  Back from the UI renders a new triangle frame on the live swapchain and logs
+  `surface: PASS ...`; CI fails if `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` appears
+  in `ui-smoke.log`.
 - recreates the swapchain on window resize/rotation and when acquire or
   present returns `VK_ERROR_OUT_OF_DATE_KHR` or `VK_SUBOPTIMAL_KHR`. A PASS
   after a recreate adds `recreated=VK_NAME(n)` with the exact `VkResult`;
@@ -152,6 +163,8 @@ WoW64 with Windows PE translator DLLs; no Wine or translator code yet).
   `fallback_reason=...` and still pass the triangle through system SwiftShader
   without crashing.
 - `pocketnt_probe` prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`,
-  `PocketNT vk`, `PocketNT triangle`, and `PocketNT report: {...}` lines.
+  `PocketNT audio` (AAudio/OpenSL ES/SDL3 platform library detection with
+  `integration=0`), `PocketNT net` (loopback TCP/UDP readiness), `PocketNT vk`,
+  `PocketNT triangle`, and `PocketNT report: {...}` lines.
   `scripts/pull-device-report.sh` pulls and validates the JSON report from a
   connected phone.

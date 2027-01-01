@@ -12,4 +12,14 @@ static const uint32_t kTriangleFrag[] =
 #include "tri_frag.inc"
 ;
 
+/* Fullscreen textured triangle used to present CPU-rendered UI frames through
+ * the Vulkan swapchain (same glslc flags as above). */
+static const uint32_t kUiVert[] =
+#include "ui_vert.inc"
+;
+
+static const uint32_t kUiFrag[] =
+#include "ui_frag.inc"
+;
+
 }  // namespace pocketnt::vk::shaders

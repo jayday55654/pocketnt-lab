@@ -1,5 +1,7 @@
+#include "audio_probe.h"
 #include "cpu_gate.h"
 #include "device_report.hpp"
+#include "net_probe.h"
 #include "vk_caps.h"
 
 #include <cstdio>
@@ -64,6 +66,20 @@ int main() {
   int trc = pocketnt_vk_turnip_prepare(treport, sizeof(treport));
   std::printf("PocketNT turnip: %s (%s)\n", trc == 0 ? "READY" : "NONE",
               treport[0] ? treport : "no Turnip ZIP installed");
+
+  PocketntAudioProbe audio{};
+  int audio_rc = pocketnt_audio_probe_run(&audio);
+  std::printf("PocketNT audio: platform_ok=%d backend=%s aaudio=%d opensles=%d "
+              "sdl3=%d integration=%d rc=%d summary=\"%s\"\n",
+              audio.platform_ok, audio.backend, audio.aaudio, audio.opensles,
+              audio.sdl3, audio.integration, audio_rc, audio.summary);
+
+  PocketntNetProbe net{};
+  int net_rc = pocketnt_net_probe_run(&net);
+  std::printf("PocketNT net: ready=%d tcp=%d udp=%d queued_send=%d rc=%d "
+              "status=\"%s\" summary=\"%s\"\n",
+              net.ready, net.tcp_loopback, net.udp_loopback,
+              net.udp_queued_send, net_rc, net.status, net.summary);
 
   int rc = pocketnt_vk_probe_caps(&caps);
   if (rc != 0) {

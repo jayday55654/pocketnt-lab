@@ -305,6 +305,14 @@ nav_entry() {
     dump_ui_diag "$name screen"
     return 1
   fi
+  if ! check_triangle_visible "$name after exit" 10; then
+    dump_ui_diag "$name after exit triangle"
+    return 1
+  fi
+  if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
+    ui_log "FAIL: $name: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
+    return 1
+  fi
   return 0
 }
 
@@ -326,7 +334,11 @@ run_ui_nav_smoke() {
   if ! nav_entry tap "tap triangle"; then return 1; fi
   if ! nav_entry back-key "Back key"; then return 1; fi
   if ! nav_entry menu-key "Menu key"; then return 1; fi
-  ui_log "ok: UI navigation smoke passed (tap, Back, Menu enter; Back exit; app alive and screen drawn)"
+  if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
+    ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
+    return 1
+  fi
+  ui_log "ok: UI navigation smoke passed (tap, Back, Menu enter; Back exit; Vulkan triangle restored)"
   return 0
 }
 
@@ -713,6 +725,10 @@ if run_ui_intent_screen ui 0 "$UI_PNG"; then ui_ui_result="PASS"; else ui_ui_res
 if run_ui_intent_screen home 0 "$UI_HOME_PNG"; then ui_home_result="PASS"; else ui_home_result="FAIL"; ui_rc=1; fi
 if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; else ui_setup_result="FAIL"; ui_rc=1; fi
 if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
+if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
+  ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
+  exit 1
+fi
 if [ "$ui_rc" -ne 0 ]; then
   exit 1
 fi

@@ -57,6 +57,13 @@ typedef struct PocketntVkSurface PocketntVkSurface;
 PocketntVkSurface* pocketnt_vk_surface_create(void* native_window, char* report,
                                               int cap);
 int pocketnt_vk_surface_render(PocketntVkSurface* surface, char* report, int cap);
+/* Presents a CPU-rendered UI canvas (0xRRGGBB pixels, top row first) through
+ * the existing Vulkan swapchain. Used so the app never calls ANativeWindow_lock
+ * on an ANativeWindow owned by Vulkan. Returns 0 on success, -2 when the
+ * surface must be destroyed and recreated, or -1 on another error. */
+int pocketnt_vk_surface_present_canvas(PocketntVkSurface* surface,
+                                       const unsigned int* pixels, int width,
+                                       int height, char* report, int cap);
 void pocketnt_vk_surface_destroy(PocketntVkSurface* surface);
 const char* pocketnt_vk_abi_name(void);
 int pocketnt_vk_abi_bits(void);

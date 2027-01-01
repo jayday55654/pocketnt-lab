@@ -1,7 +1,7 @@
 name: PocketNT Lab pre-release
 
 # Tag-triggered pre-release: builds the arm64-v8a APK, checks 16 KB alignment
-# and APK size/icon gates, then attaches the APK plus SHA256SUMS to a GitHub
+# and APK size/icon gates, then attaches the APK plus SHA256SUMS.txt to a GitHub
 # pre-release. Milestone 3 remains Blocked until real ARM64 phone .exe stdout.
 on:
   push:
@@ -49,8 +49,8 @@ jobs:
           cd build/apk-release
           apk="pocketnt-lab-${GITHUB_REF_NAME}-arm64-v8a-prerelease.apk"
           cp pocketnt-lab-debug.apk "$apk"
-          sha256sum "$apk" > SHA256SUMS
-          cat SHA256SUMS
+          sha256sum "$apk" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
           echo "RELEASE_APK=$apk" >> "$GITHUB_ENV"
       - name: Create or update tagged pre-release
         env:
@@ -59,11 +59,11 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           apk="build/apk-release/${RELEASE_APK}"
-          sums="build/apk-release/SHA256SUMS"
+          sums="build/apk-release/SHA256SUMS.txt"
           notes="PocketNT Lab ${tag} alpha pre-release (arm64-v8a).
 
           - Built from tag ${tag} by .github/workflows/release.yml.
-          - Verify checksums with: sha256sum --check SHA256SUMS
+          - Verify checksums with: sha256sum --check SHA256SUMS.txt
           - Milestone 3 is Blocked until real ARM64 phone .exe stdout runs; no Wine/Box64 execution is faked.
           - Host/CI verified only: see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone."
           if gh release view "$tag" >/dev/null 2>&1; then

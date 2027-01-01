@@ -28,7 +28,7 @@ complete. See
 | 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. `verify`, `android`, `emulator`, `emulator-16k` are green on `main` (live status: GitHub Actions); on-screen triangle passed on both emulator images. |
 | 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate, gated app-private `.wcp`/Box64-DLL/reg staging module, non-executing M3 launch contract (`m3_launch_check`), and the `wine-preloader` 16 KB rebuild in `m3-bionic-bundle.yml` (plus bootstrap replacement/bypass) are added. No on-device run. No stubs. |
 | 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Partial (helpers only). Standalone host-tested helpers: software BC1-BC7 block/image decode, GPU/compat metadata (adapter, vendor, driver, VRAM tier, fallback and 256-color/D3D8/D3D9 flags) wired to BCn and memory budget, RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 or Vulkan integration yet. |
-| 5 | Oboe audio, controller/touch input | Partial (helpers only). No Oboe audio yet. Compact host-tested input layer normalizes Android/SDL3 gamepad buttons/axes plus trackpad mouse mode (tap click, long-press right-click, 1-finger scroll, 2-finger zoom); app UI screens are wired as model/UI only and do not run games. |
+| 5 | Oboe audio, controller/touch input | Partial (helpers only). No Oboe audio yet. Compact host-tested input layer normalizes Android/SDL3 gamepad buttons/axes plus trackpad mouse mode (tap click, long-press right-click, 1-finger scroll, 2-finger zoom); a minimal audio platform probe detects AAudio/OpenSL ES/SDL3 libraries without linking Oboe/SDL3 (`integration=0`), and a loopback TCP/UDP readiness probe checks sockets; app UI screens are wired as model/UI only and do not run games. |
 
 GitHub Actions shows the live CI status for the latest `main` commit.
 `config/upstreams.json` is the live source of truth for upstream pins; the
@@ -169,8 +169,9 @@ More detail and the Galaxy S26+ (Adreno 840) checklist:
 CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`,
 `device_report_check` for the JSON device report schema,
 `m3_bootstrap_check`, `m3_launch_check`, `gpu_compat_check`,
-`input_layer_check`, `get_programs_check`, `bcn_decode_check`,
-`mem_budget_check`, `shader_cache_check`, `ui_model_check`),
+`input_layer_check`, `m5_readiness_check`, `get_programs_check`,
+`bcn_decode_check`, `mem_budget_check`, `shader_cache_check`,
+`ui_model_check`),
 `check-upstreams-test.py`,
 `arm64-v8a` build, 16 KB LOAD alignment of every `.so`
 and the `arm64-v8a` `pocketnt_probe` binary, APK zip entry 16 KB alignment
@@ -196,8 +197,12 @@ app-private bootstrap module, the non-executing launch contract, the
 `wine-preloader` 16 KB rebuild workflow (manual run `53092395251` audited
 35/35) and replacement/bypass, and the app UI screens are host/CI-tested with
 emulator screenshot checks on both 4 KB and 16 KB images (still need a real
-device check). The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
-network status and future multiplayer; no online code runs yet.
+device check). The UI opened from the Vulkan view is presented through Vulkan
+(no `ANativeWindow_lock` on a Vulkan window) and Back restores the triangle;
+CI fails if `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` appears in `ui-smoke.log`. The
+manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live network status
+and future multiplayer; the loopback TCP/UDP readiness probe does not run
+online game code.
 `config/upstreams.json` has an advisory-only entry for `everettjf/PocketNT`
 (GPL-3.0, feature-parity reference only - do not copy code).
 

@@ -88,6 +88,7 @@ struct State {
   bool intent_checked = false;
   bool touch_tracking = false;
   bool smoke_mode = false;
+  bool window_cpu_owned = false; /* ANativeWindow_lock used on this window */
   bool ui_window_flags_set = false;
   unsigned int ui_window_flags_applied = 0;
   int touch_down_x = -1;
@@ -167,6 +168,7 @@ bool render_status(android_app* app) {
   }
   ANativeWindow_Buffer b;
   if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return false;
+  st->window_cpu_owned = true;
   if (!b.bits || b.stride <= 0) {
     ANativeWindow_unlockAndPost(app->window);
     return false;
@@ -342,21 +344,32 @@ bool render_ui(android_app* app) {
   auto* st = static_cast<State*>(app->userData);
   if (!st || !app->window || !st->ready) return true;
   if (!ensure_ui(app, st)) return true;
-  if (ANativeWindow_setBuffersGeometry(app->window, 0, 0,
-                                      WINDOW_FORMAT_RGBA_8888) != 0) {
-    return false;
+  const bool vk_window = st->surface != nullptr;
+  int w = 0, h = 0, stride = 0;
+  ANativeWindow_Buffer b{};
+  if (vk_window) {
+    w = ANativeWindow_getWidth(app->window);
+    h = ANativeWindow_getHeight(app->window);
+    if (w <= 0 || h <= 0) return false;
+  } else {
+    if (ANativeWindow_setBuffersGeometry(app->window, 0, 0,
+                                        WINDOW_FORMAT_RGBA_8888) != 0) {
+      return false;
+    }
+    if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return false;
+    st->window_cpu_owned = true;
+    if (!b.bits || b.stride <= 0 || b.width <= 0 || b.height <= 0) {
+      ANativeWindow_unlockAndPost(app->window);
+      return false;
+    }
+    w = b.width;
+    h = b.height;
+    stride = b.stride;
   }
-  ANativeWindow_Buffer b;
-  if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return false;
-  if (!b.bits || b.stride <= 0 || b.width <= 0 || b.height <= 0) {
-    ANativeWindow_unlockAndPost(app->window);
-    return false;
-  }
-  const int w = b.width, h = b.height, stride = b.stride;
   uint32_t* frame =
       static_cast<uint32_t*>(malloc(static_cast<size_t>(w) * h * 4));
   if (!frame) {
-    ANativeWindow_unlockAndPost(app->window);
+    if (!vk_window) ANativeWindow_unlockAndPost(app->window);
     return false;
   }
   fill_ui_device(app, st);
@@ -372,29 +385,47 @@ bool render_ui(android_app* app) {
   PocketntUiCanvas canvas{w, h, frame};
   if (pocketnt_ui_render(st->ui, &canvas) != 0) {
     free(frame);
-    ANativeWindow_unlockAndPost(app->window);
+    if (!vk_window) ANativeWindow_unlockAndPost(app->window);
     return false;
   }
-  auto* px = static_cast<uint32_t*>(b.bits);
-  const int fmt = b.format;
-  for (int y = 0; y < h; ++y) {
-    uint32_t* row = px + y * stride;
-    const uint32_t* src = frame + static_cast<size_t>(y) * w;
-    for (int x = 0; x < w; ++x) {
-      row[x] = pack_color(src[x] & 0xFFFFFFu, fmt);
+  bool ok = false;
+  if (vk_window) {
+    char report[384] = {};
+    int rc = pocketnt_vk_surface_present_canvas(
+        st->surface, frame, w, h, report, sizeof(report));
+    if (rc == 0) {
+      st->drawn = true;
+    } else {
+      __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                          "ui: Vulkan present failed: %s",
+                          report[0] ? report : "unknown error");
+      st->drawn = false;
     }
+    ok = st->drawn;
+  } else {
+    auto* px = static_cast<uint32_t*>(b.bits);
+    const int fmt = b.format;
+    for (int y = 0; y < h; ++y) {
+      uint32_t* row = px + y * stride;
+      const uint32_t* src = frame + static_cast<size_t>(y) * w;
+      for (int x = 0; x < w; ++x) {
+        row[x] = pack_color(src[x] & 0xFFFFFFu, fmt);
+      }
+    }
+    st->drawn = ANativeWindow_unlockAndPost(app->window) == 0;
+    ok = st->drawn;
   }
   free(frame);
   st->ui_w = w;
   st->ui_h = h;
-  st->drawn = ANativeWindow_unlockAndPost(app->window) == 0;
-  return st->drawn;
+  return ok;
 }
 
 bool enter_ui(android_app* app, State* st, const char* how, int screen) {
   if (!st || !app->window) return false;
   if (!ensure_ui(app, st)) return false;
-  stop_surface(st);
+  /* Keep any Vulkan surface alive: it owns the ANativeWindow. UI frames are
+   * presented through Vulkan instead of ANativeWindow_lock. */
   st->ui_mode = true;
   st->touch_tracking = false;
   st->ui->smoke_mode = st->smoke_mode ? 1 : 0;
@@ -425,7 +456,28 @@ void exit_ui(android_app* app, State* st) {
   __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                       "ui: closed - back to Vulkan view");
   if (!app->window) return;
-  if (st->caps.status == 0 && start_surface(app, st)) {
+  if (st->surface) {
+    char report[384] = {};
+    int rc = pocketnt_vk_surface_render(st->surface, report,
+                                        sizeof(report));
+    const char* text =
+        report[0] ? report : (rc == 0 ? "PASS" : "FAIL no report");
+    store_surface_result(st, text, rc);
+    if (rc == 0) {
+      st->drawn = true;
+      __android_log_print(ANDROID_LOG_INFO, "PocketNT", "surface: %s", text);
+      log_device_report(st);
+      return;
+    }
+    __android_log_print(ANDROID_LOG_WARN, "PocketNT", "surface: %s", text);
+    stop_surface(st);
+    if (st->window_cpu_owned) {
+      st->drawn = render_status(app);
+      return;
+    }
+  }
+  if (st->caps.status == 0 && !st->window_cpu_owned &&
+      start_surface(app, st)) {
     st->drawn = true;
     log_device_report(st);
   } else {
@@ -691,7 +743,11 @@ void handle_cmd(android_app* app, int32_t cmd) {
       }
     }
     if (st && app->window) {
+      st->window_cpu_owned = false;
       if (st->ui_mode) {
+        if (st->smoke_mode && st->caps.status == 0 && !st->surface) {
+          start_surface(app, st);
+        }
         st->drawn = render_ui(app);
       } else {
         int req = app->activity
@@ -718,6 +774,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
       stop_surface(st);
       st->touch_tracking = false;
       st->drawn = false;
+      st->window_cpu_owned = false;
     }
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||
              cmd == APP_CMD_CONTENT_RECT_CHANGED ||

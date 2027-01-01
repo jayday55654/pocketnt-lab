@@ -94,7 +94,10 @@ tags were verified through the GitHub API on 2026-12-31.
 
 ### M5 audio, input, display, and thermals (every phone)
 
-- **Oboe audio:** AAudio with automatic OpenSL ES fallback.
+- **Oboe audio:** AAudio with automatic OpenSL ES fallback. A minimal
+  host-tested platform probe (`src/m5/audio_probe.{h,cpp}`) detects
+  `libaaudio.so`, `libOpenSLES.so`, and `libSDL3.so` with `integration=0`;
+  Oboe/SDL3 linking and real playback stay open.
 - **SDL3 3.4.x (Zlib):** controllers, hotplug, Steam Controller, IME, and
   audio support.
 - **Unified XInput + DirectInput gamepads** with Bannerlator/PocketNT v0.5.6
@@ -155,14 +158,18 @@ M3/M4. Never auto-execute unsigned code.
 - [x] **Android manifest permissions:** `INTERNET` and `ACCESS_NETWORK_STATE`
       are declared in `app/AndroidManifest.xml` for live network status and
       future online multiplayer.
-- [ ] **Runtime networking prerequisites:** DNS/socket/TLS checks below remain
-      open until the runtime ships in-app.
+- [ ] **Runtime networking prerequisites:** a minimal host-tested loopback
+      TCP/UDP readiness probe (`src/m5/net_probe.{h,cpp}`, run by
+      `pocketnt_probe`) checks send/receive and two queued UDP sends; DNS and
+      TLS checks below remain open until the runtime ships in-app.
 - [ ] **Wine/Bionic networking checks:** DNS resolution under Android without a
       hardcoded `/etc/resolv.conf` assumption; IPv4/IPv6 `getaddrinfo`
       behavior; system and bundled CA certificate store for HTTPS/TLS (store
       logins, patchers, cloud saves, matchmaking APIs).
 - [ ] **UDP/socket stability:** PocketNT v0.5.6 parity (#876/#961) so unread
       UDP datagrams and long-lived lobbies do not freeze or break later sends.
+      The loopback probe covers two queued sends only; Wine lobby parity stays
+      open.
 - [ ] **Local smoke plan:** after the M3 device smoke passes, run a minimal
       loopback TCP/UDP plus DNS and HTTPS check under Wine.
 - [ ] **Honest boundary:** covers standard online games, co-op, LAN, and games

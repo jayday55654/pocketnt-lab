@@ -73,6 +73,10 @@ Tests:
   normalization (ready for Windows.Gaming.Input-style pass-through) and
   trackpad mouse mode (tap click, long-press right-click, 1-finger scroll,
   2-finger zoom).
+- `m5_readiness_check` (26 checks): minimal audio platform probe (AAudio,
+  OpenSL ES, SDL3 library selection with `integration=0`) and loopback TCP/UDP
+  readiness probe (TCP echo, UDP send/receive, two queued UDP sends before the
+  first receive), plus pure result/status evaluation.
 - `get_programs_check` (77 checks): curated official-URL Get programs manifest
   and user-initiated download state machine with SHA-256 verification.
 - `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
@@ -121,7 +125,7 @@ ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
 `classes.dex`, stages `lib/<abi>/*.so`, runs `aapt2`, `zipalign -P 16`, and
 `apksigner` with a debug keystore generated inside the build directory. Build
 outputs are ignored by git. `.github/workflows/release.yml` runs on `v*` tags,
-builds and verifies the arm64-v8a APK, writes `SHA256SUMS`, and creates a
+builds and verifies the arm64-v8a APK, writes `SHA256SUMS.txt`, and creates a
 prerelease with the APK + checksums attached.
 
 `tests/ci-check.sh` checks:
@@ -152,7 +156,8 @@ Before the run, place these files in `build/apk-emu` (from
 - `libpocketnt_bad_icd_4k.so`
 
 The script installs and starts the app, checks the logcat status line and the
-`PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`),
+`PocketNT cpu:` gate line (on the `x86_64` emulator the gate reports `n/a`)
+and the minimal `PocketNT audio:` / `PocketNT net:` readiness lines,
 waits for the on-screen Vulkan swapchain line (`surface: PASS provider=...
 device="..." size=... format=... present=... images=... frame=...`),
 reassembles the app's chunked `PocketNT report:` logcat lines and validates the
@@ -193,6 +198,13 @@ launches the default Vulkan view, then checks that a tap on the triangle, the
 Back key, and the Menu key open the UI (`ui: opened by ... screen=0`), that
 Back closes it (`ui: closed - back to Vulkan view`), and that the app stays
 alive and focused with a non-blank screen (`ui-screen` check) after each exit.
+While the Vulkan swapchain owns the window (smoke mode), UI frames are
+presented through Vulkan (`pocketnt_vk_surface_present_canvas`, fullscreen
+textured triangle) instead of `ANativeWindow_lock`; Back logs `surface: PASS
+...`, restores the Vulkan triangle pixels (checked with `ci-check.sh screen`),
+and the run fails if `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` appears anywhere in
+`ui-smoke.log`. The `--es screen` UI launches use the CPU window path because
+no Vulkan surface exists for them.
 
 Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 `screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
@@ -205,7 +217,7 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 
 | Job | What it does |
 | --- | --- |
-| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (9 tests) |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (14 tests) |
 | `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so` and `libpocketnt_ui.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
@@ -373,8 +385,9 @@ adb shell "LD_LIBRARY_PATH=/data/local/tmp /data/local/tmp/pocketnt_probe"
 ```
 
 `build/apk/native/libpocketnt_gpu_vk.so` is the `arm64-v8a` library. The probe
-prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`, `PocketNT vk`,
-`PocketNT triangle`, and `PocketNT report: {...}` lines. The `PocketNT cpu:`
+prints `PocketNT arch`, `PocketNT cpu`, `PocketNT turnip`, `PocketNT audio`,
+`PocketNT net`, `PocketNT vk`, `PocketNT triangle`, and
+`PocketNT report: {...}` lines. The `PocketNT cpu:`
 line reports the runtime CPU feature gate: `abi=ARM64 gate=pass|blocked
 hwcap=0x... fp=0|1 crc32=0|1 missing="..."` on an arm64 device, or `gate=n/a`
 on `x86_64`. The gate checks ARMv8.0-A with FEAT_FP and FEAT_CRC32 from
