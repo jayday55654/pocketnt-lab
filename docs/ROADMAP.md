@@ -234,7 +234,13 @@ to system Vulkan without hiding the exact error.
 ## App UI screens (model/UI ready, no runtime execution)
 
 Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`)
-in the same APK. A normal launch opens **Home** by default; CI smoke mode
+in the same APK. In `v0.1.1-alpha`+ the normal non-smoke launch shows the
+original native Android Java visual shell (`PocketShellView.java` /
+`ShellDialog.java`): landscape load splash with fade, Windows 11-style desktop
+with procedural wallpaper, left shortcut grid, 48dp taskbar with Start/Task
+View/Menu (Quick Actions), live search Start menu, Setup & Checks and Get
+Programs panels, honest M3 launch-contract prompts, immersive sticky fullscreen
+and a corner Performance HUD that is OFF by default. CI smoke mode
 `--es mode smoke` keeps the native Vulkan swapchain triangle and JSON device
 report unchanged, and `am start -n com.pocketnt.lab/.PocketntActivity --es
 screen ui` (`home`, `setup`, `desktop` also accepted) opens a screen directly.

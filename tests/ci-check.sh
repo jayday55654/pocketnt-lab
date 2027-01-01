@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | apk-align <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw> | ui-screen <png>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | apk-align <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw> | ui-screen <png> | ui-landscape <png>" >&2
   exit 2
 }
 
@@ -476,6 +476,33 @@ print(f"ui screen check ok: {path} {width}x{height} bytes={size} "
 PY
 }
 
+check_ui_landscape() {
+  local png="${1:-}"
+  if [ -z "$png" ] || [ ! -f "$png" ]; then
+    echo "FAIL: UI screenshot not found: ${png:-<none>}" >&2
+    return 1
+  fi
+  python3 - "$png" <<'PY'
+import struct
+import sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+    sys.exit(f"FAIL: UI screenshot is not a PNG: {path}")
+length, = struct.unpack_from(">I", data, 8)
+kind = data[12:16]
+if kind != b"IHDR" or length < 8:
+    sys.exit(f"FAIL: PNG missing IHDR: {path}")
+width, height = struct.unpack_from(">II", data, 16)
+if width <= height:
+    sys.exit(f"FAIL: UI screenshot is not landscape: {width}x{height} ({path})")
+if width < 600 or height < 300:
+    sys.exit(f"FAIL: UI landscape screenshot too small: {width}x{height} ({path})")
+print(f"ui landscape check ok: {path} {width}x{height}")
+PY
+}
+
 [ "$#" -ge 1 ] || usage
 case "$1" in
   modes)
@@ -509,6 +536,10 @@ case "$1" in
   ui-screen)
     [ "$#" -eq 2 ] || usage
     check_ui_screen "$2"
+    ;;
+  ui-landscape)
+    [ "$#" -eq 2 ] || usage
+    check_ui_landscape "$2"
     ;;
   *)
     usage

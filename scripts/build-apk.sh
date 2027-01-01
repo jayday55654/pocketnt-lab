@@ -27,7 +27,7 @@ if [ -z "$JAVAC_BIN" ]; then
   fi
 fi
 if [ -z "$JAVAC_BIN" ] || [ ! -x "$JAVAC_BIN" ]; then
-  echo "javac not found (set JAVA_HOME or JAVAC); needed for PocketntActivity.java" >&2
+  echo "javac not found (set JAVA_HOME or JAVAC); needed for app Java sources" >&2
   exit 1
 fi
 if [ ! -x "$BT/d8" ]; then
@@ -77,7 +77,7 @@ rm -rf "$CLASSES_DIR" "$DEX_DIR"
 mkdir -p "$CLASSES_DIR" "$DEX_DIR"
 "$JAVAC_BIN" -source 8 -target 8 -encoding UTF-8 \
   -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
-  -d "$CLASSES_DIR" app/java/com/pocketnt/lab/PocketntActivity.java
+  -d "$CLASSES_DIR" app/java/com/pocketnt/lab/*.java
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 29 --output "$DEX_DIR" \
   "$CLASSES_DIR"/com/pocketnt/lab/*.class
 if [ ! -s "$DEX_DIR/classes.dex" ]; then
@@ -85,11 +85,13 @@ if [ ! -s "$DEX_DIR/classes.dex" ]; then
   exit 1
 fi
 cp "$DEX_DIR/classes.dex" "$STAGE/classes.dex"
+mkdir -p "$STAGE/assets/config"
+cp config/get-programs.json "$STAGE/assets/config/get-programs.json"
 
 "$BT/aapt2" compile --dir app/res -o "$BUILD_DIR/res.zip"
 "$BT/aapt2" link -o "$BUILD_DIR/unsigned.apk" \
   -I "$ANDROID_JAR" --manifest app/AndroidManifest.xml "$BUILD_DIR/res.zip"
-(cd "$STAGE" && zip -q -0 -r "../unsigned.apk" "lib" classes.dex)
+(cd "$STAGE" && zip -q -0 -r "../unsigned.apk" "lib" && zip -q -r "../unsigned.apk" classes.dex assets)
 "$BT/zipalign" -P 16 -f 4 "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk"
 
 KS="$BUILD_DIR/debug.keystore"

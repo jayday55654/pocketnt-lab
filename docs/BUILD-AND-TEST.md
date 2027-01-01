@@ -206,7 +206,16 @@ with no crash buffer entry or `FATAL EXCEPTION`, and saves `screen-ui.png`,
 `screen-home.png`, `screen-setup.png`, and `screen-desktop.png`.
 `tests/ci-check.sh ui-screen <png>` decodes each PNG and rejects missing or
 empty files and solid, flat, or black frames (distinct colors, dominant color
-share, mean luminance, luminance std, and max luminance). The navigation smoke
+share, mean luminance, luminance std, and max luminance).
+`tests/ci-check.sh ui-landscape <png>` requires the screenshot to be wider
+than tall (the shell requests `sensorLandscape`; the script waits for
+`shell: ready WxH orientation=landscape` before capture). The script also sets
+`immersive_mode_confirmations=confirmed` so the system fullscreen overlay does
+not cover the first frame, then launches `--es screen splash` and `--es screen
+start` from the Java shell (`shell: opened screen=splash|start`), waits 2 s,
+checks the process is alive, and saves `screen-splash.png` and
+`screen-start.png` with both `ui-screen` and `ui-landscape` checks. The
+navigation smoke
 launches the default Vulkan view, then checks that a tap on the triangle, the
 Back key, and the Menu key open the UI (`ui: opened by ... screen=0`), that
 Back closes it (`ui: closed - back to Vulkan view`), and that the app stays
@@ -221,8 +230,8 @@ no Vulkan surface exists for them.
 
 Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 `screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
-`ui-smoke.log`, `pocketnt-logcat.txt`, `vk-probe.log`, `vk-probe-negative.log`,
-`run-diagnostics.log`.
+`screen-splash.png`, `screen-start.png`, `ui-smoke.log`, `pocketnt-logcat.txt`,
+`vk-probe.log`, `vk-probe-negative.log`, `run-diagnostics.log`.
 
 ## CI jobs
 
@@ -236,8 +245,8 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
 
 Both emulator artifacts include `screen.png`, the UI screenshots
-(`screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`),
-`ui-smoke.log`, and the probe logs. CI caches NDK r27c under
+(`screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
+`screen-splash.png`, `screen-start.png`), `ui-smoke.log`, and the probe logs. CI caches NDK r27c under
 `~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build trees are not
 uploaded.
 

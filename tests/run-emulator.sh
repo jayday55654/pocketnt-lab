@@ -33,6 +33,8 @@ UI_PNG="${UI_PNG:-build/apk-emu/screen-ui.png}"
 UI_HOME_PNG="${UI_HOME_PNG:-build/apk-emu/screen-home.png}"
 UI_SETUP_PNG="${UI_SETUP_PNG:-build/apk-emu/screen-setup.png}"
 UI_DESKTOP_PNG="${UI_DESKTOP_PNG:-build/apk-emu/screen-desktop.png}"
+UI_SPLASH_PNG="${UI_SPLASH_PNG:-build/apk-emu/screen-splash.png}"
+UI_START_PNG="${UI_START_PNG:-build/apk-emu/screen-start.png}"
 UI_LOG="${UI_LOG:-build/apk-emu/ui-smoke.log}"
 UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
 UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
@@ -54,6 +56,8 @@ ui_ui_result="not run"
 ui_home_result="not run"
 ui_setup_result="not run"
 ui_desktop_result="not run"
+ui_splash_result="not run"
+ui_start_result="not run"
 summary_written=0
 
 write_summary() {
@@ -74,14 +78,14 @@ write_summary() {
     echo "- Vulkan offscreen triangle (probe): $vk_result"
     echo "- Negative ICD fallback: $negative_result"
     echo "- UI navigation (tap/Back/Menu enter, Back exit): $ui_nav_result"
-    echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result"
+    echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result splash=$ui_splash_result start=$ui_start_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
     if [ -s "$UI_LOG" ]; then
-      grep -E '^(ui screen check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
+      grep -E '^(ui screen check ok|ui landscape check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -387,6 +391,77 @@ run_ui_intent_screen() {
     return 1
   fi
   ui_log "$check_out"
+  if ! check_out="$(./tests/ci-check.sh ui-landscape "$out_png" 2>&1)"; then
+    ui_log "$check_out"
+    ui_log "FAIL: $label: PNG is not a landscape shell screenshot"
+    dump_ui_diag "$label landscape"
+    return 1
+  fi
+  ui_log "$check_out"
+  if ! verify_app_healthy "$label after screenshot" "$pid"; then
+    dump_ui_diag "$label after screenshot"
+    return 1
+  fi
+  return 0
+}
+
+run_shell_intent_screen() {
+  local name="$1" expect_log="$2" out_png="$3"
+  local label="--es screen $name (Java shell)"
+  local line="" ready_line="" pid="" check_out=""
+  ui_log "== UI shell launch: $label =="
+  adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ -z "$(app_pid)" ] && break
+    sleep 1
+  done
+  adb logcat -c >/dev/null 2>&1 || true
+  rm -f "$out_png"
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
+  if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
+    ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
+    dump_ui_diag "$label start"
+    return 1
+  fi
+  ui_log "ok: $label: $line"
+  ready_line=""
+  for _ in $(seq 1 20); do
+    ready_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'shell: ready [0-9]+x[0-9]+ orientation=landscape' | tail -n 1 || true)"
+    [ -n "$ready_line" ] && break
+    sleep 1
+  done
+  if [ -z "$ready_line" ]; then
+    ui_log "FAIL: $label: missing landscape 'shell: ready' line"
+    dump_ui_diag "$label ready"
+    return 1
+  fi
+  ui_log "ok: $label: $ready_line"
+  pid="$(app_pid)"
+  sleep "$UI_SETTLE"
+  if ! verify_app_healthy "$label after ${UI_SETTLE}s" "$pid"; then
+    dump_ui_diag "$label alive"
+    return 1
+  fi
+  adb exec-out screencap -p > "$out_png" 2>/dev/null || true
+  if [ ! -s "$out_png" ]; then
+    ui_log "FAIL: $label: screenshot missing or empty: $out_png"
+    dump_ui_diag "$label screenshot"
+    return 1
+  fi
+  if ! check_out="$(./tests/ci-check.sh ui-screen "$out_png" 2>&1)"; then
+    ui_log "$check_out"
+    ui_log "FAIL: $label: PNG is blank or failed pixel variance check"
+    dump_ui_diag "$label variance"
+    return 1
+  fi
+  ui_log "$check_out"
+  if ! check_out="$(./tests/ci-check.sh ui-landscape "$out_png" 2>&1)"; then
+    ui_log "$check_out"
+    ui_log "FAIL: $label: PNG is not landscape"
+    dump_ui_diag "$label landscape"
+    return 1
+  fi
+  ui_log "$check_out"
   if ! verify_app_healthy "$label after screenshot" "$pid"; then
     dump_ui_diag "$label after screenshot"
     return 1
@@ -443,6 +518,7 @@ adb shell input keyevent 224 || true
 adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
 adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 adb logcat -c || true
 wait_for_android_services 120 || true
 start_rc=0
@@ -769,6 +845,8 @@ if run_ui_intent_screen ui 0 "$UI_PNG"; then ui_ui_result="PASS"; else ui_ui_res
 if run_ui_intent_screen home 0 "$UI_HOME_PNG"; then ui_home_result="PASS"; else ui_home_result="FAIL"; ui_rc=1; fi
 if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; else ui_setup_result="FAIL"; ui_rc=1; fi
 if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
+if run_shell_intent_screen splash splash "$UI_SPLASH_PNG"; then ui_splash_result="PASS"; else ui_splash_result="FAIL"; ui_rc=1; fi
+if run_shell_intent_screen start start "$UI_START_PNG"; then ui_start_result="PASS"; else ui_start_result="FAIL"; ui_rc=1; fi
 if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
   ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
   exit 1

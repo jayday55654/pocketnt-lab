@@ -38,7 +38,32 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 
 ## App UI screens (model/UI ready)
 
-Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`):
+**Desktop visual shell (v0.1.1-alpha, native Android Java Views/Canvas):**
+`PocketShellView.java` and `ShellDialog.java` render the normal non-smoke app
+launch as a fullscreen landscape shell. A deep navy load splash with an
+original pocketnt-lab emblem fades into a desktop with a procedural
+purple/indigo + magenta/orange wallpaper (no image blobs, no Microsoft or
+Windows art, no copied PocketNT GPL-3.0 code). Left-aligned shortcut grid
+(Files, Terminal / Shell, Setup & Checks, Get Programs, Settings, Trash plus
+user-pinned apps) shows labels with ellipsis, shortcut-arrow badges, and a
+long-press context menu. The 48dp taskbar has original 4-tile rounded Start,
+Task View, Menu (Quick Actions: Trackpad Mouse Mode, 100-350% Display Scaling,
+Setup & Updates, Performance HUD, Exit), tray icons, and a live stacked clock
+and date. The rounded dark Start menu has a working "Type here to search"
+filter, Pinned grid, Recently added list, and footer avatar/Power. Setup &
+Checks opens real device checks (page size, GPU/Vulkan, storage, M3 bundle
+status, SAF `D:` picker, Safe Mode, Thermal Guard, re-check, M3 bootstrap);
+Get Programs reads `assets/config/get-programs.json` (official URLs only);
+desktop app tiles show the honest M3 launch contract prompt. The shell uses
+`sensorLandscape`, immersive sticky fullscreen with cutout/inset padding, no
+top HOME/SETUP/DESKTOP tabs in Desktop mode, no empty band above the taskbar,
+and a small Performance HUD corner overlay that is OFF by default and toggled
+from Menu. System anti-aliased fonts are used for all text. `--es mode smoke`
+keeps the native Vulkan triangle path untouched, and `--es screen
+home|setup|desktop|splash|start` still works for screenshots.
+
+The earlier C++ single-UID screens in `src/app-ui/` (`libpocketnt_ui.so`) remain
+the data/check backend and fallback: 
 **Home / Game Library**, **Setup & Updates**, and a minimal **Windows
 11-style desktop shell** (centered taskbar, Start menu, shortcuts, dark/light
 theme, app-private `C:\` File Explorer, live Performance HUD, and diagnostic
@@ -193,8 +218,10 @@ Vulkan triangle, 10 s alive check, SwiftShader offscreen triangle, five
 negative ICD/Turnip fallback cases, the probe's `PocketNT report:` JSON
 line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
 non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
-`screen-desktop.png`) plus tap/Back/Menu UI enter and Back exit with the app
-alive and the screen drawn.
+`screen-desktop.png`) plus landscape PNG checks, `--es screen splash|start`
+captures `screen-splash.png` and `screen-start.png` from the Java shell with
+non-blank landscape checks, and tap/Back/Menu UI enter and Back exit with the
+app alive and the screen drawn.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through
 adrenotools and liblinkernsbypass, Mali/Xclipse/PowerVR drivers, PanVK opt-in,

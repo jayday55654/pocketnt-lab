@@ -4,6 +4,7 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
+#include <jni.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,7 +99,38 @@ struct State {
   PocketntUiState* ui = nullptr;
   pocketnt::input::GamepadState gamepad{};
   pocketnt::m5::LaunchSession launch{};
+  android_app* app = nullptr;
 };
+
+State* g_shell_state = nullptr;
+volatile int g_shell_active = 0;
+volatile int g_shell_safe_mode = 0;
+
+void shell_kv(char* out, size_t cap, size_t* off, const char* key,
+              const char* val) {
+  if (!out || !off || !key || *off >= cap) return;
+  char clean[384];
+  size_t j = 0;
+  if (val) {
+    for (const char* s = val; *s && j + 1 < sizeof(clean); ++s) {
+      char c = *s;
+      clean[j++] = (c == '\n' || c == '\r') ? ' ' : c;
+    }
+  }
+  clean[j] = '\0';
+  int n = snprintf(out + *off, cap - *off, "%s=%s\n", key, clean);
+  if (n > 0) {
+    *off += static_cast<size_t>(n);
+    if (*off >= cap) *off = cap - 1;
+  }
+}
+
+void shell_kv_int(char* out, size_t cap, size_t* off, const char* key,
+                  long long val) {
+  char num[48];
+  snprintf(num, sizeof(num), "%lld", val);
+  shell_kv(out, cap, off, key, num);
+}
 
 void stop_surface(State* st) {
   if (st->surface) {
@@ -306,7 +338,7 @@ void fill_ui_device(android_app* app, State* st) {
   d.battery_pct = -1;
   d.thermal_status = -1;
   d.network_state = -1;
-  copy_text(d.app_version, sizeof(d.app_version), "0.1.0-alpha");
+  copy_text(d.app_version, sizeof(d.app_version), "0.1.1-alpha");
   if (app && app->activity) {
     pocketnt_ui_android_fill_runtime(app->activity, &d);
     pocketnt_ui_android_fill_insets(app->activity, &d);
@@ -574,6 +606,7 @@ bool process_ui_requests(android_app* app, State* st) {
     for (int i = 0; i < ui->game_count; ++i) {
       if (ui->games[i].safe_mode) cfg.safe_mode = 1;
     }
+    if (g_shell_safe_mode) cfg.safe_mode = 1;
     cfg.adapter_name = st->caps.device;
     cfg.vendor = st->caps.vendor;
     cfg.driver = st->caps.driver;
@@ -828,7 +861,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
         if (st->smoke_mode && st->caps.status == 0 && !st->surface) {
           start_surface(app, st);
         }
-        st->drawn = render_ui(app);
+        if (!g_shell_active) st->drawn = render_ui(app);
       } else {
         int req = app->activity
                       ? pocketnt_ui_android_requested_screen(app->activity)
@@ -862,7 +895,7 @@ void handle_cmd(android_app* app, int32_t cmd) {
              cmd == APP_CMD_GAINED_FOCUS || cmd == APP_CMD_RESUME) {
     if (!st) return;
     if (st->ui_mode) {
-      if (app->window) st->drawn = render_ui(app);
+      if (app->window && !g_shell_active) st->drawn = render_ui(app);
       return;
     }
     if (st->surface) {
@@ -904,6 +937,8 @@ void handle_cmd(android_app* app, int32_t cmd) {
 
 void android_main(android_app* app) {
   State state;
+  state.app = app;
+  g_shell_state = &state;
   app->userData = &state;
   app->onAppCmd = handle_cmd;
   app->onInputEvent = handle_input;
@@ -925,7 +960,7 @@ void android_main(android_app* app) {
         if (process_ui_requests(app, &state)) {
           pocketnt_ui_state_save(state.ui);
         }
-        state.drawn = render_ui(app);
+        if (!g_shell_active) state.drawn = render_ui(app);
       } else if (state.ready && !state.drawn && app->window) {
         state.drawn = render_status(app);
       }
@@ -934,13 +969,122 @@ void android_main(android_app* app) {
     }
     if (state.ui_mode && state.ui && process_ui_requests(app, &state)) {
       pocketnt_ui_state_save(state.ui);
-      if (app->window) state.drawn = render_ui(app);
+      if (app->window && !g_shell_active) state.drawn = render_ui(app);
     }
   }
+  g_shell_state = nullptr;
+  g_shell_active = 0;
   stop_surface(&state);
   if (state.ui) {
     free(state.ui);
     state.ui = nullptr;
   }
   app->userData = nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellInfo(JNIEnv* env, jclass) {
+  char buf[4096];
+  size_t off = 0;
+  buf[0] = '\0';
+  State* st = g_shell_state;
+  if (!st) {
+    shell_kv(buf, sizeof(buf), &off, "error", "no-native-state");
+    return env ? env->NewStringUTF(buf) : nullptr;
+  }
+  if (st->ui) pocketnt_ui_refresh_live_checks(st->ui);
+  shell_kv(buf, sizeof(buf), &off, "version", "0.1.1-alpha");
+  shell_kv(buf, sizeof(buf), &off, "abi", pocketnt_vk_abi_name());
+  shell_kv_int(buf, sizeof(buf), &off, "bits", pocketnt_vk_abi_bits());
+  shell_kv_int(buf, sizeof(buf), &off, "page", st->caps.host_page_bytes);
+  shell_kv_int(buf, sizeof(buf), &off, "shim", st->caps.requires_16k_shim);
+  shell_kv(buf, sizeof(buf), &off, "cpu_gate", st->cpu.status);
+  shell_kv_int(buf, sizeof(buf), &off, "cpu_ok", st->cpu.gate_ok);
+  shell_kv_int(buf, sizeof(buf), &off, "arm64", st->cpu.is_arm64);
+  shell_kv(buf, sizeof(buf), &off, "vk_status",
+           pocketnt_vk_status_text(st->caps.status));
+  shell_kv(buf, sizeof(buf), &off, "vk_rc", st->caps.status == 0 ? "ok" : "fallback");
+  shell_kv(buf, sizeof(buf), &off, "provider", st->caps.provider);
+  shell_kv(buf, sizeof(buf), &off, "gpu_family",
+           st->caps.gpu_family[0] ? st->caps.gpu_family : "unknown");
+  shell_kv(buf, sizeof(buf), &off, "driver", st->caps.driver);
+  shell_kv(buf, sizeof(buf), &off, "device", st->caps.device);
+  shell_kv(buf, sizeof(buf), &off, "vendor", st->caps.vendor);
+  if (st->ui) {
+    PocketntUiState* ui = st->ui;
+    shell_kv_int(buf, sizeof(buf), &off, "m3_bundle", ui->live.m3_bundle_present);
+    shell_kv_int(buf, sizeof(buf), &off, "m3_runtime", ui->live.m3_runtime_present);
+    shell_kv_int(buf, sizeof(buf), &off, "m3_prefix", ui->live.m3_prefix_present);
+    shell_kv(buf, sizeof(buf), &off, "m3_status", ui->live.m3_status);
+    shell_kv_int(buf, sizeof(buf), &off, "storage_known", ui->live.storage_known);
+    shell_kv_int(buf, sizeof(buf), &off, "storage_free_mb",
+                 ui->live.storage_free_mb);
+    shell_kv_int(buf, sizeof(buf), &off, "storage_total_mb",
+                 ui->live.storage_total_mb);
+    shell_kv_int(buf, sizeof(buf), &off, "saf_selected", ui->saf_selected);
+    shell_kv(buf, sizeof(buf), &off, "d_label",
+             ui->d_drive_label[0] ? ui->d_drive_label : "Not mapped");
+    shell_kv_int(buf, sizeof(buf), &off, "games", ui->game_count);
+    shell_kv_int(buf, sizeof(buf), &off, "ram_total_mb", ui->device.ram_total_mb);
+    shell_kv_int(buf, sizeof(buf), &off, "ram_avail_mb", ui->device.ram_avail_mb);
+    shell_kv_int(buf, sizeof(buf), &off, "battery", ui->device.battery_pct);
+    shell_kv_int(buf, sizeof(buf), &off, "thermal", ui->device.thermal_status);
+    shell_kv_int(buf, sizeof(buf), &off, "network", ui->device.network_state);
+  } else {
+    shell_kv_int(buf, sizeof(buf), &off, "m3_bundle", 0);
+    shell_kv(buf, sizeof(buf), &off, "m3_status",
+             "CHECKING - NATIVE WINDOW NOT READY");
+    shell_kv(buf, sizeof(buf), &off, "d_label", "Not mapped");
+    shell_kv_int(buf, sizeof(buf), &off, "games", 0);
+  }
+  shell_kv_int(buf, sizeof(buf), &off, "safe_mode", g_shell_safe_mode);
+  return env ? env->NewStringUTF(buf) : nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellSetActive(JNIEnv*, jclass,
+                                                             jboolean active) {
+  g_shell_active = active ? 1 : 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellSetSafeMode(JNIEnv*, jclass,
+                                                               jboolean on) {
+  g_shell_safe_mode = on ? 1 : 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeShellBootstrap(JNIEnv*, jclass) {
+  State* st = g_shell_state;
+  if (!st) return -1;
+  const char* dir = (st->app && st->app->activity)
+                        ? st->app->activity->internalDataPath
+                        : nullptr;
+  if (!dir || !dir[0]) return -2;
+  PocketntM3BootstrapReport rep{};
+  int rc = pocketnt_m3_bootstrap_auto(dir, st->cpu.gate_ok, &rep);
+  if (st->ui) {
+    st->ui->live.m3_bootstrap_ran = 1;
+    st->ui->live.m3_bootstrap_rc = rc;
+    snprintf(st->ui->live.m3_bootstrap_preloader,
+             sizeof(st->ui->live.m3_bootstrap_preloader), "%s",
+             rep.preloader_action[0] ? rep.preloader_action : "none");
+    pocketnt_ui_refresh_live_checks(st->ui);
+    if (rc != POCKETNT_M3_OK) {
+      snprintf(st->ui->live.m3_status, sizeof(st->ui->live.m3_status),
+               "M3 BOOTSTRAP NOT COMPLETED rc=%d (GATE/BUNDLE/IO)", rc);
+    }
+    pocketnt_ui_state_save(st->ui);
+  }
+  if (rc == POCKETNT_M3_OK) {
+    __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                        "m3 bootstrap (setup): PASS preloader=%s",
+                        rep.preloader_action[0] ? rep.preloader_action
+                                                : "none");
+  } else {
+    __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                        "m3 bootstrap (setup): rc=%d \"%s\"", rc,
+                        rep.error[0] ? rep.error : "skipped");
+  }
+  return rc;
 }

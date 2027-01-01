@@ -1,7 +1,10 @@
 package com.pocketnt.lab;
 
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.Color;
@@ -9,6 +12,7 @@ import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -18,19 +22,41 @@ import android.widget.Toast;
 
 /**
  * PocketNT Lab activity host. Extends NativeActivity so the existing native
- * app glue + libpocketnt_app.so entry point stays unchanged. Adds only the
- * Android plumbing that cannot live in native code: SAF folder picker result
- * bridge, "window of its own" task document, pinned Home-screen shortcut, and
- * edge-to-edge system bar colors/insets. No broad storage permission.
+ * app glue + libpocketnt_app.so entry point stays unchanged. The polished
+ * visual shell is a separate Java Canvas dialog window when not in smoke mode;
+ * smoke mode keeps the native Vulkan triangle, input queue, and UI navigation
+ * path untouched.
  */
-public class PocketntActivity extends NativeActivity {
+public class PocketntActivity extends NativeActivity
+        implements PocketShellView.Host {
     private static final int REQ_SAF_TREE = 4107;
     private boolean crispIconsRequested = false;
+    private boolean shellActive = false;
+    private PocketShellView shellView;
+    private ShellDialog shellDialog;
+    private String safLabel = "Not mapped";
+
+    static {
+        // NativeActivity loads the library natively; loadLibrary also
+        // registers it with this class loader so JNI lookup resolves symbols.
+        System.loadLibrary("pocketnt_app");
+    }
 
     private static native void nativeSafTreeResult(String uri);
+    private static native String nativeShellInfo();
+    private static native void nativeShellSetActive(boolean active);
+    private static native void nativeShellSetSafeMode(boolean on);
+    private static native int nativeShellBootstrap();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        boolean smoke = "smoke".equals(getIntent() == null ? null
+                : getIntent().getStringExtra("mode"));
+        shellActive = !smoke;
+        if (shellActive) {
+            setRequestedOrientation(
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
         super.onCreate(savedInstanceState);
         Window window = getWindow();
         if (Build.VERSION.SDK_INT >= 30) {
@@ -50,6 +76,60 @@ public class PocketntActivity extends NativeActivity {
             window.setAttributes(lp);
         }
         applyWindowFlagsOnUi(true, true, false);
+        if (shellActive) setupShell();
+    }
+
+    private void setupShell() {
+        SharedPreferences prefs = getSharedPreferences("pocket_shell",
+                MODE_PRIVATE);
+        safLabel = prefs.getString("saf_label", "Not mapped");
+        Intent intent = getIntent();
+        String screenExtra = intent == null ? null
+                : intent.getStringExtra("screen");
+        String key;
+        boolean autoBoot = false;
+        boolean openStart = false;
+        if (screenExtra == null) {
+            key = "boot";
+            autoBoot = true;
+        } else if ("splash".equals(screenExtra)) {
+            key = "splash";
+        } else if ("start".equals(screenExtra)) {
+            key = "start";
+            openStart = true;
+        } else if ("home".equals(screenExtra) || "ui".equals(screenExtra)) {
+            key = "home";
+        } else if ("setup".equals(screenExtra)) {
+            key = "setup";
+        } else if ("desktop".equals(screenExtra)) {
+            key = "desktop";
+        } else {
+            key = "boot";
+            autoBoot = true;
+        }
+        boolean hudOn = false;
+        String initialSearch = "";
+        try {
+            if (intent != null) {
+                hudOn = intent.getBooleanExtra("hud", false);
+                String q = intent.getStringExtra("search");
+                if (q != null) initialSearch = q;
+            }
+        } catch (Exception ignored) {
+        }
+        shellView = new PocketShellView(this, this, key, autoBoot, openStart,
+                hudOn, initialSearch);
+        shellDialog = new ShellDialog(this, shellView);
+        shellDialog.show();
+        Window dw = shellDialog.getWindow();
+        if (dw != null) {
+            dw.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT);
+        }
+        shellDialog.applyImmersiveSticky();
+        nativeShellSetActive(true);
+        Log.i("PocketNT", "shell: opened screen="
+                + shellView.getLogScreenName());
     }
 
     @SuppressWarnings("deprecation")
@@ -95,7 +175,8 @@ public class PocketntActivity extends NativeActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                applyWindowFlagsOnUi(darkMenuBar, transparentSurface, crispIcons);
+                applyWindowFlagsOnUi(darkMenuBar, transparentSurface,
+                        crispIcons);
             }
         });
     }
@@ -153,6 +234,7 @@ public class PocketntActivity extends NativeActivity {
             startActivityForResult(intent, REQ_SAF_TREE);
         } catch (Exception e) {
             nativeSafTreeResult("");
+            applySafLabel("");
         }
     }
 
@@ -220,5 +302,116 @@ public class PocketntActivity extends NativeActivity {
             uri = tree.toString();
         }
         nativeSafTreeResult(uri);
+        applySafLabel(uri);
+    }
+
+    private void applySafLabel(String uri) {
+        boolean ok = false;
+        if (uri != null && uri.startsWith("content://")
+                && uri.startsWith("content://com.android.externalstorage.documents/tree/")
+                && (uri.contains("primary:") || uri.contains("primary%3A")
+                || uri.contains("primary%3a"))) {
+            ok = true;
+        }
+        safLabel = ok ? "D: PHONE STORAGE (SAF)" : "Not mapped";
+        getSharedPreferences("pocket_shell", MODE_PRIVATE).edit()
+                .putString("saf_label", safLabel).apply();
+        Log.i("PocketNT", "shell: SAF result mapped=" + (ok ? 1 : 0));
+        if (shellView != null) {
+            shellView.onSafResult(ok, safLabel);
+        }
+    }
+
+    @Override
+    public String getShellInfo() {
+        String base = "";
+        try {
+            base = nativeShellInfo();
+        } catch (Throwable t) {
+            base = "";
+        }
+        if (base == null) base = "";
+        boolean mapped = !"Not mapped".equals(safLabel);
+        return base + "d_label=" + safLabel.replace("\n", " ")
+                + "\nsaf_selected=" + (mapped ? "1" : "0") + "\n";
+    }
+
+    @Override
+    public void startSafPicker() {
+        startSafFolderPicker();
+    }
+
+    @Override
+    public int runM3Bootstrap() {
+        try {
+            return nativeShellBootstrap();
+        } catch (Throwable t) {
+            return -3;
+        }
+    }
+
+    @Override
+    public void openUrl(String url) {
+        if (url == null || !url.startsWith("https://")) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No browser available for official page",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open official page",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void exitShell() {
+        Log.i("PocketNT", "shell: exit requested");
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (shellDialog != null && shellDialog.isShowing()) {
+                        shellDialog.dismiss();
+                    }
+                } catch (Exception ignored) {
+                }
+                finish();
+            }
+        });
+    }
+
+    @Override
+    public void logShell(String msg) {
+        Log.i("PocketNT", msg == null ? "" : msg);
+    }
+
+    @Override
+    public void setShellSafeMode(boolean on) {
+        try {
+            nativeShellSetSafeMode(on);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (shellActive) {
+            try {
+                nativeShellSetActive(false);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (shellDialog != null) {
+            try {
+                if (shellDialog.isShowing()) shellDialog.dismiss();
+            } catch (Exception ignored) {
+            }
+            shellDialog = null;
+        }
+        shellView = null;
+        super.onDestroy();
     }
 }

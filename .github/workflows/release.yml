@@ -12,7 +12,7 @@ on:
       tag:
         description: 'Existing v* tag to rebuild and re-upload'
         required: true
-        default: 'v0.1.0-alpha'
+        default: 'v0.1.1-alpha'
         type: string
 
 permissions:
@@ -80,9 +80,10 @@ jobs:
 
           - Built from tag ${tag} by .github/workflows/release.yml.
           - Verify checksums with: sha256sum --check SHA256SUMS.txt
-          - Live in this build: Vulkan triangle + JSON report, UI screens presented through the Vulkan swapchain (no VK_ERROR_NATIVE_WINDOW_IN_USE_KHR in emulator smoke), audio/network readiness probes, and the gated launch session.
+          - Live in this build: Vulkan triangle + JSON report, landscape native Android Java shell (load splash with fade, Windows 11-style desktop, taskbar, Start menu with live search, Quick Actions, Setup and Get Programs panels, corner Performance HUD off by default, immersive sticky fullscreen), UI screens presented through the Vulkan swapchain (no VK_ERROR_NATIVE_WINDOW_IN_USE_KHR in emulator smoke), audio/network readiness probes, and the gated launch session.
+          - Visual shell art is original (procedural wallpaper, vector icons); no Microsoft/Windows icons or wallpapers and no copied PocketNT GPL-3.0 code.
           - Launch session, DXVK/VKD3D hooks, audio/net/input wiring: compiled/wired, pending real ARM64 phone test.
-          - Milestone 3 is Blocked until real ARM64 phone .exe stdout runs; no Wine/Box64 execution is faked.
+          - Milestone 3 is Blocked until real ARM64 phone .exe stdout runs; no Wine/Box64 execution is faked. Desktop app tiles show the honest M3 launch contract until the bundle is staged and verified on hardware.
           - Host/CI verified only: see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$apk" "$sums" --clobber

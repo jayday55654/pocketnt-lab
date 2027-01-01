@@ -334,6 +334,58 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
 
+## Visual shell v0.1.1-alpha (native Android Java)
+
+`v0.1.1-alpha` adds an original landscape visual shell in native Android Java
+Views/Canvas (`app/java/com/pocketnt/lab/PocketShellView.java`,
+`ShellDialog.java`, `PocketntActivity.java`). `libpocketnt_app.so` stays under
+the 102,400 B limit (52,312 B on the x86_64 build), links no libc++, and is
+untouched by font blobs; all text uses Android system anti-aliased fonts.
+Art is original: procedural purple/indigo + magenta/orange wallpaper drawn
+with gradients, Canvas vector icons, and an original pocketnt-lab splash
+emblem. No Microsoft/Windows icons or wallpapers and no copied PocketNT
+GPL-3.0 code are included.
+
+- **Boot:** landscape deep-navy splash with the original emblem and a short
+  fade into the desktop. `--es screen splash` shows it directly for CI.
+- **Desktop:** `sensorLandscape`; no top HOME/SETUP/DESKTOP tab bar in Desktop
+  mode; no empty band above the taskbar; immersive sticky fullscreen via
+  `WindowInsetsController` (API 30+) with legacy immersive flags and
+  cutout/inset padding. Left shortcut grid: Files, Terminal / Shell, Setup &
+  Checks, Get Programs, Settings, Trash plus user-pinned apps, with ellipsis
+  labels, shortcut-arrow badges, and a long-press context menu.
+- **Taskbar (48dp):** original 4-tile rounded Start button, Task View, Menu
+  (≡) opening Quick Actions (Trackpad Mouse Mode, 100-350% Display Scaling,
+  Setup & Updates, Performance HUD, Exit), tray icons, and live stacked
+  `HH:MM` / `M/D/YYYY` clock. The Performance HUD is a small top-right corner
+  overlay, OFF by default, toggled from Quick Actions.
+- **Start menu:** rounded dark frosted-style card anchored bottom-left above
+  the taskbar, live "Type here to search" field filtering Pinned and Recently
+  added, Pinned grid (Files, Text Editor, Terminal, Task Monitor,
+  Registry/Config, Setup & Updates, Get Programs, Settings, plus D:/app
+  tiles), Recently added 2-column list, and footer avatar/Power.
+- **Honest actions:** Setup & Checks shows real device data (page size,
+  GPU/Vulkan, storage, M3 bundle status) with Re-check, SAF `D:` folder
+  picker, Safe Mode, Thermal Guard, and Run M3 bootstrap; Get Programs loads
+  the curated `assets/config/get-programs.json` list (official URLs only);
+  desktop app tiles open the M3 launch-contract dialog with "Open Setup &
+  Checks" while the bundle/runtime is missing.
+- **Compatibility:** `--es mode smoke` keeps the native Vulkan swapchain
+  triangle, UI navigation smoke, and JSON report path unchanged (Java shell
+  dialog is not created in smoke mode; native rendering skips periodic UI
+  draws only when the Java shell is active). `--es screen
+  home|setup|desktop|splash|start|ui` still works. `--es screen start` opens
+  the desktop with the Start menu visible for CI.
+- **Emulator checks:** `tests/run-emulator.sh` now sets
+  `immersive_mode_confirmations=confirmed`, waits for
+  `shell: ready WxH orientation=landscape`, captures `screen-splash.png` and
+  `screen-start.png`, and checks every UI screenshot with both
+  `tests/ci-check.sh ui-screen` and `ui-landscape`. Local x86_64 Android 35
+  emulator runs verified splash, desktop, Start menu, live search typing,
+  Quick Actions, context menu, M3 launch-contract prompt, Setup, Home, and
+  smoke triangle navigation. Real Galaxy S26+ / ARM64 phone behavior stays
+  unverified.
+
 ## App UI screens (2027-01-01, model/UI ready)
 
 `src/app-ui/` adds three original single-UID screens in `libpocketnt_ui.so`.
@@ -540,7 +592,10 @@ env, gated `.exe` spawn) are host-tested/compiled only (**compiled/wired,
 pending real ARM64 phone test**); the manual `wine-preloader` 16 KB rebuild
 workflow audited 35/35 in run `53092395251`. The app UI screens passed both emulator jobs in run
 `53092379286`, including `screen-home.png`, `screen-setup.png`, and
-`screen-desktop.png` non-blank pixel checks. In the smoke Vulkan view, UI
+`screen-desktop.png` non-blank pixel checks. From `v0.1.1-alpha` the same
+emulator script also captures `screen-splash.png` and `screen-start.png` from
+the native Java shell and requires landscape (`ui-landscape`) plus non-blank
+pixel checks for all UI screenshots. In the smoke Vulkan view, UI
 frames are presented through the Vulkan swapchain (fullscreen textured
 triangle; no `ANativeWindow_lock` on the Vulkan-owned window and no
 `native_window_api_disconnect`); Back logs `ui: closed - back to Vulkan view`

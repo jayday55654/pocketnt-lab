@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.pocketnt.lab"
-    android:versionCode="1"
-    android:versionName="0.1.0-alpha">
+    android:versionCode="2"
+    android:versionName="0.1.1-alpha">
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,6 +11,7 @@
         android:name=".PocketntActivity"
         android:label="Pocket desktop"
         android:exported="true"
+        android:windowSoftInputMode="adjustNothing"
         android:configChanges="orientation|keyboardHidden|screenSize|uiMode">
       <meta-data android:name="android.app.lib_name" android:value="pocketnt_app" />
       <intent-filter>
