@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | screen <raw>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw>" >&2
   exit 2
 }
 
@@ -138,6 +138,40 @@ check_so_align() {
     return 1
   fi
   echo "16 KB LOAD alignment check ok: $count libraries"
+}
+
+check_probe_align() {
+  local probe="${1:-}" readelf machine aligns a
+  if [ -z "$probe" ] || [ ! -f "$probe" ]; then
+    echo "FAIL: probe binary not found: ${probe:-<none>}" >&2
+    return 1
+  fi
+  readelf="$(command -v readelf || true)"
+  if [ -z "$readelf" ] && [ -n "${ANDROID_NDK_HOME:-}" ]; then
+    readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+  fi
+  if [ ! -x "$readelf" ]; then
+    echo "FAIL: readelf not found" >&2
+    return 1
+  fi
+  machine="$("$readelf" -hW "$probe" 2>/dev/null | awk -F: '/Machine:/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2 }')"
+  if [ "$machine" != "AArch64" ]; then
+    echo "FAIL: probe is not arm64-v8a: machine=${machine:-unknown} ($probe)" >&2
+    return 1
+  fi
+  aligns="$("$readelf" -lW "$probe" | awk '$1 == "LOAD" { print $NF }')"
+  if [ -z "$aligns" ]; then
+    echo "FAIL: no LOAD segments in $probe" >&2
+    return 1
+  fi
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    if ! (( a >= 16384 && a % 16384 == 0 )); then
+      echo "FAIL: LOAD segment not aligned to 16KB: $a ($probe)" >&2
+      return 1
+    fi
+  done <<< "$aligns"
+  echo "PASS: arm64-v8a pocketnt_probe 16 KB LOAD alignment ok: $(sort -u <<< "$aligns" | tr '\n' ' ' | sed 's/ $//') ($probe)"
 }
 
 check_screen() {
@@ -282,6 +316,10 @@ case "$1" in
   so-align)
     [ "$#" -eq 2 ] || usage
     check_so_align "$2"
+    ;;
+  probe-align)
+    [ "$#" -eq 2 ] || usage
+    check_probe_align "$2"
     ;;
   screen)
     [ "$#" -eq 2 ] || usage
