@@ -1,0 +1,249 @@
+name: M3 Runtime Release
+
+# Builds and publishes the persistent public M3 runtime resources for the
+# One-Tap Install All Resources flow. The app manifest (config/runtime-manifest.json)
+# pins the exact public release asset URLs, sizes and SHA-256 values.
+#
+# Public release assets (tag m3-runtime-v*):
+#   box64ec.dll        Box64 v0.4.6 ARM64EC PE DLL (MIT)
+#   wowbox64.dll       Box64 v0.4.6 WoWBox64 PE DLL (MIT)
+#   wine-preloader-16k 16 KB aligned replacement rebuilt from pinned
+#                      GameNative/proton-wine loader/preloader.c only
+#   SHA256SUMS.txt     SHA-256 checksums of the three files above
+#
+# No binaries are stored in git or in the APK. Milestone 3 stays Blocked until
+# a real ARM64 phone proves x64/i386 .exe stdout runs.
+
+on:
+  push:
+    tags:
+      - 'm3-runtime-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing m3-runtime-v* tag to publish'
+        required: true
+        default: 'm3-runtime-v1'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pocketnt-m3-runtime-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  preloader-16k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
+      - name: Install Android NDK r27c
+        run: |
+          set -euo pipefail
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          test -x "$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+      - name: Rebuild wine-preloader-16k from pinned loader/preloader.c only
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/preloader-16k"
+          src="$out/src"
+          rm -rf "$src"
+          mkdir -p "$src/loader" "$src/include/wine" "$out/cfg"
+          commit=ad1a826e2c9932c0a4478450ffecf8ba79245e52
+          base="https://raw.githubusercontent.com/GameNative/proton-wine/$commit"
+          for f in loader/preloader.c loader/main.h include/wine/asm.h; do
+            curl --fail --location --retry 3 --retry-delay 3 --retry-connrefused \
+              --output "$src/$f" "$base/$f"
+          done
+          printf '%s  %s\n' \
+            0bf94ad9fd9e04cf80ab5562c82cb95827a4416107c4d6e0be9d69244bc23fcc \
+            "$src/loader/preloader.c" | sha256sum --check
+          cat > "$out/cfg/config.h" <<'EOF'
+          #define HAVE_ELF_H 1
+          #define HAVE_LINK_H 1
+          #define HAVE_SYS_SYSCALL_H 1
+          EOF
+          toolchain="$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64"
+          clang="$toolchain/bin/aarch64-linux-android29-clang"
+          "$clang" -O2 -fno-builtin -fPIC \
+            -I"$out/cfg" -I"$src/include" -I"$src" \
+            -c "$src/loader/preloader.c" -o "$out/preloader.o"
+          "$clang" -static -nostartfiles -nodefaultlibs \
+            -Wl,-Ttext=0x7d400000 \
+            -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
+            -o "$out/wine-preloader-16k" "$out/preloader.o"
+          chmod 755 "$out/wine-preloader-16k"
+          expected=8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534
+          actual="$(sha256sum "$out/wine-preloader-16k" | awk '{print $1}')"
+          echo "wine-preloader-16k sha256=$actual"
+          test "$actual" = "$expected"
+          sha256sum "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.sha256"
+      - name: Upload wine-preloader-16k artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-wine-preloader-16k
+          path: ${{ runner.temp }}/preloader-16k/wine-preloader-16k
+          retention-days: 7
+          if-no-files-found: error
+
+  box64-pe:
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl gcc git libc6-dev libzydis-dev \
+            ninja-build python3 xz-utils file
+      - name: Install pinned LLVM-MinGW AArch64
+        run: |
+          set -euo pipefail
+          toolchain_dir="$RUNNER_TEMP/box64ec-toolchain"
+          toolchain_name=llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64
+          archive="$toolchain_dir/$toolchain_name.tar.xz"
+          mkdir -p "$toolchain_dir"
+          curl --fail --location --output "$archive" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/$toolchain_name.tar.xz"
+          printf '%s  %s\n' \
+            e7e5d135d93d3f2a3beaaea633a5b0e66ac75391a53feae654391913dd76102b \
+            "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$toolchain_dir"
+          echo "$toolchain_dir/$toolchain_name/bin" >> "$GITHUB_PATH"
+      - name: Clone Box64 v0.4.6
+        run: |
+          set -euo pipefail
+          git clone https://github.com/ptitSeb/box64.git "$RUNNER_TEMP/box64-src"
+          git -C "$RUNNER_TEMP/box64-src" fetch --depth=1 origin \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          git -C "$RUNNER_TEMP/box64-src" checkout --detach \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+          test "$(git -C "$RUNNER_TEMP/box64-src" rev-parse HEAD)" = \
+            585183f5d39a8d19a62ca65f8f7ac8d5acda6703
+      - name: Configure and build Box64 PE DLLs
+        run: |
+          set -euo pipefail
+          cmake -S "$RUNNER_TEMP/box64-src" -B "$RUNNER_TEMP/box64-build" \
+            -G Ninja \
+            -DARM64=ON -DARM_DYNAREC=ON -DNOBOX64=ON \
+            -DARM64EC=ON -DWOW64=ON \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/box64-build" \
+            --target box64ec wowbox64 -j"$(nproc)"
+      - name: Verify PE DLLs and stage files
+        run: |
+          set -euo pipefail
+          box64ec="$RUNNER_TEMP/box64-build/box64ec-prefix/src/box64ec-build/box64ec.dll"
+          wowbox64="$RUNNER_TEMP/box64-build/wowbox64-prefix/src/wowbox64-build/wowbox64.dll"
+          test -f "$box64ec"
+          test -f "$wowbox64"
+          out="$RUNNER_TEMP/runtime-box64-pe"
+          mkdir -p "$out"
+          cp "$box64ec" "$out/box64ec.dll"
+          cp "$wowbox64" "$out/wowbox64.dll"
+          file "$out/box64ec.dll" "$out/wowbox64.dll"
+          sha256sum "$out/box64ec.dll" "$out/wowbox64.dll" | tee "$out/sha256.txt"
+          ls -l "$out/box64ec.dll" "$out/wowbox64.dll"
+      - name: Upload Box64 PE DLL artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-box64-pe-dlls
+          path: ${{ runner.temp }}/runtime-box64-pe
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: [preloader-16k, box64-pe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/runtime-dist
+      - name: Stage runtime assets and checksums
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/runtime-dist"
+          dist="$RUNNER_TEMP/runtime-release"
+          mkdir -p "$dist"
+          cp "$src/runtime-box64-pe-dlls/box64ec.dll" "$dist/box64ec.dll"
+          cp "$src/runtime-box64-pe-dlls/wowbox64.dll" "$dist/wowbox64.dll"
+          cp "$src/runtime-wine-preloader-16k/wine-preloader-16k" "$dist/wine-preloader-16k"
+          chmod 755 "$dist/wine-preloader-16k"
+          test "$(sha256sum "$dist/wine-preloader-16k" | awk '{print $1}')" = \
+            8c8681b64a9a19aa2dbb21273972be47131ff4d1b61e84388f2a41487cf47534
+          file "$dist/box64ec.dll" "$dist/wowbox64.dll" "$dist/wine-preloader-16k"
+          (
+            cd "$dist"
+            sha256sum box64ec.dll wowbox64.dll wine-preloader-16k > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          ls -l "$dist"
+      - name: Create or update public runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          dist="$RUNNER_TEMP/runtime-release"
+          notes="Persistent public M3 runtime resources (${tag}) for the PocketNT Lab One-Tap Install All Resources flow.
+
+          - box64ec.dll and wowbox64.dll: CI-built from Box64 v0.4.6 (MIT), commit 585183f5d39a8d19a62ca65f8f7ac8d5acda6703.
+          - wine-preloader-16k: 16 KB aligned replacement rebuilt in CI from pinned GameNative/proton-wine loader/preloader.c only (commit ad1a826e2c9932c0a4478450ffecf8ba79245e52).
+          - SHA256SUMS.txt: SHA-256 checksums for the three files above.
+          - The Wine bundle proton-11.0-3-arm64ec.wcp is not mirrored here; the app downloads it from the official GameNative/proton-wine release.
+          - No binaries are committed to git or bundled in the APK. Milestone 3 stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              "$dist/box64ec.dll" "$dist/wowbox64.dll" \
+              "$dist/wine-preloader-16k" "$dist/SHA256SUMS.txt" --clobber
+            gh release edit "$tag" --title "M3 runtime resources ${tag}" --notes "$notes" --prerelease
+          else
+            gh release create "$tag" \
+              "$dist/box64ec.dll" "$dist/wowbox64.dll" \
+              "$dist/wine-preloader-16k" "$dist/SHA256SUMS.txt" \
+              --title "M3 runtime resources ${tag}" \
+              --notes "$notes" \
+              --prerelease \
+              --verify-tag
+          fi
+      - name: Verify public HTTP 200 without auth and checksum match
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          base="https://github.com/jayday55654/pocketnt-lab/releases/download/${tag}"
+          sleep 4
+          for f in box64ec.dll wowbox64.dll wine-preloader-16k SHA256SUMS.txt; do
+            url="${base}/${f}"
+            code="$(curl -sS -L -o /dev/null -w '%{http_code}' \
+              --retry 8 --retry-delay 4 --retry-all-errors "$url")"
+            echo "public ${f}: HTTP ${code} (${url})"
+            test "$code" = "200"
+          done
+          verify="$RUNNER_TEMP/public-verify"
+          rm -rf "$verify"
+          mkdir -p "$verify"
+          (
+            cd "$verify"
+            curl -fsSL --retry 5 --retry-delay 3 -o SHA256SUMS.txt "${base}/SHA256SUMS.txt"
+            for f in box64ec.dll wowbox64.dll wine-preloader-16k; do
+              curl -fsSL --retry 5 --retry-delay 3 -o "$f" "${base}/${f}"
+            done
+            sha256sum --check SHA256SUMS.txt
+          )
+          echo "PASS: public release assets returned HTTP 200 without auth and match SHA256SUMS.txt"
