@@ -294,10 +294,10 @@ sub-page trap, split mapping, or per-4 KB protection emulation.
   builtins from `lib/wine/aarch64-windows`). No `HODLL64` variable exists for
   the x64/ARM64EC path.
 
-## App-private bootstrap module and wine-preloader 16 KB plan (2027-01-01)
+## App-private bootstrap module and wine-preloader 16 KB rebuild (2027-01-01)
 
-Status: **Blocked**. The bootstrap module and the preloader plan are app-side
-prep and host tests only. No on-device `.exe` run exists.
+Status: **Blocked**. The bootstrap module, launch contract, and preloader
+rebuild workflow are host/CI prep only. No on-device `.exe` run exists.
 
 ### App-private bootstrap (`src/m3-bootstrap/`)
 
@@ -354,23 +354,32 @@ The upstream build script exports `LDFLAGS=... -Wl,-z,max-page-size=16384`
 does not apply that page size to its program headers, so the release binary
 keeps the toolchain default 4 KB page alignment.
 
-Rebuild fix (preferred, proven by compile check): append the page-size flags
-to the preloader link flags in `configure.ac`:
+Rebuild fix (implemented in manual `m3-bionic-bundle.yml`): the workflow has
+a separate `preloader-16k` job that downloads ONLY `loader/preloader.c`,
+`loader/main.h`, and `include/wine/asm.h` from the pinned GameNative
+`proton-wine` commit `ad1a826e2c9932c0a4478450ffecf8ba79245e52` (verified
+against its pinned SHA-256), generates the preloader config headers, and
+compiles with NDK r27c using the equivalent link flags:
 
 ```
-WINEPRELOADER_LDFLAGS="-static -nostartfiles -nodefaultlibs -Wl,-Ttext=0x7d400000 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+-O2 -fno-builtin -fPIC -static -nostartfiles -nodefaultlibs \
+  -Wl,-Ttext=0x7d400000 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
 ```
 
-`loader/Makefile.in:21` passes `$(WINEPRELOADER_LDFLAGS)` to the preloader
-link. Local check on 2027-01-01 with NDK r27c:
+(The upstream source change is appending
+`-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` to
+`WINEPRELOADER_LDFLAGS` in `configure.ac`; `loader/Makefile.in:21` passes it
+to the preloader link.) Local check on 2027-01-01 with NDK r27c:
 `aarch64-linux-android29-clang` compiling `loader/preloader.c` at `ad1a826e`
 with the base flags gives four `PT_LOAD` entries at `0x1000` (same as the
-release); adding `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`
-gives four `PT_LOAD` entries at `0x4000` with valid offset/vaddr congruence
-(`0x000000/0x200000`, `0x004000/0x7d400000`, `0x006d00/0x7d406d00`,
-`0x007598/0x7d40b598`). Repackage the `.wcp` with the upstream
-`build-proton.yml` flow; the existing ELF audit in `m3-bionic-bundle.yml` then
-goes 35/35. No Wine binary is committed here.
+release); adding the page-size flags gives five `PT_LOAD` entries at `0x4000`
+with valid offset/vaddr congruence. The `bundle` job downloads that artifact,
+verifies every `PT_LOAD` is `0x4000`, installs it into the extracted audit tree
+as `lib/wine/aarch64-unix/wine-preloader`, then runs the full 35-ELF audit and
+ships it as `bundle/wine-preloader-16k` (so the patched-tree gate is expected
+to report 35/35; the main CI does not run this manual workflow).
+`scripts/run-m3-device-smoke.sh` verifies and installs
+`bundle/wine-preloader-16k` before pushing. No Wine binary is committed here.
 
 Bypass/replacement fallback (implemented in the bootstrap for the current
 release):
@@ -396,6 +405,15 @@ Neither path has run on a 16 KB Android device yet. Milestone 3 stays
 
 The full contract, spike findings, and host inventory are in
 [docs/STATUS.md](../../docs/STATUS.md#milestone-3-architecture-contract-wine-arm64ec--new-wow64).
+
+**App launch contract.** `src/m3-bootstrap/m3_launch.{h,cpp}` (host-tested by
+`m3_launch_check`) builds a clean, non-executing plan connecting the Desktop/
+Home UI to the M3 runtime: app-private `<data>/m3/runtime`,
+`<data>/m3/prefix`, `<data>/m3/prefix/m3-box64-wow64.reg` and app-private
+bundle path, no `HODLL64`, exact `Wow64\amd64`/`Wow64\x86` registry defaults
+(`box64ec.dll`/`wowbox64.dll`), named-pipe permission flags (`0x0008000b`),
+and a refusal when any check fails. It never fakes Windows `.exe` stdout and
+never launches an `.exe` until the real runtime exists.
 
 **Core ABI.** Wine (ARM64EC + new WoW64). Wine handles syscalls and unixcalls
 natively on ARM64. Android Vulkan stays native through Wine's Vulkan bridge

@@ -16,11 +16,14 @@ name: M3 Bionic Smoke Bundle
 # - LLVM-MinGW llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64
 #   sha256 e7e5d135d93d3f2a3beaaea633a5b0e66ac75391a53feae654391913dd76102b
 #
-# The 16 KB ELF audit is intentionally honest: every ELF PT_LOAD p_align must
-# be >= 16384 and a multiple of 16384. The audit step records its complete
-# result, the bundle is still uploaded for device testing, and the final gate
-# fails the run if any ELF fails (currently lib/wine/aarch64-unix/wine-preloader
-# has 0x1000 alignment).
+# 16 KB ELF audit: every ELF PT_LOAD p_align must be >= 16384 and a multiple
+# of 16384. The published .wcp has one 4 KB ELF (wine-preloader). The
+# preloader-16k job rebuilds ONLY loader/preloader.c from the same pinned
+# GameNative/proton-wine commit (ad1a826e2c9932c0a4478450ffecf8ba79245e52)
+# with NDK r27c and -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384.
+# The bundle job installs that binary as bundle/wine-preloader-16k and audits
+# the replaced tree (expected 35/35); any remaining failure still fails the gate.
+# Milestone 3 stays Blocked until real ARM64 phone .exe stdout runs.
 
 on:
   workflow_dispatch:
@@ -29,11 +32,110 @@ permissions:
   contents: read
 
 jobs:
+  preloader-16k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
+      - name: Install Android NDK r27c
+        run: |
+          set -euo pipefail
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          test -x "$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+      - name: Rebuild wine-preloader-16k from pinned loader/preloader.c only
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/preloader-16k"
+          src="$out/src"
+          rm -rf "$src"
+          mkdir -p "$src/loader" "$src/include/wine" "$out/cfg"
+          commit=ad1a826e2c9932c0a4478450ffecf8ba79245e52
+          base="https://raw.githubusercontent.com/GameNative/proton-wine/$commit"
+          for f in loader/preloader.c loader/main.h include/wine/asm.h; do
+            curl --fail --location --retry 3 --retry-delay 3 --retry-connrefused \
+              --output "$src/$f" "$base/$f"
+          done
+          # Pin the exact input source content (no other Wine file is rebuilt).
+          printf '%s  %s\n' \
+            0bf94ad9fd9e04cf80ab5562c82cb95827a4416107c4d6e0be9d69244bc23fcc \
+            "$src/loader/preloader.c" | sha256sum --check
+          sha256sum "$src/loader/preloader.c" "$src/loader/main.h" \
+            "$src/include/wine/asm.h" | tee "$out/source-sha256.txt"
+          cat > "$out/cfg/config.h" <<'EOF'
+          #define HAVE_ELF_H 1
+          #define HAVE_LINK_H 1
+          #define HAVE_SYS_SYSCALL_H 1
+          EOF
+          toolchain="$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64"
+          clang="$toolchain/bin/aarch64-linux-android29-clang"
+          "$clang" -O2 -fno-builtin -fPIC \
+            -I"$out/cfg" -I"$src/include" -I"$src" \
+            -c "$src/loader/preloader.c" -o "$out/preloader.o"
+          "$clang" -static -nostartfiles -nodefaultlibs \
+            -Wl,-Ttext=0x7d400000 \
+            -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 \
+            -o "$out/wine-preloader-16k" "$out/preloader.o"
+          chmod 755 "$out/wine-preloader-16k"
+          readelf="$toolchain/bin/llvm-readelf"
+          "$readelf" -hW "$out/wine-preloader-16k" | sed -n '1,20p'
+          "$readelf" -lW "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.readelf.txt"
+          python3 - "$out/wine-preloader-16k" "$readelf" <<'PY'
+          import subprocess
+          import sys
+
+          path, readelf = sys.argv[1:3]
+          data = open(path, "rb").read()
+          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+              raise SystemExit("FAIL: wine-preloader-16k is not ELF64 little-endian")
+          if int.from_bytes(data[18:20], "little") != 183:
+              raise SystemExit("FAIL: wine-preloader-16k machine is not EM_AARCH64")
+          out = subprocess.check_output([readelf, "-lW", path], text=True)
+          aligns = []
+          for line in out.splitlines():
+              parts = line.split()
+              if parts and parts[0] == "LOAD":
+                  aligns.append(parts[-1])
+          if len(aligns) < 2:
+              raise SystemExit(f"FAIL: expected multiple PT_LOAD segments, got {aligns}")
+          for a in aligns:
+              v = int(a, 16)
+              if v < 16384 or v % 16384 != 0:
+                  raise SystemExit(f"FAIL: wine-preloader-16k PT_LOAD align {a} < 16 KB")
+          print(f"PASS: wine-preloader-16k PT_LOAD segments={len(aligns)} aligns={','.join(aligns)} (16 KB aligned)")
+          PY
+          sha256sum "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.sha256"
+      - name: Upload wine-preloader-16k artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-preloader-16k
+          path: |
+            ${{ runner.temp }}/preloader-16k/wine-preloader-16k
+            ${{ runner.temp }}/preloader-16k/wine-preloader-16k.readelf.txt
+            ${{ runner.temp }}/preloader-16k/wine-preloader-16k.sha256
+            ${{ runner.temp }}/preloader-16k/source-sha256.txt
+          retention-days: 14
+          if-no-files-found: error
+
   bundle:
+    needs: preloader-16k
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - name: Download rebuilt 16 KB wine-preloader
+        uses: actions/download-artifact@v4
+        with:
+          name: wine-preloader-16k
+          path: ${{ runner.temp }}/preloader-16k
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -158,6 +260,46 @@ jobs:
           grep -qi "x86-64" "$out/hello_x64.file"
           grep -q "PE32 executable" "$out/hello_i386.file"
           grep -qiE "80386|Intel 386" "$out/hello_i386.file"
+      - name: Install rebuilt wine-preloader-16k into audit tree
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m3-bionics"
+          root="$out/wcp-root"
+          pre="$RUNNER_TEMP/preloader-16k/wine-preloader-16k"
+          test -f "$pre"
+          test -f "$out/wcp-entries.txt"
+          grep -Fxq "lib/wine/aarch64-unix/wine-preloader" "$out/wcp-entries.txt"
+          readelf="$(command -v llvm-readelf || true)"
+          if [ -z "$readelf" ]; then
+            readelf="$RUNNER_TEMP/box64ec-toolchain/llvm-mingw-20260616-ucrt-ubuntu-22.04-aarch64/bin/llvm-readelf"
+          fi
+          python3 - "$pre" "$readelf" <<'PY'
+          import subprocess
+          import sys
+
+          path, readelf = sys.argv[1:3]
+          data = open(path, "rb").read()
+          if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+              raise SystemExit("FAIL: wine-preloader-16k is not ELF64 little-endian")
+          if int.from_bytes(data[18:20], "little") != 183:
+              raise SystemExit("FAIL: wine-preloader-16k machine is not EM_AARCH64")
+          out = subprocess.check_output([readelf, "-lW", path], text=True)
+          aligns = [line.split()[-1] for line in out.splitlines()
+                    if line.split() and line.split()[0] == "LOAD"]
+          if len(aligns) < 2:
+              raise SystemExit("FAIL: wine-preloader-16k has no PT_LOAD segments")
+          for a in aligns:
+              v = int(a, 16)
+              if v < 16384 or v % 16384 != 0:
+                  raise SystemExit(f"FAIL: wine-preloader-16k PT_LOAD align {a} < 16 KB")
+          print(f"PASS: replacement wine-preloader-16k PT_LOAD aligns={','.join(aligns)}")
+          PY
+          install -m 755 "$pre" "$root/lib/wine/aarch64-unix/wine-preloader"
+          test -x "$root/lib/wine/aarch64-unix/wine-preloader"
+          cp "$pre" "$out/wine-preloader-16k"
+          cp "$RUNNER_TEMP/preloader-16k/wine-preloader-16k.readelf.txt" \
+            "$out/wine-preloader-16k.readelf.txt"
+          sha256sum "$out/wine-preloader-16k" | tee "$out/wine-preloader-16k.sha256"
       - name: Audit 16 KB ELF LOAD alignment in .wcp
         id: elf_audit
         continue-on-error: true
@@ -201,10 +343,13 @@ jobs:
           total=0
           passed=0
           failed=0
+          preloader_sha="$(sha256sum "$out/wine-preloader-16k" | awk '{print $1}')"
           {
             echo "# 16 KB ELF LOAD alignment audit"
             echo "# tool: $readelf_version"
             echo "# source: proton-11.0-3-arm64ec.wcp (sha256 2c4ac9a76fea23798b531db64ba3bfab97496afbc8e83af296a56847b5c2b9bc)"
+            echo "# patched: lib/wine/aarch64-unix/wine-preloader replaced by wine-preloader-16k (sha256 $preloader_sha)"
+            echo "# rebuilt: ONLY loader/preloader.c from GameNative/proton-wine ad1a826e2c9932c0a4478450ffecf8ba79245e52 with NDK r27c + -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
             echo "# rule: every PT_LOAD p_align must be >= 16384 and a multiple of 16384"
           } > "$report"
           while IFS= read -r rel; do
@@ -289,6 +434,11 @@ jobs:
           rm -rf "$bundle"
           mkdir -p "$bundle"
           cp "$wcp" "$bundle/proton-11.0-3-arm64ec.wcp"
+          test -f "$out/wine-preloader-16k"
+          cp "$out/wine-preloader-16k" "$bundle/wine-preloader-16k"
+          cp "$out/wine-preloader-16k.readelf.txt" \
+            "$bundle/wine-preloader-16k.readelf.txt"
+          cp "$out/wine-preloader-16k.sha256" "$bundle/wine-preloader-16k.sha256"
           cp "$box64ec" "$bundle/box64ec.dll"
           cp "$wowbox64" "$bundle/wowbox64.dll"
           cp "$bin_dir/hello_x64.exe" "$bundle/hello_x64.exe"
@@ -438,6 +588,11 @@ jobs:
               f"  hello_x64.exe: {sha256(os.path.join(bundle, 'hello_x64.exe'))}",
               f"  hello_i386.exe: {sha256(os.path.join(bundle, 'hello_i386.exe'))}",
               f"  m3-box64-wow64.reg: {sha256(os.path.join(bundle, 'm3-box64-wow64.reg'))}",
+              f"  wine-preloader-16k: {sha256(os.path.join(bundle, 'wine-preloader-16k'))}",
+              "wine_preloader_16k:",
+              "  source: GameNative/proton-wine ad1a826e2c9932c0a4478450ffecf8ba79245e52 loader/preloader.c only",
+              "  link_flags: -Wl,-Ttext=0x7d400000 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384",
+              "  sha256: " + sha256(os.path.join(bundle, 'wine-preloader-16k')),
               "hello_files:",
               f"  hello_x64.exe: {file_b(os.path.join(bundle, 'hello_x64.exe'))}",
               f"  hello_i386.exe: {file_b(os.path.join(bundle, 'hello_i386.exe'))}",
@@ -467,6 +622,10 @@ jobs:
             hello_x64.exe              tests/m3-smoke/hello_x64.c (PE32+ x86_64)
             hello_i386.exe             tests/m3-smoke/hello_i386.c (PE32 i386)
             m3-box64-wow64.reg         exact Wow64 registry keys (no HODLL64)
+            wine-preloader-16k         16 KB-aligned replacement for lib/wine/aarch64-unix/wine-preloader
+                                       (rebuilt ONLY from loader/preloader.c at ad1a826e; used by the
+                                       app-private bootstrap or the device smoke script on 16 KB hosts)
+            wine-preloader-16k.readelf.txt  PT_LOAD alignment proof (all 0x4000)
             sha256.txt                 SHA-256 of the payload files, layout, audit and this README
             wcp-layout.txt             verified .wcp layout, RUNPATH and audit data
             wcp-elf-align.txt          full per-ELF 16 KB LOAD alignment audit
@@ -502,9 +661,11 @@ jobs:
           linker/dlopen stderr in the logs.
 
           16 KB ELF audit: see wcp-elf-align.txt. Every ELF LOAD segment must be at
-          least 16384 bytes aligned. The audit is reported in full; failures are not
-          filtered out. The workflow uploads the bundle first and then fails if any
-          ELF fails the alignment gate.
+          least 16384 bytes aligned. The published .wcp has one 4 KB ELF
+          (lib/wine/aarch64-unix/wine-preloader, p_align 0x1000); the bundle ships
+          wine-preloader-16k rebuilt from loader/preloader.c only, and the audit
+          report covers the tree with that replacement installed. Any remaining
+          failure is reported in full and fails the workflow gate.
 
           Milestone 3 stays Blocked until real x64/i386 .exe stdout runs on an ARM64
           Android device.
@@ -512,8 +673,9 @@ jobs:
           (
             cd "$bundle"
             sha256sum proton-11.0-3-arm64ec.wcp box64ec.dll wowbox64.dll \
-              hello_x64.exe hello_i386.exe m3-box64-wow64.reg wcp-layout.txt \
-              wcp-elf-align.txt README-RUN.txt > sha256.txt
+              hello_x64.exe hello_i386.exe m3-box64-wow64.reg \
+              wine-preloader-16k wine-preloader-16k.readelf.txt \
+              wcp-layout.txt wcp-elf-align.txt README-RUN.txt > sha256.txt
             sha256sum --check sha256.txt
           )
           echo "Bundle contents:"

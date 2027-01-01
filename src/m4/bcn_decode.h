@@ -5,8 +5,8 @@
 namespace pocketnt::m4 {
 
 /* Software BCn block texture decoders for GPUs without native BCn support.
- * BC1-BC5 are implemented; BC6H and BC7 are not implemented yet and return
- * false without writing output. */
+ * BC1-BC5, BC6H (unsigned half-float layout mapped to clamped 8-bit RGBA),
+ * and BC7 (all 8 modes) are implemented. */
 
 enum class BcnFormat : int {
   BC1 = 0,
@@ -29,6 +29,10 @@ bool bcn_supported(BcnFormat format);
  * BC3: RGB + interpolated 8-bit alpha.
  * BC4: single channel in R (G=B=0, A=255).
  * BC5: two channels in R and G (B=0, A=255).
+ * BC6H: unsigned (UFLOAT) HDR endpoints decoded through half-float, clamped
+ * to linear [0, 1] and rounded to 8-bit RGB, A=255. Reserved modes output
+ * RGB 0 with A=255. BC7: all 8 modes, partitions, rotations, and dual index
+ * planes as RGBA8; reserved mode 8 outputs transparent black.
  * BC2/BC3 color blocks always use the 4-color interpolation. Interpolation
  * uses truncating integer division. Returns false for a null pointer,
  * unsupported format, or unknown format. */

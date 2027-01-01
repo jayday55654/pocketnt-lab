@@ -10,6 +10,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -791,8 +792,15 @@ void pocketnt_ui_state_init(PocketntUiState* s, const char* data_dir) {
   s->setup.autocheck = POCKETNT_AUTOCHECK_LAUNCH;
   s->setup.channel = POCKETNT_CHANNEL_STABLE;
   s->setup.theme = POCKETNT_THEME_DARK;
+  s->setup.display_scale_pct = 100;
   copy_str(s->setup.rollback_status, sizeof(s->setup.rollback_status),
            "Not installed yet");
+  copy_str(s->d_drive_label, sizeof(s->d_drive_label),
+           "C: APP-PRIVATE DRIVE");
+  copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+           "M3 BLOCKED - NEEDS REAL ARM64 PHONE RUN");
+  copy_str(s->m3_launch_status, sizeof(s->m3_launch_status),
+           "M3 LAUNCH CONTRACT ONLY - HARDWARE RUN REQUIRED");
   s->screen = POCKETNT_UI_SCREEN_HOME;
   s->sheet_game = -1;
   if (data_dir && data_dir[0] && safe_path(data_dir)) {
@@ -819,8 +827,13 @@ int pocketnt_ui_state_load(PocketntUiState* s) {
   s->setup.autocheck = POCKETNT_AUTOCHECK_LAUNCH;
   s->setup.channel = POCKETNT_CHANNEL_STABLE;
   s->setup.theme = POCKETNT_THEME_DARK;
+  s->setup.display_scale_pct = 100;
   copy_str(s->setup.rollback_status, sizeof(s->setup.rollback_status),
            "Not installed yet");
+  s->saf_selected = 0;
+  s->saf_tree_uri[0] = '\0';
+  copy_str(s->d_drive_label, sizeof(s->d_drive_label),
+           "C: APP-PRIVATE DRIVE");
   bool have_header = false;
   bool in_game = false;
   bool ok = true;
@@ -893,6 +906,23 @@ int pocketnt_ui_state_load(PocketntUiState* s) {
       } else if (std::strcmp(key, "rollback") == 0) {
         decode_value(val, s->setup.rollback_status,
                      sizeof(s->setup.rollback_status));
+      } else if (std::strcmp(key, "scale") == 0) {
+        int v = 100;
+        if (std::sscanf(val, "%d", &v) == 1) {
+          if (v < POCKETNT_UI_SCALE_MIN) v = POCKETNT_UI_SCALE_MIN;
+          if (v > POCKETNT_UI_SCALE_MAX) v = POCKETNT_UI_SCALE_MAX;
+          s->setup.display_scale_pct = v;
+        }
+      } else if (std::strcmp(key, "saf") == 0) {
+        char uri[POCKETNT_UI_URI_MAX];
+        uri[0] = '\0';
+        decode_value(val, uri, sizeof(uri));
+        if (uri[0] && pocketnt_ui_saf_validate_tree_uri(uri)) {
+          copy_str(s->saf_tree_uri, sizeof(s->saf_tree_uri), uri);
+          s->saf_selected = 1;
+          copy_str(s->d_drive_label, sizeof(s->d_drive_label),
+                   "D: PHONE STORAGE (SAF)");
+        }
       }
       continue;
     }
@@ -947,7 +977,9 @@ int pocketnt_ui_state_save(const PocketntUiState* s) {
   std::fprintf(f, "pocketnt-ui-state 1\n");
   std::fprintf(f, "setup=%d,%d,%d\n", s->setup.autocheck, s->setup.channel,
                s->setup.theme);
+  std::fprintf(f, "scale=%d\n", s->setup.display_scale_pct);
   write_kv(f, "rollback", s->setup.rollback_status);
+  write_kv(f, "saf", s->saf_selected ? s->saf_tree_uri : "");
   for (int i = 0; i < s->game_count && i < POCKETNT_UI_MAX_GAMES; ++i) {
     const PocketntUiGame& g = s->games[i];
     std::fprintf(f, "game\n");
@@ -1575,6 +1607,150 @@ int pocketnt_ui_pack_verify_file(const PocketntUiPack* pack,
   int ok = got == len && pocketnt_ui_pack_verify_hash(pack, buf, len);
   std::free(buf);
   return ok;
+}
+
+void pocketnt_ui_refresh_live_checks(PocketntUiState* s) {
+  if (!s) return;
+  s->live.checked = 1;
+  s->live.storage_free_mb = 0;
+  s->live.storage_total_mb = 0;
+  s->live.storage_known = 0;
+  s->live.m3_bundle_present = 0;
+  s->live.m3_runtime_present = 0;
+  s->live.m3_prefix_present = 0;
+  if (safe_path(s->data_dir)) {
+    struct statvfs vfs {};
+    if (statvfs(s->data_dir, &vfs) == 0 && vfs.f_blocks > 0) {
+      unsigned long long block = vfs.f_frsize ? vfs.f_frsize : vfs.f_bsize;
+      unsigned long long total =
+          static_cast<unsigned long long>(vfs.f_blocks) * block;
+      unsigned long long avail =
+          static_cast<unsigned long long>(vfs.f_bavail) * block;
+      s->live.storage_total_mb = total / (1024ULL * 1024ULL);
+      s->live.storage_free_mb = avail / (1024ULL * 1024ULL);
+      s->live.storage_known = 1;
+    }
+    char p[kFsPath];
+    if (make_path(s->data_dir, "m3-bundle/proton-11.0-3-arm64ec.wcp", p,
+                  sizeof(p))) {
+      struct stat st {};
+      if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
+        s->live.m3_bundle_present = 1;
+      }
+    }
+    if (make_path(s->data_dir, "m3/runtime", p, sizeof(p))) {
+      struct stat st {};
+      if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) {
+        s->live.m3_runtime_present = 1;
+      }
+    }
+    if (make_path(s->data_dir, "m3/prefix/m3-box64-wow64.reg", p,
+                  sizeof(p))) {
+      struct stat st {};
+      if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
+        s->live.m3_prefix_present = 1;
+      }
+    }
+  }
+  if (!safe_path(s->data_dir)) {
+    copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+             "M3 BLOCKED - NO APP-PRIVATE DATA DIR");
+  } else if (!s->live.m3_bundle_present) {
+    copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+             "M3 BUNDLE MISSING - APP-PRIVATE m3-bundle/"
+             "proton-11.0-3-arm64ec.wcp");
+  } else if (!s->live.m3_runtime_present) {
+    copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+             "M3 BUNDLE PRESENT - RUNTIME MISSING - RUN M3 BOOTSTRAP");
+  } else if (!s->live.m3_prefix_present) {
+    copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+             "M3 BUNDLE PRESENT - PREFIX/REG MISSING - RUN M3 BOOTSTRAP");
+  } else {
+    copy_str(s->live.m3_status, sizeof(s->live.m3_status),
+             "M3 BUNDLE PRESENT - LAUNCH BLOCKED UNTIL REAL ARM64 PHONE RUN");
+  }
+}
+
+int pocketnt_ui_saf_validate_tree_uri(const char* uri) {
+  if (!uri || !uri[0]) return 0;
+  if (std::strlen(uri) >= POCKETNT_UI_URI_MAX) return 0;
+  if (std::strncmp(uri, "content://", 10) != 0) return 0;
+  for (const char* p = uri; *p; ++p) {
+    unsigned char c = static_cast<unsigned char>(*p);
+    if (c <= 0x20 || c == 0x7f || c == '\\') return 0;
+  }
+  if (std::strstr(uri, "..") != nullptr) return 0;
+  if (std::strstr(uri, "/sdcard") != nullptr ||
+      std::strstr(uri, "/storage/") != nullptr ||
+      std::strstr(uri, "file://") != nullptr) {
+    return 0;
+  }
+  static const char kPrefix[] =
+      "content://com.android.externalstorage.documents/tree/";
+  constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+  if (std::strncmp(uri, kPrefix, kPrefixLen) != 0) return 0;
+  const char* tail = uri + kPrefixLen;
+  if (std::strncmp(tail, "primary:", 8) == 0) return 1;
+  if (std::strncmp(tail, "primary%3A", 10) == 0 ||
+      std::strncmp(tail, "primary%3a", 10) == 0) {
+    return 1;
+  }
+  return 0;
+}
+
+int pocketnt_ui_saf_select_tree(PocketntUiState* s, const char* uri) {
+  if (!s) return -1;
+  if (!pocketnt_ui_saf_validate_tree_uri(uri)) {
+    copy_str(s->notice, sizeof(s->notice),
+             "SAF URI REJECTED - PICK PHONE STORAGE WITH SYSTEM PICKER");
+    return -1;
+  }
+  copy_str(s->saf_tree_uri, sizeof(s->saf_tree_uri), uri);
+  s->saf_selected = 1;
+  copy_str(s->d_drive_label, sizeof(s->d_drive_label),
+           "D: PHONE STORAGE (SAF)");
+  copy_str(s->notice, sizeof(s->notice),
+           "SAF TREE SELECTED - EXPOSED AS D: (NO BROAD STORAGE PERMISSION)");
+  return 0;
+}
+
+void pocketnt_ui_set_display_scale(PocketntUiState* s, int scale_pct) {
+  if (!s) return;
+  if (scale_pct < POCKETNT_UI_SCALE_MIN) scale_pct = POCKETNT_UI_SCALE_MIN;
+  if (scale_pct > POCKETNT_UI_SCALE_MAX) scale_pct = POCKETNT_UI_SCALE_MAX;
+  s->setup.display_scale_pct = scale_pct;
+}
+
+int pocketnt_ui_display_crisp_icons(int scale_pct) {
+  if (scale_pct < POCKETNT_UI_SCALE_MIN) scale_pct = POCKETNT_UI_SCALE_MIN;
+  if (scale_pct > POCKETNT_UI_SCALE_MAX) scale_pct = POCKETNT_UI_SCALE_MAX;
+  return scale_pct > 250 ? 1 : 0;
+}
+
+unsigned int pocketnt_ui_window_flags(const PocketntUiState* s) {
+  if (!s) return 0;
+  unsigned int flags = POCKETNT_UI_WINDOW_TRANSPARENT_SURFACE;
+  if (s->setup.theme == POCKETNT_THEME_DARK) {
+    flags |= POCKETNT_UI_WINDOW_DARK_MENU_BAR;
+  }
+  if (pocketnt_ui_display_crisp_icons(s->setup.display_scale_pct)) {
+    flags |= POCKETNT_UI_WINDOW_CRISP_ICONS;
+  }
+  return flags;
+}
+
+const PocketntUiCjkFallback* pocketnt_ui_cjk_fallback(void) {
+  static const PocketntUiCjkFallback info = {
+      "DejaVu Sans (embedded ASCII bitmap fallback)",
+      "Noto Sans CJK SC -> Noto Sans CJK TC -> Noto Sans CJK JP -> "
+      "Source Han Sans -> DroidSansFallbackFull",
+      "Latin/ASCII rendered by the native 5x7 bitmap font; CJK text uses "
+      "the Android system font-fallback chain through JNI when available.",
+      "If no CJK font is present, render a visible '?' box; never silently "
+      "drop glyphs. Native bitmap labels stay ASCII until runtime text "
+      "rendering is wired.",
+  };
+  return &info;
 }
 
 }  // extern "C"

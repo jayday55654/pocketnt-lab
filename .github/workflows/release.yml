@@ -1,0 +1,77 @@
+name: PocketNT Lab pre-release
+
+# Tag-triggered pre-release: builds the arm64-v8a APK, checks 16 KB alignment
+# and APK size/icon gates, then attaches the APK plus SHA256SUMS to a GitHub
+# pre-release. Milestone 3 remains Blocked until real ARM64 phone .exe stdout.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Android NDK r27c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/android-ndk-r27c
+          key: android-ndk-r27c-linux-v1
+      - name: Install Android NDK r27c
+        run: |
+          set -euo pipefail
+          if [ ! -d "$HOME/android-ndk-r27c" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
+          fi
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - name: Build arm64-v8a APK
+        run: ./scripts/build-apk.sh build/apk-release
+      - name: Verify 16 KB alignment, size, and launcher icon
+        run: |
+          set -euo pipefail
+          ./tests/ci-check.sh apk-align build/apk-release/pocketnt-lab-debug.apk
+          ./tests/ci-check.sh probe-align build/apk-release/pocketnt_probe
+          ./tests/ci-check.sh app-lib build/apk-release/native/libpocketnt_app.so
+          ./tests/ci-check.sh apk-icon build/apk-release/pocketnt-lab-debug.apk
+      - name: Stage tagged APK and SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd build/apk-release
+          apk="pocketnt-lab-${GITHUB_REF_NAME}-arm64-v8a-prerelease.apk"
+          cp pocketnt-lab-debug.apk "$apk"
+          sha256sum "$apk" > SHA256SUMS
+          cat SHA256SUMS
+          echo "RELEASE_APK=$apk" >> "$GITHUB_ENV"
+      - name: Create or update tagged pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          apk="build/apk-release/${RELEASE_APK}"
+          sums="build/apk-release/SHA256SUMS"
+          notes="PocketNT Lab ${tag} alpha pre-release (arm64-v8a).
+
+          - Built from tag ${tag} by .github/workflows/release.yml.
+          - Verify checksums with: sha256sum --check SHA256SUMS
+          - Milestone 3 is Blocked until real ARM64 phone .exe stdout runs; no Wine/Box64 execution is faked.
+          - Host/CI verified only: see docs/STATUS.md and docs/ROADMAP.md for what still needs a real ARM64 phone."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" "$sums" --clobber
+          else
+            gh release create "$tag" "$apk" "$sums" \
+              --title "PocketNT Lab ${tag} (alpha pre-release)" \
+              --notes "$notes" \
+              --prerelease \
+              --verify-tag
+          fi

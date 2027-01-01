@@ -1,6 +1,6 @@
 # Project Status
 
-Audit date: 2026-12-31. Remote: https://github.com/jayday55654/pocketnt-lab,
+Audit date: 2027-01-01. Remote: https://github.com/jayday55654/pocketnt-lab,
 default branch `main`.
 
 Roadmap: [ROADMAP.md](ROADMAP.md) covers the universal all-phone
@@ -12,9 +12,9 @@ M3 -> M4 -> M5 blueprint, Windows 11-style shell, updates, and networking.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` (live status: GitHub Actions) |
 | 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | All four jobs green on `main` (live status: GitHub Actions; see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` stages a Bionic smoke bundle (`.wcp` + Box64 v0.4.6 DLLs + hello `.exe` + Wow64 reg) and honestly fails its 16 KB ELF gate because `lib/wine/aarch64-unix/wine-preloader` is 4 KB aligned (`0x1000`, 1 of 35 ELFs); `scripts/run-m3-device-smoke.sh` is the adb runner, no on-device run exists. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) is gated and host-tested (`m3_bootstrap_check`); `wine-preloader` 16 KB rebuild fix + replacement/bypass plan is in `src/translator/README.md` (local NDK compile check gives `0x4000`); no on-device run. No stubs. |
-| 4 | DXVK Windows PE DLLs, BCn fallback, caps | Partial (helpers only) | Standalone host-tested helpers in `src/m4/`: software BCn decode BC1-BC5 (BC6H/BC7 not yet), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 code or Vulkan integration yet |
-| 5 | Oboe audio and controller/touch input | Not started | No audio or input code yet |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` has a `preloader-16k` job that rebuilds ONLY `loader/preloader.c` from pinned GameNative/proton-wine `ad1a826e` with NDK r27c and `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies PT_LOAD `0x4000`, installs it into the extracted audit tree, ships it as `bundle/wine-preloader-16k`, and expects a 35/35 ELF audit once dispatched (main CI does not run this manual workflow); `scripts/run-m3-device-smoke.sh` verifies and installs `bundle/wine-preloader-16k`. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) and non-executing launch contract `m3_launch` are gated and host-tested (`m3_bootstrap_check` 84 checks, `m3_launch_check` 50 checks, app-private paths, no `HODLL64`, exact Wow64 keys, named-pipe flags `0x0008000b`); no on-device run. No stubs. |
+| 4 | DXVK Windows PE DLLs, BCn fallback, caps | Partial (helpers only) | Standalone host-tested helpers in `src/m4/`: software BCn decode BC1-BC7 (BC6H/BC7 included, `bcn_decode_check` 124 checks), GPU/compat metadata (`gpu_compat_check` 54 checks: adapter/vendor/driver, DxDiag-style 32-bit VRAM tier, older-Vulkan fallback flags, 256-color/D3D8/D3D9 flags with zero-copy presentation and D3D9 frame pacing, wired to BCn and memory budget), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 code or Vulkan integration yet |
+| 5 | Oboe audio and controller/touch input | Partial (helpers only) | No Oboe audio yet. Compact host-tested input layer (`input_layer_check` 46 checks) normalizes Android/SDL3 gamepad buttons/axes (ready for Windows.Gaming.Input-style pass-through) and trackpad mouse mode (tap=click, long-press=right-click, 1-finger scroll, 2-finger zoom). No live controller/SDL3 connection yet |
 
 Milestone 3 is **Blocked**. Its scope changed from a standalone Bionic
 Linux-host `Bin/FEX` to Wine (ARM64EC + new WoW64) with Windows PE translator
@@ -24,8 +24,10 @@ backend. A Bionic Wine candidate (GameNative `proton-wine` `ad1a826e`) was audit
 on 2026-12-31; details are in `src/translator/README.md` and below. No Wine
 code is integrated. The old spike (`287b5b89`) is Superseded. `src/translator/` holds notes
 only; `drivers/` and `patches/` do not exist. Milestone 4 has standalone
-host-tested helpers only; no DXVK/D3D11 integration exists yet. Milestone 5 is
-not started. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
+host-tested helpers only (BC1-BC7 decode, GPU/compat metadata, budget/cache);
+no DXVK/D3D11 integration exists yet. Milestone 5 has a host-tested input
+normalization/trackpad helper and no live audio or controller connection.
+No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
 is independent of the translator.
 
 ## What Milestone 2 does
@@ -185,25 +187,33 @@ Status: **Blocked**. Prep work only; no on-device `.exe` run exists.
 - Local host check: the extractor parsed the real ignored `.wcp` (2,253
   entries, 899,460,680 bytes) with zero errors; `m3_bootstrap_check` passes
   84 checks.
-- `wine-preloader` (`0x1000`, the only 4 KB ELF of 35): plan is to append
-  `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384` to
-  `WINEPRELOADER_LDFLAGS` in `configure.ac` (`linux-android*`) and repackage
-  the `.wcp`. Local NDK r27c compile check of `loader/preloader.c` at
-  `ad1a826e` gives four `0x4000` `PT_LOAD` entries (base flags give `0x1000`).
-  The bootstrap also implements the fallback: on a 16 KB host it installs an
-  optional validated `<bundle>/wine-preloader-16k` (`replaced-16k`) or removes
-  the 4 KB preloader and its `bin/` symlink (`bypassed-4k`) so Wine's
-  `preloader_exec()` falls back to the PIE `wine` loader (`0x4000`). Details:
-  `src/translator/README.md`. No on-device run exists.
+- `wine-preloader` (`0x1000`, the only 4 KB ELF of 35): manual
+  `m3-bionic-bundle.yml` now rebuilds ONLY `loader/preloader.c` at `ad1a826e`
+  with NDK r27c and
+  `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies the
+  output's `PT_LOAD` segments are `0x4000`, installs it into the audit tree,
+  and ships it as `bundle/wine-preloader-16k`; the patched-tree audit is
+  expected to report 35/35 (local NDK r27c compile check gives `0x4000`; the
+  manual workflow has not yet been observed here). The bootstrap also
+  implements the fallback: on a 16 KB host it installs an optional validated
+  `<bundle>/wine-preloader-16k` (`replaced-16k`) or removes the 4 KB preloader
+  and its `bin/` symlink (`bypassed-4k`) so Wine's `preloader_exec()` falls
+  back to the PIE `wine` loader (`0x4000`). Details: `src/translator/README.md`.
+  No on-device run exists.
 
 ## Milestone 4 helper building blocks (2027-01-01)
 
 Standalone, host-tested helpers in `src/m4/`; none are wired into DXVK, the
-Vulkan layer, or the app yet:
+Vulkan layer, or the app render path yet:
 
-- Software BCn decoder (`bcn_decode.{h,cpp}`): BC1, BC2, BC3, BC4, BC5 block
-  and image decode with edge clipping; BC6H and BC7 are not implemented yet
-  (return false without writing output). `bcn_decode_check` passes 49 checks.
+- Software BCn decoder (`bcn_decode.{h,cpp}`): BC1-BC7 block and image decode
+  with edge clipping, alpha modes, punch-through, BC6H signed/unsigned output,
+  and BC7 mode handling. `bcn_decode_check` passes 124 checks.
+- GPU/compat metadata (`gpu_compat.{h,cpp}`): adapter name, vendor, driver,
+  32-bit/DxDiag-style VRAM tier, older-Vulkan fallback flags, and
+  256-color/D3D8/D3D9 compat flags (zero-copy presentation, D3D9 frame-pacing
+  targets), wired to BC1-BC7 decode selection and the memory-budget helper.
+  `gpu_compat_check` passes 54 checks.
 - RAM/VRAM budget cap heuristic (`mem_budget.{h,cpp}`): 6-24 GB RAM tiers,
   guest cap 2 GB (6 GB) to 7 GB (16 GB), VRAM cap 1.5-4 GB, shader cache cap
   192-512 MB, reduced by low available RAM. `mem_budget_check` passes 25
@@ -217,7 +227,7 @@ Vulkan layer, or the app yet:
   `ACCESS_NETWORK_STATE` for live network status in the desktop HUD and future
   online multiplayer. No runtime networking code exists yet.
 - App UI model/screens (`src/app-ui/`, `libpocketnt_ui.so`, `ui_model_check`
-  163 checks): see "App UI screens" below.
+  239 checks): see "App UI screens" below.
 
 ## Upstream watcher and 2026 stack pins
 
@@ -297,9 +307,17 @@ shortcuts, dark/light theme, app-private `C:\` File Explorer, live HUD
 (`page_size`, `cpu_gate`, GPU/driver, RAM, `android_surface`, battery, network,
 thermal), and diagnostic bundle export. Safe Mode state, backups,
 SHA-256 pack verify, auto-tune tiers, and thermal guard are model/UI only.
-Waiting on M3/M4/M5: game launch, SAF import, rollback packs, translator/
-driver application, controller input. Host tests only (`ui_model_check`, 163
-checks); not yet viewed on a device. See [ROADMAP.md](ROADMAP.md).
+Waiting on M3/M4/M5: game launch, real SAF import, rollback packs, translator/
+driver application, live controller input. Host tests (`ui_model_check`, 239
+checks) cover the UI model, Setup live checks (page size, GPU/Vulkan, storage,
+M3 bundle present/missing) with re-check and M3 bootstrap trigger when the
+bundle exists, Get programs manifest/state machine, SAF tree validation -> D:,
+100-350% display scaling clamp with crisp icons >250%, dark menu bar and
+transparent surface flags, CJK fallback metadata, and request plumbing
+(`own_window_request`, `pin_shortcut_request`, `saf_picker_request`). Local
+x86_64 emulator smoke and emulator screenshots are in `tests/run-emulator.sh`;
+the layout and 16 KB device behavior still need review on a real phone. See
+[ROADMAP.md](ROADMAP.md).
 
 ## PocketNT v0.5.6 Feature Parity Target
 
@@ -318,15 +336,15 @@ Issue numbers refer to the upstream PocketNT tracker.
 | M3 | Cheaper inter-thread signals (#962) | Not started; translator/Wine host absent. |
 | M3 | Modern ARM big-core tuning (#963) | Not started; Box64 v0.4.6 is pinned, no CPU tuning yet. |
 | M3 | UDP error handling (#876/#961) | Not started. |
-| M4 | GPU D3D9 + D3D11 + OpenGL paths | Not started; DXVK 3.2+ and VKD3D-Proton 3.2 are planned, no D3D code yet. |
-| M4 | Persistent shader cache (#789) | Not started. |
+| M4 | GPU D3D9 + D3D11 + OpenGL paths | Partial: DXVK 3.2+ and VKD3D-Proton 3.2 are planned; host-tested BC1-BC7 software decode plus GPU/compat metadata (VRAM tier, older-Vulkan fallback, 256-color/D3D8/D3D9 flags, D3D9 frame-pacing targets) exist, no D3D renderer yet. |
+| M4 | Persistent shader cache (#789) | Partial: host-tested app-private shader cache path/hash helper (`shader_cache_check`); not wired to DXVK. |
 | M4 | Async/deduped command submission (#790) | Not started. |
 | M4 | Native ARM64 graphics/sound drivers (#791) | Partial: M2 loads native Vulkan/Turnip on Android; no audio. |
 | M4 | Experimental Windows Vulkan bridge (#849) | Not started. |
-| M5 | Gamepad compatibility fixes (v0.5.6) | Not started. |
-| M5 | Multi-language keyboard / Alt+Shift (#721) | Not started. |
+| M5 | Gamepad compatibility fixes (v0.5.6) | Partial: host-tested Android/SDL3 gamepad button/axis normalization layer; no live controller connection yet. |
+| M5 | Multi-language keyboard / Alt+Shift (#721) | Partial: CJK font-fallback metadata only; no IME/keyboard switching yet. |
 | M5 | Window edge snapping (#799) | Not started. |
-| M5 | Touch gestures | Not started. |
+| M5 | Touch gestures | Partial: host-tested trackpad mouse mode (tap click, long-press right-click, 1-finger scroll, 2-finger zoom); not wired to live touch events. |
 
 ## Milestone 3 architecture contract (Wine ARM64EC + new WoW64)
 
@@ -376,12 +394,14 @@ never replayed logs.
 - `proton-wine` `ad1a826e` `.wcp` has no Android host in this repo, ships no
   translator DLLs, disables `wineandroid.drv`, and needs X11/server,
   `libandroid-sysvshm`, Vulkan, and registry setup. Manual
-  `m3-bionic-bundle.yml` and `scripts/run-m3-device-smoke.sh` exist, but no
-  hardware run has been done. `lib/wine/aarch64-unix/wine-preloader` is only
-  4 KB aligned (`0x1000`), so the workflow's 16 KB gate fails. The rebuild fix
-  (`-Wl,-z,max-page-size=16384` in `WINEPRELOADER_LDFLAGS`) and the bootstrap
-  replacement/bypass fallback are in `src/translator/README.md`, but the
-  release still ships the 4 KB preloader and neither path has run on a device.
+  `m3-bionic-bundle.yml` (with the `preloader-16k` job that rebuilds ONLY
+  `loader/preloader.c` from `ad1a826e` using NDK r27c and the 16 KB page-size
+  link flags, then installs it into the audit tree and ships it as
+  `wine-preloader-16k`) and `scripts/run-m3-device-smoke.sh` exist, but no
+  hardware run has been done and the manual workflow's 35/35 patched-tree audit
+  has not yet been observed here. The published release `.wcp` still ships the
+  4 KB preloader; the bootstrap replacement/bypass fallback is in
+  `src/translator/README.md`. Neither path has run on a device.
   Dynamic ELFs need Termux libraries via RUNPATH
   `/data/data/com.termux/files/usr/lib` that a stock phone lacks. App sandbox,
   preloader execution on 16 KB pages, and 4 KB guest pages on a 16 KB host are
@@ -457,16 +477,21 @@ negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP).
 no app crash record; an app crash or a second failure still fails.
 
 CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
-`cpu_gate_check`, `device_report_check`, `m3_bootstrap_check`,
-`bcn_decode_check`, `mem_budget_check`, `shader_cache_check`,
-`ui_model_check`), `check-upstreams-test.py`, `arm64-v8a`
+`cpu_gate_check`, `device_report_check`, `m3_bootstrap_check` 84 checks,
+`m3_launch_check` 50 checks, `gpu_compat_check` 54 checks,
+`input_layer_check` 46 checks, `get_programs_check` 77 checks,
+`bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
+`ui_model_check` 239 checks), `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored
 `lib/*/*.so` entries at 16 KB data offsets), Turnip hooks in the APK, app
 library size under 102,400 B with no libc++ dependency, and probe JSON
-validation. Milestone 3 app-private bootstrap, `wine-preloader` 16 KB
-replacement/bypass, and the app UI screens are host-tested only; the UI has
-not been viewed on a device and no device run exists.
+validation. Tag-triggered `.github/workflows/release.yml` builds and attaches
+the arm64-v8a pre-release APK plus `SHA256SUMS` (not yet run without a tag).
+Milestone 3 app-private bootstrap, the non-executing launch contract, the
+manual `wine-preloader` 16 KB rebuild workflow (35/35 patched-tree target),
+and the app UI screens are host/CI-tested or workflow-defined only; no device
+run exists.
 
 Needs a real phone:
 
@@ -477,8 +502,9 @@ Needs a real phone:
   `scripts/pull-device-report.sh` on a real GPU, panel look/touch, thermal,
   suspend/resume, and long-run stability.
 - Milestones 3 to 5 features (Wine ARM64EC + new WoW64, PE translator DLLs,
-  x86_64/i386 `.exe`, DXVK, BCn fallback, Oboe audio, input). Milestone 3 is
-  blocked; no Wine or translator code is in this repo.
+  x86_64/i386 `.exe`, DXVK, GPU metadata wired into rendering, Oboe audio, live
+  gamepad/touch input, actual SAF picker result, pinned shortcut/window task
+  behavior). Milestone 3 is blocked; no Wine or translator code is in this repo.
 - Translator runtime on real Android hardware, untested without an ARM64
   device: JIT W^X/RWX mapping behavior (Box64EC dynarec allocates
   `PAGE_EXECUTE_READWRITE` in `src/os/os_wine.c:280-299`; FEX uses an RWX JIT

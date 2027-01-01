@@ -19,6 +19,15 @@ extern "C" {
 #define POCKETNT_UI_EXPLORER_MAX 24
 #define POCKETNT_UI_PACK_MAX 8
 #define POCKETNT_UI_REPORT_MAX 2048
+#define POCKETNT_UI_SCALE_MIN 100
+#define POCKETNT_UI_SCALE_MAX 350
+#define POCKETNT_UI_D_STORE_LABEL_MAX 48
+
+enum {
+  POCKETNT_UI_WINDOW_DARK_MENU_BAR = 1u << 0,
+  POCKETNT_UI_WINDOW_TRANSPARENT_SURFACE = 1u << 1,
+  POCKETNT_UI_WINDOW_CRISP_ICONS = 1u << 2,
+};
 
 enum {
   POCKETNT_TRANSLATOR_BOX64 = 0,
@@ -150,6 +159,8 @@ typedef struct PocketntUiDevice {
   int network_state; /* -1 unknown, 0 none, 1 wifi, 2 cellular, 3 ethernet, 4 other */
   int hour;
   int minute;
+  int status_bar_px;
+  int nav_bar_px;
   char app_version[16];
 } PocketntUiDevice;
 
@@ -157,8 +168,30 @@ typedef struct PocketntUiSetup {
   int autocheck;
   int channel;
   int theme;
+  int display_scale_pct; /* clamped 100..350 */
   char rollback_status[40];
 } PocketntUiSetup;
+
+typedef struct PocketntUiLiveChecks {
+  int checked;
+  unsigned long long storage_free_mb;
+  unsigned long long storage_total_mb;
+  int storage_known;
+  int m3_bundle_present;
+  int m3_runtime_present;
+  int m3_prefix_present;
+  int m3_bootstrap_ran;
+  int m3_bootstrap_rc;
+  char m3_bootstrap_preloader[24];
+  char m3_status[POCKETNT_UI_MSG_MAX];
+} PocketntUiLiveChecks;
+
+typedef struct PocketntUiCjkFallback {
+  const char* primary_font;
+  const char* fallback_chain;
+  const char* coverage;
+  const char* rendering_note;
+} PocketntUiCjkFallback;
 
 typedef struct PocketntUiComponent {
   const char* id;
@@ -207,6 +240,17 @@ typedef struct PocketntUiState {
   char last_export_path[POCKETNT_UI_PATH_MAX];
   char device_report_json[POCKETNT_UI_REPORT_MAX];
   char last_crash_log_path[POCKETNT_UI_PATH_MAX];
+  PocketntUiLiveChecks live;
+  int smoke_mode; /* transient: --es mode smoke legacy Vulkan view */
+  int saf_selected;
+  char saf_tree_uri[POCKETNT_UI_URI_MAX];
+  char d_drive_label[POCKETNT_UI_D_STORE_LABEL_MAX];
+  int saf_picker_request;
+  int m3_bootstrap_request;
+  int m3_launch_request;
+  int own_window_request;
+  int pin_shortcut_request;
+  char m3_launch_status[POCKETNT_UI_MSG_MAX];
 } PocketntUiState;
 
 const PocketntUiComponent* pocketnt_ui_components(int* count);
@@ -271,6 +315,19 @@ int pocketnt_ui_pack_verify_hash(const PocketntUiPack* pack, const void* data,
                                  unsigned long long len);
 int pocketnt_ui_pack_verify_file(const PocketntUiPack* pack,
                                  const char* file_path);
+
+/* Live checks (page size, GPU/Vulkan come from device; storage via statvfs,
+ * M3 bundle/runtime/prefix presence via app-private files). */
+void pocketnt_ui_refresh_live_checks(PocketntUiState* state);
+/* SAF tree URI contract: content:// external-storage tree URIs only, never a
+ * raw /sdcard path; maps the selected phone storage to D: metadata. */
+int pocketnt_ui_saf_validate_tree_uri(const char* uri);
+int pocketnt_ui_saf_select_tree(PocketntUiState* state, const char* uri);
+/* Display scaling clamp 100..350%; crisp vector icon scaling above 250%. */
+void pocketnt_ui_set_display_scale(PocketntUiState* state, int scale_pct);
+int pocketnt_ui_display_crisp_icons(int scale_pct);
+unsigned int pocketnt_ui_window_flags(const PocketntUiState* state);
+const PocketntUiCjkFallback* pocketnt_ui_cjk_fallback(void);
 
 #ifdef __cplusplus
 }

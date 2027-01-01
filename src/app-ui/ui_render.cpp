@@ -1,5 +1,7 @@
 #include "ui_render.h"
 
+#include "get_programs.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,11 +21,12 @@ const char kGlyphs[] =
     "01020c000404000404000000001f00000000000000000c0c0204080808040208"
     "0402020204080101020408101000001f001f00000004041f0404000000000000"
     "001f0e110102040004"
-    // Added glyphs: backslash, comma, percent (same order as kChars).
+    // Added glyphs: backslash, comma, percent, ampersand (same order as kChars).
     "10080402010000"
     "00000000000604"
-    "191a0408080b13";
-const char kChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-.()/=+_?\\,%";
+    "191a0408080b13"
+    "0c12120c15120d";
+const char kChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-.()/=+_?\\,%&";
 
 int hexval(char c) { return c <= '9' ? c - '0' : c - 'a' + 10; }
 
@@ -148,6 +151,30 @@ void draw_fit(Canvas& c, int x, int y, int max_w, int sc, const char* text,
   draw_text(c, x, y, sc, tmp, color);
 }
 
+int draw_wrap2(Canvas& c, int x, int y, int max_w, int sc, int line_h,
+               const char* text, unsigned int color) {
+  int max_chars = max_w / (6 * sc);
+  if (max_chars <= 0) return 0;
+  const char* src = text ? text : "";
+  int len = static_cast<int>(std::strlen(src));
+  if (len <= max_chars) {
+    draw_text(c, x, y, sc, src, color);
+    return 1;
+  }
+  int split = max_chars;
+  while (split > 0 && src[split] != ' ') --split;
+  if (split <= 0) split = max_chars;
+  char first[256];
+  int n = split < 255 ? split : 255;
+  std::memcpy(first, src, static_cast<size_t>(n));
+  first[n] = '\0';
+  draw_text(c, x, y, sc, first, color);
+  const char* rest = src + split;
+  while (*rest == ' ') ++rest;
+  draw_fit(c, x, y + line_h, max_w, sc, rest, color);
+  return 2;
+}
+
 void draw_center(Canvas& c, Rect r, int sc, const char* text,
                  unsigned int color) {
   char tmp[160];
@@ -190,7 +217,10 @@ struct Layout {
   Rect sheet_panel;
   Rect sheet_btn[12];
   Rect sheet_close;
-  Rect setup_btn[6];
+  Rect setup_btn[12];
+  int setup_cols;
+  int top_inset;
+  int bottom_inset;
   Rect taskbar;
   Rect start_btn;
   Rect task_item[3];
@@ -219,13 +249,23 @@ Layout build_layout(const PocketntUiState* st, int w, int h) {
   L.bh = 26 * s;
   int gap = 2 * s;
   int tab_h = 28 * s;
+  int top = st ? st->device.status_bar_px : 0;
+  int bottom = st ? st->device.nav_bar_px : 0;
+  if (top < 0) top = 0;
+  if (bottom < 0) bottom = 0;
+  if (top > h / 4) top = h / 4;
+  if (bottom > h / 4) bottom = h / 4;
+  L.top_inset = top;
+  L.bottom_inset = bottom;
   int tw = (w - 2 * L.pad - 2 * s) / 3;
   if (tw < 16) tw = (w - 2 * L.pad) / 3;
   for (int i = 0; i < 3; ++i) {
-    L.tab[i] = {L.pad + i * (tw + s), 2 * s, tw, tab_h};
+    L.tab[i] = {L.pad + i * (tw + s), top + 2 * s, tw, tab_h};
   }
-  int content_y = 2 * s + tab_h + L.pad;
-  L.content = {L.pad, content_y, w - 2 * L.pad, h - content_y - L.pad};
+  int content_y = top + 2 * s + tab_h + L.pad;
+  int content_bottom = h - bottom - L.pad;
+  if (content_bottom <= content_y) content_bottom = content_y + L.line;
+  L.content = {L.pad, content_y, w - 2 * L.pad, content_bottom - content_y};
   int cx = L.content.x, cy = L.content.y, cw = L.content.w, ch = L.content.h;
 
   // Home layout.
@@ -264,27 +304,41 @@ Layout build_layout(const PocketntUiState* st, int w, int h) {
   int close_y = grid_y + 6 * (L.bh + gap);
   L.sheet_close = {grid_x, close_y, grid_w, L.bh};
 
-  // Setup layout.
-  int sy = cy + L.line + L.pad;
-  sy += L.line;
-  sy += 7 * L.line;
-  sy += L.pad;
-  sy += 2 * L.line;
-  sy += L.pad;
-  for (int i = 0; i < 6; ++i) {
-    L.setup_btn[i] = {cx, sy, cw, L.bh};
-    sy += L.bh + gap;
+  // Setup layout: 12 buttons in 3 columns on wide screens, 2 otherwise,
+  // anchored above the one-line notice area at the bottom of the content.
+  int setup_cols = (cw / s >= 520) ? 3 : 2;
+  L.setup_cols = setup_cols;
+  int setup_rows = (12 + setup_cols - 1) / setup_cols;
+  int setup_grid_w = cw;
+  int setup_col_w =
+      (setup_grid_w - gap * (setup_cols - 1)) / setup_cols;
+  int setup_grid_h = setup_rows * L.bh + (setup_rows - 1) * gap;
+  int setup_text_h = 20 * L.line + 4 * L.pad;
+  int setup_grid_y = cy + setup_text_h + L.pad;
+  int setup_bottom = cy + ch - (L.line + L.pad);
+  if (setup_grid_y + setup_grid_h > setup_bottom) {
+    setup_grid_y = setup_bottom - setup_grid_h;
+  }
+  if (setup_grid_y < cy) setup_grid_y = cy;
+  for (int i = 0; i < 12; ++i) {
+    int row = i / setup_cols;
+    int col = i % setup_cols;
+    L.setup_btn[i] = {cx + col * (setup_col_w + gap),
+                      setup_grid_y + row * (L.bh + gap), setup_col_w, L.bh};
   }
 
   // Desktop layout.
   int tb_h = 28 * s;
-  L.taskbar = {L.pad, h - tb_h - 2 * s, w - 2 * L.pad, tb_h};
+  int taskbar_y = h - bottom - tb_h - 2 * s;
+  if (taskbar_y < cy + 20 * s) taskbar_y = cy + 20 * s;
+  L.taskbar = {L.pad, taskbar_y, w - 2 * L.pad, tb_h};
   int btn_y = L.taskbar.y + (tb_h - L.bh) / 2;
-  L.start_btn = {L.taskbar.x + L.pad, btn_y, 32 * s, L.bh};
+  int start_w = 42 * s, task_w = 42 * s;
+  L.start_btn = {L.taskbar.x + L.pad, btn_y, start_w, L.bh};
   for (int i = 0; i < 3; ++i) {
     L.task_item[i] = {L.start_btn.x + L.start_btn.w + gap +
-                          i * (32 * s + gap),
-                      btn_y, 32 * s, L.bh};
+                          i * (task_w + gap),
+                      btn_y, task_w, L.bh};
   }
   L.desk = {cx, cy, cw, L.taskbar.y - gap - cy};
   if (L.desk.h < 20 * s) L.desk.h = 20 * s;
@@ -461,7 +515,7 @@ void render_home(Canvas& c, const Palette& pal, const Layout& L,
     render_sheet(c, pal, L, st);
   } else if (st->game_count == 0) {
     int list_y = label_y + L.line + L.pad;
-    Rect card{x, list_y, w, 7 * L.line + 2 * L.pad};
+    Rect card{x, list_y, w, 8 * L.line + 2 * L.pad};
     draw_card(c, pal, card);
     int ey = list_y + L.pad;
     draw_fit(c, lx, ey, w - 2 * L.pad, s, "NO GAMES YET", pal.accent);
@@ -477,6 +531,9 @@ void render_home(Canvas& c, const Palette& pal, const Layout& L,
     ey += L.line;
     draw_fit(c, lx, ey, w - 2 * L.pad, s,
              "SAFE MODE + BACKUP SLOTS READY IN MODEL", pal.muted);
+    ey += L.line;
+    draw_fit(c, lx, ey, w - 2 * L.pad, s,
+             "GET PROGRAMS: 5 CURATED - OFFICIAL URLS ONLY", pal.muted);
     ey += L.line;
     draw_fit(c, lx, ey, w - 2 * L.pad, s,
              "GAME LAUNCH WAITS FOR M3 RUNTIME (BLOCKED)", pal.warn);
@@ -498,14 +555,15 @@ void render_home(Canvas& c, const Palette& pal, const Layout& L,
 void render_setup(Canvas& c, const Palette& pal, const Layout& L,
                   PocketntUiState* st) {
   int s = L.s, x = L.content.x, y = L.content.y, w = L.content.w;
-  draw_fit(c, x, y, w, s, "SETUP & UPDATES", pal.accent);
+  char line[256];
+  draw_fit(c, x, y, w, s, "SETUP & UPDATES - LIVE CHECKS & M3 CONTRACT",
+           pal.accent);
   y += L.line + L.pad;
   draw_fit(c, x, y, w, s, "PINNED COMPONENTS - MATCHES CONFIG/UPSTREAMS.JSON",
            pal.muted);
-  y += L.line;
+  y += L.line + L.pad;
   int cc = 0;
   const PocketntUiComponent* comps = pocketnt_ui_components(&cc);
-  char line[256];
   for (int i = 0; i < 6 && i < cc; ++i) {
     std::snprintf(line, sizeof(line), "%s: %s  %s %s", comps[i].name,
                   comps[i].pinned_tag, comps[i].milestone,
@@ -520,47 +578,107 @@ void render_setup(Canvas& c, const Palette& pal, const Layout& L,
   draw_fit(c, x, y, w, s, "SHA-256 VERIFY: REQUIRED BEFORE ANY INSTALL",
            pal.good);
   y += L.line;
-  draw_fit(c, x, y, w, s, "PACKS: NO VERIFIED PACKS INSTALLED", pal.muted);
+  draw_fit(c, x, y, w, s, "PACKS: NONE INSTALLED  SAF: NO BROAD STORAGE",
+           pal.muted);
   y += L.line + L.pad;
-  char labels[6][96];
+
+  const PocketntUiDevice& d = st->device;
+  if (!st->live.checked) {
+    draw_fit(c, x, y, w, s, "LIVE CHECKS: NOT RUN - TAP RE-CHECK LIVE CHECKS",
+             pal.warn);
+  } else {
+    std::snprintf(line, sizeof(line), "PAGE SIZE: %ld B  GPU/VULKAN: %s (%d)",
+                  d.page_size, d.vk_status_text, d.vk_status);
+    draw_fit(c, x, y, w, s, line, d.vk_status == 0 ? pal.good : pal.warn);
+  }
+  y += L.line;
+  if (st->live.storage_known) {
+    std::snprintf(line, sizeof(line),
+                  "STORAGE: %llu MB FREE OF %llu MB (APP-PRIVATE DIR)",
+                  st->live.storage_free_mb, st->live.storage_total_mb);
+    draw_fit(c, x, y, w, s, line, pal.text);
+  } else {
+    draw_fit(c, x, y, w, s, "STORAGE: UNAVAILABLE (NO APP-PRIVATE DIR)",
+             pal.warn);
+  }
+  y += L.line;
+  std::snprintf(line, sizeof(line), "M3 BUNDLE: %s  RUNTIME: %s  PREFIX: %s",
+                st->live.m3_bundle_present ? "PRESENT" : "MISSING",
+                st->live.m3_runtime_present ? "PRESENT" : "MISSING",
+                st->live.m3_prefix_present ? "PRESENT" : "MISSING");
+  draw_fit(c, x, y, w, s, line,
+           st->live.m3_bundle_present ? pal.good : pal.warn);
+  y += L.line;
+  std::snprintf(line, sizeof(line), "M3 STATUS: %s",
+                st->live.m3_status[0] ? st->live.m3_status : "NOT CHECKED");
+  int status_lines = draw_wrap2(c, x, y, w, s, L.line, line,
+                                st->live.m3_bundle_present ? pal.text : pal.warn);
+  if (status_lines < 1) status_lines = 1;
+  y += status_lines * L.line;
+  std::snprintf(line, sizeof(line), "DRIVE: %s  SCALE: %d%%",
+                st->d_drive_label[0] ? st->d_drive_label : "C: APP-PRIVATE",
+                st->setup.display_scale_pct);
+  draw_fit(c, x, y, w, s, line, pal.muted);
+  y += L.line;
+  std::snprintf(line, sizeof(line), "CRISP ICONS: %s  WINFLAGS: 0X%X",
+                pocketnt_ui_display_crisp_icons(st->setup.display_scale_pct)
+                    ? "YES" : "NO",
+                pocketnt_ui_window_flags(st));
+  draw_fit(c, x, y, w, s, line, pal.muted);
+
+  char labels[12][96];
   std::snprintf(labels[0], sizeof(labels[0]), "AUTO-CHECK: %s",
                 pocketnt_ui_autocheck_name(st->setup.autocheck));
   std::snprintf(labels[1], sizeof(labels[1]), "CHANNEL: %s",
                 pocketnt_ui_channel_name(st->setup.channel));
   std::snprintf(labels[2], sizeof(labels[2]), "THEME: %s",
                 pocketnt_ui_theme_name(st->setup.theme));
-  std::snprintf(labels[3], sizeof(labels[3]), "ROLLBACK: %s",
-                st->setup.rollback_status[0] ? st->setup.rollback_status
-                                             : "Not installed yet");
-  std::snprintf(labels[4], sizeof(labels[4]), "EXPORT DIAGNOSTIC BUNDLE");
-  std::snprintf(labels[5], sizeof(labels[5]), "BACK TO VULKAN VIEW");
-  for (int i = 0; i < 6; ++i) {
+  std::snprintf(labels[3], sizeof(labels[3]), "DISPLAY SCALE: %d%%",
+                st->setup.display_scale_pct);
+  std::snprintf(labels[4], sizeof(labels[4]), "RE-CHECK LIVE CHECKS");
+  std::snprintf(labels[5], sizeof(labels[5]), "M3 BOOTSTRAP (BUNDLE)");
+  std::snprintf(labels[6], sizeof(labels[6]), "M3 LAUNCH PLAN");
+  std::snprintf(labels[7], sizeof(labels[7]), "SAF PICKER TO D: PHONE");
+  int pc = 0;
+  const PocketntProgramEntry* progs = pocketnt_programs_catalog(&pc);
+  (void)progs;
+  std::snprintf(labels[8], sizeof(labels[8]), "GET PROGRAMS (%d OFFICIAL)",
+                pc);
+  std::snprintf(labels[9], sizeof(labels[9]), "WINDOW OF ITS OWN");
+  std::snprintf(labels[10], sizeof(labels[10]), "ADD TO HOME SCREEN");
+  std::snprintf(labels[11], sizeof(labels[11]), "EXPORT DIAGNOSTICS");
+  for (int i = 0; i < 12; ++i) {
     bool active = i == 2 && st->setup.theme == POCKETNT_THEME_LIGHT;
-    draw_button(c, pal, L.setup_btn[i], s, labels[i], active, true);
+    bool enabled = true;
+    if (i == 5) enabled = st->live.m3_bundle_present != 0;
+    draw_button(c, pal, L.setup_btn[i], s, labels[i], active, enabled);
   }
   draw_notice(c, pal, L, st);
 }
 
-void draw_icon_tile(Canvas& c, const Palette& pal, Rect r, int s, int kind) {
+void draw_icon_tile(Canvas& c, const Palette& pal, Rect r, int s, int kind,
+                    bool crisp) {
   fill_rect(c, r.x, r.y, r.w, r.h, pal.panel2);
-  outline(c, r, pal.border, 1);
-  int gx = r.x + r.w / 2 - 6 * s, gy = r.y + 3 * s;
+  outline(c, r, pal.border, crisp ? 2 : 1);
+  // Vector icon drawing stays sharp when display scaling is above 250%.
+  int g = s + (crisp ? 1 : 0);
+  int gx = r.x + r.w / 2 - 6 * g, gy = r.y + 2 * s;
   if (kind == 1) {
     // Small performance bars.
     for (int i = 0; i < 3; ++i) {
-      fill_rect(c, gx + i * 5 * s, gy + (2 - i) * 3 * s, 3 * s,
-                (2 + i) * 3 * s, pal.accent);
+      fill_rect(c, gx + i * 5 * g, gy + (2 - i) * 3 * g, 3 * g,
+                (2 + i) * 3 * g, pal.accent);
     }
   } else if (kind == 2) {
     // Original triangle glyph.
     for (int row = 0; row < 5; ++row) {
-      fill_rect(c, gx + (4 - row) * s, gy + row * 2 * s, (2 * row + 1) * s,
-                s, pal.accent);
+      fill_rect(c, gx + (4 - row) * g, gy + row * 2 * g, (2 * row + 1) * g,
+                g, pal.accent);
     }
   } else {
     // File lines.
     for (int i = 0; i < 4; ++i) {
-      fill_rect(c, gx, gy + i * 2 * s, 12 * s, s,
+      fill_rect(c, gx, gy + i * 2 * g, 12 * g, g,
                 i == 0 ? pal.accent : pal.text);
     }
   }
@@ -576,7 +694,19 @@ void render_explorer(Canvas& c, const Palette& pal, const Layout& L,
   y += L.line;
   draw_fit(c, x, y, w, s, "C:\\", pal.text);
   y += L.line;
-  char line[POCKETNT_UI_PATH_MAX + 32];
+  char line[POCKETNT_UI_PATH_MAX + 64];
+  std::snprintf(line, sizeof(line), "D: %s",
+                st->d_drive_label[0] ? st->d_drive_label
+                                     : "NOT MAPPED - USE SAF PICKER");
+  draw_fit(c, x, y, w, s, line,
+           st->saf_selected ? pal.good : pal.muted);
+  y += L.line;
+  if (st->saf_selected) {
+    draw_fit(c, x, y, w, s,
+             "SAF TREE ACCESS GRANTED - NO BROAD STORAGE PERMISSION",
+             pal.muted);
+    y += L.line;
+  }
   std::snprintf(line, sizeof(line), "APP-PRIVATE: %s", st->explorer_path);
   draw_fit(c, x, y, w, s, line, pal.muted);
   y += L.line;
@@ -667,9 +797,10 @@ void render_start_menu(Canvas& c, const Palette& pal, const Layout& L,
   draw_card(c, pal, m);
   draw_fit(c, m.x + L.pad, m.y + L.pad, m.w - 2 * L.pad, s,
            "START - POCKETNT LAB", pal.accent);
-  const char* labels[6] = {"HOME / LIBRARY", "SETUP & UPDATES",
-                           "FILE EXPLORER (C:\\)", "TASK MANAGER HUD", nullptr,
-                           "BACK TO VULKAN VIEW"};
+  const char* labels[6] = {
+      "HOME / LIBRARY", "SETUP & UPDATES", "FILE EXPLORER (C:\\)",
+      "TASK MANAGER HUD", nullptr,
+      st->smoke_mode ? "BACK TO VULKAN VIEW" : "EXIT POCKETNT LAB"};
   char theme_label[48];
   std::snprintf(theme_label, sizeof(theme_label), "THEME: %s",
                 pocketnt_ui_theme_name(st->setup.theme));
@@ -688,9 +819,10 @@ void render_desktop(Canvas& c, const Palette& pal, const Layout& L,
   fill_rect(c, d.x + d.w * 2 / 3, d.y, d.w / 3, d.h / 12, pal.desktop_band);
 
   const char* icon_labels[3] = {"FILES", "TASK HUD", "GAMES"};
+  bool crisp = pocketnt_ui_display_crisp_icons(st->setup.display_scale_pct) != 0;
   for (int i = 0; i < 3; ++i) {
     Rect r = L.icon[i];
-    draw_icon_tile(c, pal, r, s, i);
+    draw_icon_tile(c, pal, r, s, i, crisp);
     draw_fit(c, r.x, r.y + 25 * s, r.w, s, icon_labels[i], pal.text);
   }
 
@@ -782,6 +914,15 @@ void render_desktop(Canvas& c, const Palette& pal, const Layout& L,
   if (st->explorer_open) render_explorer(c, pal, L, st);
   else if (st->hud_open) render_hud_overlay(c, pal, L, st);
   if (st->start_menu_open) render_start_menu(c, pal, L, st);
+}
+
+int next_display_scale(int pct) {
+  if (pct < POCKETNT_UI_SCALE_MIN) pct = POCKETNT_UI_SCALE_MIN;
+  if (pct >= POCKETNT_UI_SCALE_MAX) return POCKETNT_UI_SCALE_MIN;
+  int next = ((pct / 25) + 1) * 25;
+  if (next < POCKETNT_UI_SCALE_MIN) next = POCKETNT_UI_SCALE_MIN;
+  if (next > POCKETNT_UI_SCALE_MAX) next = POCKETNT_UI_SCALE_MAX;
+  return next;
 }
 
 void handle_sheet_action(PocketntUiState* st, int action) {
@@ -957,8 +1098,9 @@ extern "C" int pocketnt_ui_tap(PocketntUiState* st, int width, int height,
       return 0;
     }
     if (hit(L.add_btn, x, y)) {
+      st->saf_picker_request = 1;
       std::snprintf(st->notice, sizeof(st->notice),
-                    "SAF IMPORT WAITS FOR M3 - NO GAME ADDED");
+                    "SAF FOLDER PICKER REQUESTED - SELECT PHONE STORAGE AS D:");
       return 1;
     }
     for (int i = 0; i < L.game_rows; ++i) {
@@ -989,18 +1131,66 @@ extern "C" int pocketnt_ui_tap(PocketntUiState* st, int width, int height,
       return 1;
     }
     if (hit(L.setup_btn[3], x, y)) {
+      int next = next_display_scale(st->setup.display_scale_pct);
+      pocketnt_ui_set_display_scale(st, next);
       std::snprintf(st->notice, sizeof(st->notice),
-                    "ROLLBACK SLOT: %s",
-                    st->setup.rollback_status[0] ? st->setup.rollback_status
-                                                 : "Not installed yet");
+                    "DISPLAY SCALE: %d%% (100-350%% CLAMP)%s", next,
+                    pocketnt_ui_display_crisp_icons(next)
+                        ? " - CRISP VECTOR ICONS" : "");
       return 1;
     }
     if (hit(L.setup_btn[4], x, y)) {
-      pocketnt_ui_export_diagnostics(st);
+      pocketnt_ui_refresh_live_checks(st);
+      std::snprintf(st->notice, sizeof(st->notice), "LIVE CHECKS: %s",
+                    st->live.m3_status);
       return 1;
     }
     if (hit(L.setup_btn[5], x, y)) {
-      st->exit_requested = 1;
+      if (st->live.m3_bundle_present) {
+        st->m3_bootstrap_request = 1;
+        std::snprintf(st->notice, sizeof(st->notice),
+                      "M3 BOOTSTRAP REQUESTED - APP-PRIVATE STAGE ONLY");
+      } else {
+        pocketnt_ui_refresh_live_checks(st);
+        std::snprintf(st->notice, sizeof(st->notice),
+                      "M3 BUNDLE MISSING - STAGE proton-11.0-3-arm64ec.wcp");
+      }
+      return 1;
+    }
+    if (hit(L.setup_btn[6], x, y)) {
+      st->m3_launch_request = 1;
+      std::snprintf(st->notice, sizeof(st->notice),
+                    "M3 LAUNCH PLAN REQUESTED - HOST CONTRACT ONLY");
+      return 1;
+    }
+    if (hit(L.setup_btn[7], x, y)) {
+      st->saf_picker_request = 1;
+      std::snprintf(st->notice, sizeof(st->notice),
+                    "SAF FOLDER PICKER REQUESTED - SELECT PHONE STORAGE AS D:");
+      return 1;
+    }
+    if (hit(L.setup_btn[8], x, y)) {
+      int pc = 0;
+      pocketnt_programs_catalog(&pc);
+      std::snprintf(st->notice, sizeof(st->notice),
+                    "GET PROGRAMS: %d OFFICIAL URLS - SHA-256 PIN REQUIRED",
+                    pc);
+      return 1;
+    }
+    if (hit(L.setup_btn[9], x, y)) {
+      st->own_window_request = 1;
+      std::snprintf(st->notice, sizeof(st->notice),
+                    "WINDOW OF ITS OWN REQUESTED - SEPARATE TASK CARD");
+      return 1;
+    }
+    if (hit(L.setup_btn[10], x, y)) {
+      st->pin_shortcut_request = 1;
+      std::snprintf(st->notice, sizeof(st->notice),
+                    "ADD TO HOME SCREEN REQUESTED - PINNED SHORTCUT");
+      return 1;
+    }
+    if (hit(L.setup_btn[11], x, y)) {
+      pocketnt_ui_export_diagnostics(st);
       return 1;
     }
     return 0;

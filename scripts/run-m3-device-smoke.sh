@@ -119,7 +119,7 @@ PAGE_SIZE="$(grep -E '^[0-9]+$' "$LOG_DIR/device-page-size.txt" | head -n 1 || t
 if [ -n "$PAGE_SIZE" ]; then
   echo "Device page size: $PAGE_SIZE bytes"
   if [ "$PAGE_SIZE" = "16384" ]; then
-    echo "NOTE: 16 KB page device. The .wcp wine-preloader ELF is 0x1000-aligned per the bundle audit and may fail to exec; exact errors are logged."
+    echo "NOTE: 16 KB page device. The published .wcp wine-preloader ELF is 4 KB-aligned; this script installs bundle/wine-preloader-16k (rebuilt from loader/preloader.c only) before pushing."
   elif [ "$PAGE_SIZE" = "4096" ]; then
     echo "NOTE: 4 KB page device (not 16 KB). The 16 KB alignment gate is not exercised by this device page size."
   else
@@ -131,7 +131,7 @@ fi
 echo
 
 echo "== Bundle checks =="
-for rel in proton-11.0-3-arm64ec.wcp box64ec.dll wowbox64.dll hello_x64.exe hello_i386.exe m3-box64-wow64.reg sha256.txt; do
+for rel in proton-11.0-3-arm64ec.wcp box64ec.dll wowbox64.dll hello_x64.exe hello_i386.exe m3-box64-wow64.reg wine-preloader-16k sha256.txt; do
   [ -f "$BUNDLE_DIR/$rel" ] || fail "bundle file missing: $BUNDLE_DIR/$rel"
 done
 if ! (cd "$BUNDLE_DIR" && sha256sum --check sha256.txt) > "$LOG_DIR/bundle-sha256-check.txt" 2>&1; then
@@ -141,6 +141,33 @@ fi
 cat "$LOG_DIR/bundle-sha256-check.txt"
 WCP_SHA256="$(sha256sum "$BUNDLE_DIR/proton-11.0-3-arm64ec.wcp" | awk '{print $1}')"
 echo "wcp_sha256=$WCP_SHA256"
+python3 - "$BUNDLE_DIR/wine-preloader-16k" <<'PY'
+import struct
+import sys
+
+path = sys.argv[1]
+data = open(path, "rb").read()
+if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+    raise SystemExit("FAIL: wine-preloader-16k is not ELF64 little-endian")
+machine = struct.unpack_from("<H", data, 18)[0]
+if machine != 183:
+    raise SystemExit(f"FAIL: wine-preloader-16k machine {machine} is not EM_AARCH64")
+phoff = struct.unpack_from("<Q", data, 32)[0]
+phentsize = struct.unpack_from("<H", data, 54)[0]
+phnum = struct.unpack_from("<H", data, 56)[0]
+aligns = []
+for i in range(phnum):
+    off = phoff + i * phentsize
+    if off + 56 > len(data):
+        raise SystemExit("FAIL: truncated program header table")
+    p_type = struct.unpack_from("<I", data, off)[0]
+    p_align = struct.unpack_from("<Q", data, off + 48)[0]
+    if p_type == 1:
+        aligns.append(p_align)
+if len(aligns) < 2 or any(a < 16384 or a % 16384 != 0 for a in aligns):
+    raise SystemExit(f"FAIL: wine-preloader-16k PT_LOAD alignments are not 16 KB: {aligns}")
+print("wine-preloader-16k PT_LOAD alignments: " + ",".join(hex(a) for a in aligns) + " (16 KB OK)")
+PY
 
 REG="$BUNDLE_DIR/m3-box64-wow64.reg"
 grep -Fq 'Wow64\amd64' "$REG" || fail "m3-box64-wow64.reg is missing Wow64\\amd64"
@@ -204,7 +231,11 @@ for p in bin/wineserver lib/wine/aarch64-unix/wine lib/wine/aarch64-unix/wine-pr
          lib/wine/i386-windows/ntdll.dll prefixPack.txz profile.json; do
   [ -e "$WORK_DIR/wine/$p" ] || fail ".wcp extracted layout is missing expected path: $p"
 done
-echo "Extracted .wcp layout verified (bin/, lib/wine/aarch64-unix, aarch64-windows, i386-windows, prefixPack.txz, profile.json)." | tee -a "$PREP_LOG"
+install -m 755 "$BUNDLE_DIR/wine-preloader-16k" \
+  "$WORK_DIR/wine/lib/wine/aarch64-unix/wine-preloader"
+cmp "$BUNDLE_DIR/wine-preloader-16k" \
+  "$WORK_DIR/wine/lib/wine/aarch64-unix/wine-preloader"
+echo "Extracted .wcp layout verified (bin/, lib/wine/aarch64-unix, aarch64-windows, i386-windows, prefixPack.txz, profile.json); installed wine-preloader-16k." | tee -a "$PREP_LOG"
 
 # Avoid pushing bin/* symlinks: the runner invokes the real aarch64-unix/wine
 # and aarch64-unix/wine-preloader directly, and bin/wineserver stays a real file.
@@ -262,7 +293,8 @@ cmp "$BUNDLE_DIR/wowbox64.dll" "$WORK_DIR/wine/lib/wine/aarch64-windows/wowbox64
 echo "Translator DLLs staged in prefix system32 and wine lib/wine/aarch64-windows." | tee -a "$PREP_LOG"
 
 for f in box64ec.dll wowbox64.dll hello_x64.exe hello_i386.exe m3-box64-wow64.reg \
-         sha256.txt wcp-layout.txt wcp-elf-align.txt README-RUN.txt; do
+         wine-preloader-16k wine-preloader-16k.readelf.txt sha256.txt \
+         wcp-layout.txt wcp-elf-align.txt README-RUN.txt; do
   if [ -f "$BUNDLE_DIR/$f" ]; then
     cp "$BUNDLE_DIR/$f" "$WORK_DIR/bundle/"
   fi

@@ -62,20 +62,37 @@ Tests:
   truncated Zstd, bad checksum, blocked paths), PE/reg validation, 16 KB
   `wine-preloader` replacement/bypass on synthetic bundles, staged/atomic
   failure behavior, and `pocketnt_m3_bootstrap_auto()` skip rules.
-- `bcn_decode_check` (49 checks): software BC1-BC5 block and image decode
-  (including alpha modes, punch-through, edge clipping), BC6H/BC7 unsupported.
+- `bcn_decode_check` (124 checks): software BC1-BC7 block and image decode
+  (including alpha modes, punch-through, edge clipping, BC6H/BC7 modes,
+  BC6H signed/unsigned output, and invalid-input handling).
+- `gpu_compat_check` (54 checks): portable GPU/compat metadata (adapter,
+  vendor, driver, DxDiag-style 32-bit VRAM tier, older-Vulkan fallback flags,
+  256-color/D3D8/D3D9 flags with zero-copy presentation and D3D9 frame-pacing
+  targets) wired to BC1-BC7 decode selection and the memory-budget helper.
+- `input_layer_check` (46 checks): Android/SDL3 gamepad button/axis
+  normalization (ready for Windows.Gaming.Input-style pass-through) and
+  trackpad mouse mode (tap click, long-press right-click, 1-finger scroll,
+  2-finger zoom).
+- `get_programs_check` (77 checks): curated official-URL Get programs manifest
+  and user-initiated download state machine with SHA-256 verification.
+- `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
+  contract (app-private paths, no `HODLL64`, exact Wow64 registry keys,
+  named-pipe permission flags).
 - `mem_budget_check` (25 checks): RAM/VRAM budget caps from 4 to 24 GB, low
   available RAM scaling, floors, and monotonic bounds.
 - `shader_cache_check` (31 checks): SHA-256 vectors, version/GPU/driver-keyed
   fingerprints, app-private cache path and entry hashes, shared-storage
   rejection, and cache directory creation.
-- `ui_model_check` (163 checks): UI model vs `config/upstreams.json`, profiles
+- `ui_model_check` (239 checks): UI model vs `config/upstreams.json`, profiles
   (Box64 default, FEX on 4 KB only, driver/resolution/FPS/upscaling), config
   persistence, safe-mode crash recovery and last-known-good, backups, explorer,
   diagnostics JSON (validated with Python `json`), SHA-256 pack verification,
-  auto-tune tiers, thermal/battery guard, 5x7 host render, taps/navigation and
-  landscape layout. Also `tests/check-upstreams-test.py` (50 checks) runs in
-  `smoke-check.sh`.
+  auto-tune tiers, thermal/battery guard, live checks (page size, GPU/Vulkan,
+  storage, M3 bundle present/missing) with re-check and bootstrap gating,
+  SAF tree URI validation -> `D:`, 100-350% display scale clamp/crisp icons,
+  dark menu bar/transparent surface flags, CJK fallback metadata, 5x7 host
+  render, taps/navigation and landscape layout. Also
+  `tests/check-upstreams-test.py` (50 checks) runs in `smoke-check.sh`.
 
 ## Native builds and APKs
 
@@ -99,9 +116,13 @@ ANDROID_HOME=/path/to/sdk ANDROID_NDK_HOME=/path/to/android-ndk-r27c \
   ABI=x86_64 ./scripts/build-apk.sh build/apk-emu
 ```
 
-`scripts/build-apk.sh` builds the native targets, stages `lib/<abi>/*.so`, runs
-`aapt2`, `zipalign -P 16`, and `apksigner` with a debug keystore generated inside
-the build directory. Build outputs are ignored by git.
+`scripts/build-apk.sh` builds the native targets, compiles
+`app/java/com/pocketnt/lab/PocketntActivity.java` with `javac` + `d8` into
+`classes.dex`, stages `lib/<abi>/*.so`, runs `aapt2`, `zipalign -P 16`, and
+`apksigner` with a debug keystore generated inside the build directory. Build
+outputs are ignored by git. `.github/workflows/release.yml` runs on `v*` tags,
+builds and verifies the arm64-v8a APK, writes `SHA256SUMS`, and creates a
+prerelease with the APK + checksums attached.
 
 `tests/ci-check.sh` checks:
 
@@ -240,16 +261,24 @@ generates `m3-box64-wow64.reg` with both registry values and no `HODLL64`:
 @="wowbox64.dll"
 ```
 
-It audits 16 KB ELF LOAD alignment of every ELF in the extracted `.wcp` with
-`llvm-readelf` (every `PT_LOAD` `p_align` must be at least 16384 and a
-multiple of 16384). Failures are printed and recorded in full; no ELF is
-filtered out. The current `.wcp` has 35 ELFs: 34 pass with `0x4000`, and
-`lib/wine/aarch64-unix/wine-preloader` fails with `0x1000`. The workflow
+A separate `preloader-16k` job downloads ONLY `loader/preloader.c`,
+`loader/main.h`, and `include/wine/asm.h` from pinned `ad1a826e` (SHA-256
+verified), compiles with NDK r27c using
+`-Wl,-Ttext=0x7d400000 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`,
+verifies every `PT_LOAD` is `0x4000`, and uploads artifact
+`wine-preloader-16k`. The `bundle` job installs that binary into the extracted
+audit tree as `lib/wine/aarch64-unix/wine-preloader`, then audits 16 KB ELF
+LOAD alignment of every ELF in the patched `.wcp` with `llvm-readelf` (every
+`PT_LOAD` `p_align` must be at least 16384 and a multiple of 16384). Failures
+are printed and recorded in full; no ELF is filtered out. The published `.wcp`
+has 35 ELFs: 34 pass with `0x4000` and the stock preloader is `0x1000`; with
+the rebuilt preloader installed the patched-tree gate is expected to report
+35/35 (not yet observed in a dispatched run from this workspace). The workflow
 stages one clean bundle directory (`proton-11.0-3-arm64ec.wcp`, the two DLLs,
-the two `.exe` files, `m3-box64-wow64.reg`, `sha256.txt`, `wcp-layout.txt`,
-`wcp-elf-align.txt`, `README-RUN.txt`), uploads it as artifact
-`m3-bionic-smoke-bundle` with `retention-days: 14`, and then fails the run at
-its alignment gate while the artifact remains available.
+the two `.exe` files, `m3-box64-wow64.reg`, `wine-preloader-16k` plus its
+`.readelf.txt`/`.sha256`, `sha256.txt`, `wcp-layout.txt`, `wcp-elf-align.txt`,
+`README-RUN.txt`), uploads it as artifact `m3-bionic-smoke-bundle` with
+`retention-days: 14`, and then applies the alignment gate.
 
 Run the manual workflow from the repository root:
 
@@ -267,6 +296,8 @@ ANDROID_SERIAL=<serial> ./scripts/run-m3-device-smoke.sh <path-to-m3-bionic-smok
 
 `scripts/run-m3-device-smoke.sh` (mode 100755) needs `bash`, `adb`, `python3`,
 `sha256sum`, `tar`, `xz`, and `zstd` on the host. It verifies `sha256.txt`,
+checks `bundle/wine-preloader-16k` has 16 KB `PT_LOAD` alignment and installs
+it into the extracted `wine/lib/wine/aarch64-unix/wine-preloader` before push,
 prints device ground truth first (`uname -a`, `getconf PAGE_SIZE`,
 `getprop ro.product.model`, Android SDK and release, `/dev/ntsync` presence),
 checks the `.wcp`

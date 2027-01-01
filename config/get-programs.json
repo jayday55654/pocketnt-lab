@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "note": "Curated Get programs metadata only. Official HTTPS project pages; no binaries are bundled or mirrored. Downloads stay disabled until a reviewer pins a SHA-256 and size in this manifest.",
+  "programs": [
+    {
+      "id": "7zip",
+      "name": "7-Zip",
+      "vendor": "Igor Pavlov",
+      "category": "Archive utility",
+      "official_url": "https://www.7-zip.org/",
+      "download_url": "https://www.7-zip.org/download.html",
+      "license": "LGPL-2.1-or-later",
+      "notes": "Official download page; user picks the Windows x64 build."
+    },
+    {
+      "id": "putty",
+      "name": "PuTTY",
+      "vendor": "Simon Tatham",
+      "category": "SSH and serial client",
+      "official_url": "https://www.putty.org/",
+      "download_url": "https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html",
+      "license": "MIT",
+      "notes": "Official signed Windows installer/MSI page."
+    },
+    {
+      "id": "firefox",
+      "name": "Firefox",
+      "vendor": "Mozilla",
+      "category": "Web browser",
+      "official_url": "https://www.mozilla.org/firefox/",
+      "download_url": "https://www.mozilla.org/firefox/new/",
+      "license": "MPL-2.0",
+      "notes": "Official Windows download page; user starts the download."
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "vendor": "The Document Foundation",
+      "category": "Office suite",
+      "official_url": "https://www.libreoffice.org/",
+      "download_url": "https://www.libreoffice.org/download/download-libreoffice/",
+      "license": "MPL-2.0",
+      "notes": "Official Windows x86_64 installer download page."
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "vendor": "Python Software Foundation",
+      "category": "Runtime",
+      "official_url": "https://www.python.org/",
+      "download_url": "https://www.python.org/downloads/windows/",
+      "license": "PSF-2.0",
+      "notes": "Official Windows installer downloads; no Microsoft Store path."
+    }
+  ]
+}

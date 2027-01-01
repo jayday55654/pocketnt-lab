@@ -8,8 +8,9 @@ JSON device report, and tests driver selection and fallback paths.
 
 Only Milestone 1 and Milestone 2 are implemented. The PC-game runtime layers
 (Milestones 3 to 5) are not integrated yet; Milestone 4 has standalone,
-host-tested helper modules. Milestone 3 pivots to Wine (ARM64EC +
-new WoW64) with Windows PE translator DLLs. It is blocked: no Wine ARM64EC
+host-tested helper modules (BC1-BC7 software decode, GPU/compat metadata) and
+Milestone 5 has a host-tested input/gesture normalization layer. Milestone 3
+pivots to Wine (ARM64EC + new WoW64) with Windows PE translator DLLs. It is blocked: no Wine ARM64EC
 build and no PE translator DLL are in this repo yet. The old standalone
 Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded: Bin/FEX needs
 `FEXServer` plus a Linux x86_64 rootfs, cannot host Windows `.exe` files or
@@ -25,9 +26,9 @@ complete. See
 | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen Vulkan triangle, host and emulator CI | Done. CI green on `main` (live status: GitHub Actions). |
 | 2 | Universal Vulkan ICD loader: runtime GPU-family detection, Adreno Turnip ZIP through adrenotools, system Vulkan default for Mali/Xclipse/PowerVR/unknown, PanVK opt-in, 16 KB ELF check, shared-storage block, fallback reasons, negative tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done. `verify`, `android`, `emulator`, `emulator-16k` are green on `main` (live status: GitHub Actions); on-screen triangle passed on both emulator images. |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate, gated app-private `.wcp`/Box64-DLL/reg staging module (`src/m3-bootstrap/`, host-tested), and the `wine-preloader` 16 KB rebuild/replacement plan are added. No on-device run. No stubs. |
-| 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Partial (helpers only). Standalone host-tested helpers: software BCn decode BC1-BC5 (BC6H/BC7 not yet), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 or Vulkan integration yet. |
-| 5 | Oboe audio, controller/touch input | Not started. App UI screens (Home/Library, Setup & Updates, desktop shell) are added as model/UI only in `src/app-ui/`; they do not run games or audio. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64), Windows PE translator DLLs, arm64-v8a and 16 KB check, CPU feature gate, x86_64 Windows `.exe` test | Blocked. Standalone Bionic `Bin/FEX` spike (commit `287b5b89`) is Superseded. No Wine ARM64EC build or PE translator DLL yet. Runtime CPU gate, gated app-private `.wcp`/Box64-DLL/reg staging module, non-executing M3 launch contract (`m3_launch_check`), and the `wine-preloader` 16 KB rebuild in `m3-bionic-bundle.yml` (plus bootstrap replacement/bypass) are added. No on-device run. No stubs. |
+| 4 | DXVK Windows PE DLLs (`d3d11.dll`, `dxgi.dll`), BCn fallback, GPL and shader cache gating, RAM/VRAM cap, D3D11 triangle | Partial (helpers only). Standalone host-tested helpers: software BC1-BC7 block/image decode, GPU/compat metadata (adapter, vendor, driver, VRAM tier, fallback and 256-color/D3D8/D3D9 flags) wired to BCn and memory budget, RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 or Vulkan integration yet. |
+| 5 | Oboe audio, controller/touch input | Partial (helpers only). No Oboe audio yet. Compact host-tested input layer normalizes Android/SDL3 gamepad buttons/axes plus trackpad mouse mode (tap click, long-press right-click, 1-finger scroll, 2-finger zoom); app UI screens are wired as model/UI only and do not run games. |
 
 GitHub Actions shows the live CI status for the latest `main` commit.
 `config/upstreams.json` is the live source of truth for upstream pins; the
@@ -41,17 +42,27 @@ Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`):
 **Home / Game Library**, **Setup & Updates**, and a minimal **Windows
 11-style desktop shell** (centered taskbar, Start menu, shortcuts, dark/light
 theme, app-private `C:\` File Explorer, live Performance HUD, and diagnostic
-bundle export). The default launch still shows the Vulkan triangle and report;
-tap the triangle, press Back/Menu, or launch with
-`am start -n com.pocketnt.lab/android.app.NativeActivity --es screen ui`
-(`home`, `setup`, `desktop` also accepted) to open the UI. Settings, safe-mode
-state, backups, and diagnostics stay in app-private storage; shared storage is
-never read or executed.
+bundle export). A normal launch opens **Home** by default; CI smoke mode
+`--es mode smoke` keeps the Vulkan triangle + JSON report, and
+`am start -n com.pocketnt.lab/.PocketntActivity --es screen ui` (`home`,
+`setup`, `desktop` also accepted) opens a specific screen for screenshots.
+Setup shows live checks (page size, GPU/Vulkan, storage, M3 bundle
+present/missing) with re-check and M3 bootstrap trigger when the bundle exists.
+The launcher also has a curated official-URL "Get programs" manifest with a
+SHA-256-verified user-initiated download state machine (no bundled binaries),
+SAF folder picker mapped to `D:`, "Window of its own" task-card request, "Add
+to Home screen" pinned shortcut request, 100-350% display scaling clamp, dark
+menu bar/transparent window flags, and CJK font-fallback metadata. Settings,
+safe-mode state, backups, and diagnostics stay in app-private storage; shared
+storage is never read or executed.
 
-No `.exe` runs yet: game launch, SAF import, rollback, and translator/driver/
-resolution/FPS/upscaling choices are stored profile/UI data only until
-M3/M4/M5. The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
-network status and future online multiplayer. See [docs/ROADMAP.md](docs/ROADMAP.md)
+No `.exe` runs yet: game launch, rollback, and translator/driver/resolution/
+FPS/upscaling choices are stored profile/UI data only until M3/M4/M5; the M3
+bootstrap trigger stages an app-private bundle if present but does not execute
+it. Tag-triggered `.github/workflows/release.yml` builds and attaches the
+arm64-v8a pre-release APK with SHA-256 checksums; the manifest declares
+`INTERNET` and `ACCESS_NETWORK_STATE` for live network status and future
+online multiplayer. See [docs/ROADMAP.md](docs/ROADMAP.md)
 for the live vs. waiting-on-M3/M4/M5 breakdown, Safe Mode, SHA-256 packs,
 backups, thermal guard, controller layouts, and the safe-PR watcher rule.
 
@@ -146,9 +157,9 @@ More detail: [docs/BUILD-AND-TEST.md](docs/BUILD-AND-TEST.md)
 | Emulator SwiftShader | `ranchu`, `swiftshader`, `goldfish` | SwiftShader HAL, system Vulkan | `POCKETNT_VK_ICD` | CI tested on Android 35 x86_64, 4 KB and 16 KB pages. |
 
 PanVK is never selected automatically. BCn texture support is reported (`bcn`).
-A standalone software BCn decoder helper (BC1-BC5; BC6H/BC7 not yet) is
-host-tested in `src/m4/`, but it is not wired into DXVK or the app yet
-(Milestone 4).
+A software BCn decoder helper (BC1-BC7, including BC6H/BC7) and GPU/compat
+metadata helper are host-tested in `src/m4/`, but they are not wired into
+DXVK or the app's render path yet (Milestone 4).
 
 More detail and the Galaxy S26+ (Adreno 840) checklist:
 [docs/GPU-SUPPORT.md](docs/GPU-SUPPORT.md)
@@ -157,8 +168,10 @@ More detail and the Galaxy S26+ (Adreno 840) checklist:
 
 CI verifies: host tests (`vk_host_check`, `cpu_gate_check`, `icd_loader_check`,
 `device_report_check` for the JSON device report schema,
-`m3_bootstrap_check`, `bcn_decode_check`, `mem_budget_check`,
-`shader_cache_check`, `ui_model_check`), `check-upstreams-test.py`,
+`m3_bootstrap_check`, `m3_launch_check`, `gpu_compat_check`,
+`input_layer_check`, `get_programs_check`, `bcn_decode_check`,
+`mem_budget_check`, `shader_cache_check`, `ui_model_check`),
+`check-upstreams-test.py`,
 `arm64-v8a` build, 16 KB LOAD alignment of every `.so`
 and the `arm64-v8a` `pocketnt_probe` binary, APK zip entry 16 KB alignment
 (`apk-align`), app library size (limit 102,400 B) and no
@@ -179,9 +192,10 @@ hardware capability flags (external memory fd, dma_buf, GPL, BCn), the
 on-screen Vulkan triangle on a real GPU, the JSON device report from a phone
 (`scripts/pull-device-report.sh`), device UI readability, and long-run
 stability. Milestones 3 to 5 runtime features are not in this build. The M3
-app-private bootstrap module, the `wine-preloader` 16 KB replacement/bypass,
-and the app UI screens are host-tested (the UI has not been viewed on a
-device). The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
+app-private bootstrap module, the non-executing launch contract, the
+`wine-preloader` 16 KB rebuild workflow (35/35 patched-tree target) and
+replacement/bypass, and the app UI screens are host/CI-tested (the UI layout
+changes still need review on emulator screenshots/device). The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
 network status and future multiplayer; no online code runs yet.
 `config/upstreams.json` has an advisory-only entry for `everettjf/PocketNT`
 (GPL-3.0, feature-parity reference only - do not copy code).

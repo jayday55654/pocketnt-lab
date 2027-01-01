@@ -18,6 +18,23 @@ if [ -z "$SDK" ] || [ ! -d "$BT" ] || [ ! -f "$ANDROID_JAR" ]; then
   echo "Android SDK not found: need build-tools $BT_VERSION and platforms;android-$API_LEVEL" >&2
   exit 1
 fi
+JAVAC_BIN="${JAVAC:-}"
+if [ -z "$JAVAC_BIN" ]; then
+  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then
+    JAVAC_BIN="$JAVA_HOME/bin/javac"
+  elif command -v javac >/dev/null 2>&1; then
+    JAVAC_BIN="$(command -v javac)"
+  fi
+fi
+if [ -z "$JAVAC_BIN" ] || [ ! -x "$JAVAC_BIN" ]; then
+  echo "javac not found (set JAVA_HOME or JAVAC); needed for PocketntActivity.java" >&2
+  exit 1
+fi
+if [ ! -x "$BT/d8" ]; then
+  echo "d8 not found in build-tools $BT_VERSION" >&2
+  exit 1
+fi
+export PATH="$(dirname "$JAVAC_BIN"):$PATH"
 
 TARGETS="pocketnt_app pocketnt_gpu_vk pocketnt_probe"
 case "$ABI" in
@@ -53,10 +70,25 @@ if [ "$ABI" = "arm64-v8a" ]; then
   done
 fi
 
+CLASSES_DIR="$BUILD_DIR/classes"
+DEX_DIR="$BUILD_DIR/dex"
+rm -rf "$CLASSES_DIR" "$DEX_DIR"
+mkdir -p "$CLASSES_DIR" "$DEX_DIR"
+"$JAVAC_BIN" -source 8 -target 8 -encoding UTF-8 \
+  -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+  -d "$CLASSES_DIR" app/java/com/pocketnt/lab/PocketntActivity.java
+"$BT/d8" --lib "$ANDROID_JAR" --min-api 29 --output "$DEX_DIR" \
+  "$CLASSES_DIR"/com/pocketnt/lab/*.class
+if [ ! -s "$DEX_DIR/classes.dex" ]; then
+  echo "d8 did not produce classes.dex" >&2
+  exit 1
+fi
+cp "$DEX_DIR/classes.dex" "$STAGE/classes.dex"
+
 "$BT/aapt2" compile --dir app/res -o "$BUILD_DIR/res.zip"
 "$BT/aapt2" link -o "$BUILD_DIR/unsigned.apk" \
   -I "$ANDROID_JAR" --manifest app/AndroidManifest.xml "$BUILD_DIR/res.zip"
-(cd "$STAGE" && zip -q -0 -r "../unsigned.apk" "lib")
+(cd "$STAGE" && zip -q -0 -r "../unsigned.apk" "lib" classes.dex)
 "$BT/zipalign" -P 16 -f 4 "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk"
 
 KS="$BUILD_DIR/debug.keystore"

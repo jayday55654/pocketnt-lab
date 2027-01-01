@@ -1,6 +1,6 @@
 # PocketNT Lab Roadmap: Universal M3 -> M4 -> M5 (2026/2027)
 
-Audit date: 2026-12-31.
+Audit date: 2027-01-01.
 
 This blueprint covers all ARM64 Android phones: Adreno, Mali, Xclipse, and
 PowerVR GPUs; 6-8 GB budget devices through flagships; 4 KB and 16 KB kernels.
@@ -218,12 +218,12 @@ to system Vulkan without hiding the exact error.
 ## App UI screens (model/UI ready, no runtime execution)
 
 Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`)
-in the same APK. The default launch keeps the native Vulkan swapchain triangle
-and JSON device report unchanged; tap the triangle, press Back/Menu, or launch
-with `am start -n com.pocketnt.lab/android.app.NativeActivity --es screen ui`
-(`home`, `setup`, `desktop` also accepted) to open the UI. State, `C:\`
-(`<data>/drive_c`), backups, and diagnostics stay in app-private storage;
-shared storage (`/sdcard`) is never read or executed.
+in the same APK. A normal launch opens **Home** by default; CI smoke mode
+`--es mode smoke` keeps the native Vulkan swapchain triangle and JSON device
+report unchanged, and `am start -n com.pocketnt.lab/.PocketntActivity --es
+screen ui` (`home`, `setup`, `desktop` also accepted) opens a screen directly.
+State, `C:\` (`<data>/drive_c`), backups, and diagnostics stay in app-private
+storage; shared storage (`/sdcard`) is never read or executed.
 
 ### Live today (UI/model, host-tested)
 - **Home / Game Library:** empty state with the SAF picker notice (never
@@ -237,6 +237,17 @@ shared storage (`/sdcard`) is never read or executed.
   `VKD3D-Proton v3.2`, `SDL3 release-3.4.22`, plus advisory rows), auto-check
   (`Launch/Wi-Fi Daily/Manual`) and channel (`Stable/Preview`) toggles,
   mandatory SHA-256 status, and an honest `Rollback: Not installed yet` slot.
+  Live checks show page size, GPU/Vulkan status, app-private storage free/total,
+  and M3 bundle/runtime/prefix presence, with a re-check action and an M3
+  bootstrap trigger when the bundle exists (staging only, no execution).
+- **Everyday UX plumbing:** curated official-URL Get programs manifest with a
+  user-initiated SHA-256-verified download state machine (no bundled binaries),
+  SAF folder picker mapped to `D:` (no broad storage permission), "Window of
+  its own" task-card request, "Add to Home screen" pinned shortcut request,
+  100-350% display scaling clamp with crisp icons above 250%, dark menu bar /
+  transparent surface window flags, and CJK font-fallback metadata. Host tests
+  cover the model and JNI request plumbing; the actual picker/shortcut/task
+  behavior needs a real phone check.
 - **Windows 11-style desktop shell (original layout):** centered bottom
   taskbar (Start, pinned items, clock, battery/network/thermal), Start menu,
   desktop shortcuts, dark/light theme toggle, File Explorer for app-private
@@ -245,13 +256,17 @@ shared storage (`/sdcard`) is never read or executed.
   network, and thermal values from the device report and Android.
 
 ### Waiting on M3/M4/M5 (not faked)
-- No `.exe`/`.msi` launches. Add and SAF import are placeholders until M3.
-  Translator, driver, resolution, FPS, and upscaling choices are stored profile
-  data only; they do not drive Wine, Box64, FEX, DXVK, or Vulkan yet.
+- No `.exe`/`.msi` launches. Add/Saf import flows request the system picker
+  and map a grant to `D:` but do not execute files until M3. Translator,
+  driver, resolution, FPS, and upscaling choices are stored profile data only;
+  they do not drive Wine, Box64, FEX, DXVK, or Vulkan yet. The M3 launch-plan
+  button prints the host-tested non-executing contract only; it never fakes
+  Windows `.exe` stdout.
 - Rollback has no downloaded slot; component packs report no verified packs
   installed until verified delivery exists.
-- The UI renders in host tests only (`ui_model_check`); it still needs a
-  visual check on a real phone.
+- The UI renders in host tests (`ui_model_check`, 239 checks) and in emulator
+  screenshots; it still needs a visual check on a real phone, especially
+  16 KB page devices and the SAF/pinned-shortcut system dialogs.
 
 ## Stability, Scalability & Standout UX (UI model ready; runtime waits on M3/M4)
 
@@ -261,7 +276,7 @@ shared storage (`/sdcard`) is never read or executed.
 | Modular SHA-256-verified component packs + auto-tuned starter profiles | Pack manifest parser, 64-hex SHA-256 check, file hash verify; starter tiers from device RAM, GPU family, page size, CPU gate, BCn (6-8 GB budget to 12-16 GB flagship) | Pack download/install and runtime use (M3/M4) |
 | One-tap save & Wine prefix backup/restore slot per game | Real app-private copy/restore of `<data>/games/<id>/saves` and `drive_c`; reports when a slot has no data | Wine prefix creation (M3); SAF export/import |
 | Smart Thermal & Battery Guard | Android thermal status + battery poll; advisory 720p/45 FPS or 720p/30 FPS step-down in the effective profile and HUD | Automatic step-down on a running game (M3/M4) |
-| Per-game controller/touch layouts + compat hint slot | `Touch/Xbox/PlayStation/Backbone/8BitDo` saved per game; advisory hint slot | SDL3/Android controller input (M5); hints are not compatibility promises |
+| Per-game controller/touch layouts + compat hint slot | `Touch/Xbox/PlayStation/Backbone/8BitDo` saved per game; advisory hint slot; host-tested Android/SDL3 gamepad normalization and trackpad mouse mode helper | Live SDL3/Android input wiring (M5); hints are not compatibility promises |
 | Advisory `everettjf/PocketNT` watch | GPL-3.0 advisory entry with `watch_releases`; weekly watcher files new releases with feature highlights | Human review only; zero copied code |
 
 ## Auto-Update Priority & Safe PR Rule

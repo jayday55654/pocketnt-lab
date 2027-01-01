@@ -1,5 +1,6 @@
 #include <android/input.h>
 #include <android/keycodes.h>
+#include <android/native_activity.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
@@ -10,7 +11,9 @@
 #include <unistd.h>
 
 #include "cpu_gate.h"
+#include "input_layer.h"
 #include "m3_bootstrap.h"
+#include "m3_launch.h"
 #include "page_guard.hpp"
 #include "ui_android.h"
 #include "ui_model.h"
@@ -84,11 +87,15 @@ struct State {
   bool ui_mode = false;
   bool intent_checked = false;
   bool touch_tracking = false;
+  bool smoke_mode = false;
+  bool ui_window_flags_set = false;
+  unsigned int ui_window_flags_applied = 0;
   int touch_down_x = -1;
   int touch_down_y = -1;
   int ui_w = 0;
   int ui_h = 0;
   PocketntUiState* ui = nullptr;
+  pocketnt::input::GamepadState gamepad{};
 };
 
 void stop_surface(State* st) {
@@ -296,9 +303,10 @@ void fill_ui_device(android_app* app, State* st) {
   d.battery_pct = -1;
   d.thermal_status = -1;
   d.network_state = -1;
-  copy_text(d.app_version, sizeof(d.app_version), "0.2.0");
+  copy_text(d.app_version, sizeof(d.app_version), "0.1.0-alpha");
   if (app && app->activity) {
     pocketnt_ui_android_fill_runtime(app->activity, &d);
+    pocketnt_ui_android_fill_insets(app->activity, &d);
   }
   copy_text(st->ui->device_report_json, sizeof(st->ui->device_report_json),
             st->report_json);
@@ -323,6 +331,7 @@ bool ensure_ui(android_app* app, State* st) {
   }
   fill_ui_device(app, st);
   pocketnt_ui_refresh_explorer(st->ui);
+  pocketnt_ui_refresh_live_checks(st->ui);
   __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                       "ui: ready games=%d loaded=%d", st->ui->game_count,
                       loaded == 0 ? 1 : 0);
@@ -352,6 +361,14 @@ bool render_ui(android_app* app) {
   }
   fill_ui_device(app, st);
   if (st->ui->explorer_open) pocketnt_ui_refresh_explorer(st->ui);
+  unsigned int wf = pocketnt_ui_window_flags(st->ui);
+  if (!st->ui_window_flags_set || wf != st->ui_window_flags_applied) {
+    st->ui_window_flags_applied = wf;
+    st->ui_window_flags_set = true;
+    if (app->activity) {
+      pocketnt_ui_android_apply_window_flags(app->activity, wf);
+    }
+  }
   PocketntUiCanvas canvas{w, h, frame};
   if (pocketnt_ui_render(st->ui, &canvas) != 0) {
     free(frame);
@@ -375,11 +392,12 @@ bool render_ui(android_app* app) {
 }
 
 bool enter_ui(android_app* app, State* st, const char* how, int screen) {
-  if (!st || !app->window ) return false;
+  if (!st || !app->window) return false;
   if (!ensure_ui(app, st)) return false;
   stop_surface(st);
   st->ui_mode = true;
   st->touch_tracking = false;
+  st->ui->smoke_mode = st->smoke_mode ? 1 : 0;
   st->ui->screen = (screen >= 0 && screen <= 2) ? screen
                                                 : POCKETNT_UI_SCREEN_HOME;
   st->ui->sheet_game = -1;
@@ -389,6 +407,7 @@ bool enter_ui(android_app* app, State* st, const char* how, int screen) {
   st->ui->exit_requested = 0;
   fill_ui_device(app, st);
   pocketnt_ui_refresh_explorer(st->ui);
+  pocketnt_ui_refresh_live_checks(st->ui);
   __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                       "ui: opened by %s screen=%d", how, st->ui->screen);
   return render_ui(app);
@@ -397,6 +416,12 @@ bool enter_ui(android_app* app, State* st, const char* how, int screen) {
 void exit_ui(android_app* app, State* st) {
   st->ui_mode = false;
   st->touch_tracking = false;
+  if (!st->smoke_mode) {
+    __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                        "ui: closed - normal launch finished");
+    if (app && app->activity) ANativeActivity_finish(app->activity);
+    return;
+  }
   __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                       "ui: closed - back to Vulkan view");
   if (!app->window) return;
@@ -408,12 +433,109 @@ void exit_ui(android_app* app, State* st) {
   }
 }
 
-void maybe_intent_ui(android_app* app, State* st) {
-  if (!st || !st->ready || st->intent_checked) return;
-  st->intent_checked = true;
-  if (!app->activity || !app->window) return;
-  int req = pocketnt_ui_android_requested_screen(app->activity);
-  if (req >= 0) enter_ui(app, st, "intent", req);
+bool process_ui_requests(android_app* app, State* st) {
+  if (!st || !st->ui) return false;
+  PocketntUiState* ui = st->ui;
+  bool changed = false;
+  if (ui->saf_picker_request) {
+    ui->saf_picker_request = 0;
+    if (app && app->activity) {
+      pocketnt_ui_android_start_saf_picker(app->activity);
+    }
+    changed = true;
+  }
+  if (ui->own_window_request) {
+    ui->own_window_request = 0;
+    if (app && app->activity) {
+      pocketnt_ui_android_request_own_window(app->activity);
+    }
+    snprintf(ui->notice, sizeof(ui->notice),
+             "WINDOW OF ITS OWN: SEPARATE TASK CARD REQUESTED");
+    changed = true;
+  }
+  if (ui->pin_shortcut_request) {
+    ui->pin_shortcut_request = 0;
+    if (app && app->activity) {
+      pocketnt_ui_android_request_pin_shortcut(app->activity);
+    }
+    snprintf(ui->notice, sizeof(ui->notice),
+             "ADD TO HOME SCREEN: PINNED SHORTCUT REQUESTED");
+    changed = true;
+  }
+  if (ui->m3_bootstrap_request) {
+    ui->m3_bootstrap_request = 0;
+    const char* dir = (app && app->activity) ? app->activity->internalDataPath
+                                             : nullptr;
+    if (dir && dir[0]) {
+      PocketntM3BootstrapReport rep{};
+      int rc = pocketnt_m3_bootstrap_auto(dir, st->cpu.gate_ok, &rep);
+      ui->live.m3_bootstrap_ran = 1;
+      ui->live.m3_bootstrap_rc = rc;
+      snprintf(ui->live.m3_bootstrap_preloader,
+               sizeof(ui->live.m3_bootstrap_preloader), "%s",
+               rep.preloader_action[0] ? rep.preloader_action : "none");
+      pocketnt_ui_refresh_live_checks(ui);
+      if (rc == POCKETNT_M3_OK) {
+        snprintf(ui->notice, sizeof(ui->notice),
+                 "M3 BOOTSTRAP OK - PRELOADER %s",
+                 ui->live.m3_bootstrap_preloader);
+        __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                            "m3 bootstrap (setup): PASS preloader=%s",
+                            ui->live.m3_bootstrap_preloader);
+      } else {
+        snprintf(ui->live.m3_status, sizeof(ui->live.m3_status),
+                 "M3 BOOTSTRAP NOT COMPLETED rc=%d (GATE/BUNDLE/IO)", rc);
+        snprintf(ui->notice, sizeof(ui->notice),
+                 "M3 BOOTSTRAP NOT COMPLETED rc=%d", rc);
+        __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                            "m3 bootstrap (setup): rc=%d \"%s\"", rc,
+                            rep.error[0] ? rep.error : "skipped");
+      }
+    } else {
+      snprintf(ui->notice, sizeof(ui->notice),
+               "M3 BOOTSTRAP: NO APP-PRIVATE DATA DIR");
+    }
+    pocketnt_ui_state_save(ui);
+    changed = true;
+  }
+  if (ui->m3_launch_request) {
+    ui->m3_launch_request = 0;
+    const char* dir = (app && app->activity) ? app->activity->internalDataPath
+                                             : nullptr;
+    long page = st->caps.host_page_bytes > 0
+                    ? static_cast<long>(st->caps.host_page_bytes)
+                    : 4096;
+    PocketntM3LaunchPlan plan{};
+    int rc = pocketnt_m3_launch_plan_build(dir, nullptr, page, &plan);
+    snprintf(ui->m3_launch_status, sizeof(ui->m3_launch_status), "%s",
+             plan.status[0] ? plan.status : pocketnt_m3_launch_result_text(rc));
+    snprintf(ui->notice, sizeof(ui->notice), "M3 LAUNCH PLAN: %s",
+             pocketnt_m3_launch_result_text(rc));
+    __android_log_print(rc == POCKETNT_M3_LAUNCH_OK ? ANDROID_LOG_INFO
+                                                    : ANDROID_LOG_WARN,
+                        "PocketNT",
+                        "m3 launch plan: rc=%d status=\"%s\" registry=%d "
+                        "execution_allowed=%d",
+                        rc, ui->m3_launch_status, plan.registry_valid,
+                        plan.execution_allowed);
+    changed = true;
+  }
+  char saf_uri[POCKETNT_UI_URI_MAX + 8];
+  if (pocketnt_ui_android_take_saf_result(saf_uri,
+                                          static_cast<int>(sizeof(saf_uri)))) {
+    if (saf_uri[0]) {
+      if (pocketnt_ui_saf_select_tree(ui, saf_uri) == 0) {
+        __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                            "ui: SAF tree selected - mapped to D: contract");
+      }
+    } else {
+      snprintf(ui->notice, sizeof(ui->notice),
+               "SAF PICKER CANCELED - D: UNCHANGED");
+    }
+    pocketnt_ui_state_save(ui);
+    changed = true;
+  }
+  return changed;
 }
 
 void apply_ui_tap(android_app* app, State* st, int x, int y) {
@@ -423,6 +545,7 @@ void apply_ui_tap(android_app* app, State* st, int x, int y) {
     exit_ui(app, st);
     return;
   }
+  if (process_ui_requests(app, st)) changed = 1;
   if (changed) {
     if (pocketnt_ui_state_save(st->ui) != 0) {
       __android_log_print(ANDROID_LOG_WARN, "PocketNT",
@@ -468,10 +591,13 @@ int32_t handle_input(android_app* app, AInputEvent* event) {
     return 1;
   }
   if (type == AINPUT_EVENT_TYPE_KEY) {
-    if (AKeyEvent_getAction(event) != AKEY_EVENT_ACTION_DOWN) {
+    int32_t key = AKeyEvent_getKeyCode(event);
+    int32_t key_action = AKeyEvent_getAction(event);
+    pocketnt::input::gamepad_apply_android_key(
+        &st->gamepad, key, key_action == AKEY_EVENT_ACTION_DOWN ? 1 : 0);
+    if (key_action != AKEY_EVENT_ACTION_DOWN) {
       return st->ui_mode ? 1 : 0;
     }
-    int32_t key = AKeyEvent_getKeyCode(event);
     if (!st->ui_mode) {
       if (key == AKEYCODE_BACK || key == AKEYCODE_MENU ||
           key == AKEYCODE_DPAD_CENTER || key == AKEYCODE_ENTER) {
@@ -568,11 +694,23 @@ void handle_cmd(android_app* app, int32_t cmd) {
       if (st->ui_mode) {
         st->drawn = render_ui(app);
       } else {
-        if (!(st->caps.status == 0 && start_surface(app, st))) {
-          st->drawn = render_status(app);
+        int req = app->activity
+                      ? pocketnt_ui_android_requested_screen(app->activity)
+                      : -1;
+        st->smoke_mode =
+            app->activity
+                ? pocketnt_ui_android_requested_mode(app->activity) != 0
+                : false;
+        if (req >= 0) {
+          enter_ui(app, st, "intent", req);
+        } else if (!st->smoke_mode) {
+          enter_ui(app, st, "default", POCKETNT_UI_SCREEN_HOME);
+        } else {
+          if (!(st->caps.status == 0 && start_surface(app, st))) {
+            st->drawn = render_status(app);
+          }
+          log_device_report(st);
         }
-        log_device_report(st);
-        maybe_intent_ui(app, st);
       }
     }
   } else if (cmd == APP_CMD_TERM_WINDOW) {
@@ -647,12 +785,19 @@ void android_main(android_app* app) {
       if (source) source->process(app, source);
     } else if (ident == ALOOPER_POLL_TIMEOUT) {
       if (state.ui_mode && app->window) {
+        if (process_ui_requests(app, &state)) {
+          pocketnt_ui_state_save(state.ui);
+        }
         state.drawn = render_ui(app);
       } else if (state.ready && !state.drawn && app->window) {
         state.drawn = render_status(app);
       }
     } else if (ident != ALOOPER_POLL_WAKE) {
       usleep(10000);
+    }
+    if (state.ui_mode && state.ui && process_ui_requests(app, &state)) {
+      pocketnt_ui_state_save(state.ui);
+      if (app->window) state.drawn = render_ui(app);
     }
   }
   stop_surface(&state);

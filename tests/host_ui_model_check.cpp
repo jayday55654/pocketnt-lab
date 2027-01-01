@@ -323,6 +323,16 @@ void test_state_and_features(const char* tmp) {
   s.setup.autocheck = POCKETNT_AUTOCHECK_WIFI_DAILY;
   s.setup.channel = POCKETNT_CHANNEL_PREVIEW;
   s.setup.theme = POCKETNT_THEME_LIGHT;
+  const char* saf_uri =
+      "content://com.android.externalstorage.documents/tree/primary%3ADocuments";
+  CHECK(pocketnt_ui_saf_select_tree(&s, saf_uri) == 0 &&
+            s.saf_selected == 1 &&
+            std::strncmp(s.d_drive_label, "D:", 2) == 0,
+        "SAF tree selected as D:");
+  pocketnt_ui_set_display_scale(&s, 275);
+  CHECK(s.setup.display_scale_pct == 275 &&
+            pocketnt_ui_display_crisp_icons(275) == 1,
+        "scale 275 stored with crisp icons");
   CHECK(pocketnt_ui_state_save(&s) == 0, "state save");
 
   PocketntUiState loaded{};
@@ -343,6 +353,12 @@ void test_state_and_features(const char* tmp) {
             loaded.setup.channel == POCKETNT_CHANNEL_PREVIEW &&
             loaded.setup.theme == POCKETNT_THEME_LIGHT,
         "setup persisted");
+  CHECK(loaded.setup.display_scale_pct == 275,
+        "display scale persisted");
+  CHECK(loaded.saf_selected == 1 &&
+            std::strcmp(loaded.saf_tree_uri, saf_uri) == 0 &&
+            std::strncmp(loaded.d_drive_label, "D:", 2) == 0,
+        "SAF tree URI persisted and mapped to D:");
   CHECK(loaded.games[0].has_last_good == 1, "last good flag persisted");
 
   PocketntUiState corrupt{};
@@ -350,7 +366,9 @@ void test_state_and_features(const char* tmp) {
   write_file(cfg, "garbage-not-a-state\n");
   CHECK(pocketnt_ui_state_load(&corrupt) == -1, "corrupt state rejected");
   CHECK(corrupt.game_count == 0 &&
-            corrupt.setup.autocheck == POCKETNT_AUTOCHECK_LAUNCH,
+            corrupt.setup.autocheck == POCKETNT_AUTOCHECK_LAUNCH &&
+            corrupt.setup.display_scale_pct == 100 &&
+            corrupt.saf_selected == 0,
         "defaults kept after corrupt load");
 
   /* Crash recovery and safe mode. */
@@ -468,6 +486,8 @@ void test_state_and_features(const char* tmp) {
   write_file(crash_file, "line1\n\"quote\" \\ slash\n");
   std::snprintf(sc.last_crash_log_path, sizeof(sc.last_crash_log_path), "%s",
                 crash_file);
+  CHECK(pocketnt_ui_saf_select_tree(&sc, saf_uri) == 0,
+        "SAF selected before diagnostic export");
   CHECK(pocketnt_ui_export_diagnostics(&sc) == 0,
         "diagnostic bundle export ok");
   CHECK(file_exists(sc.last_export_path), "diagnostic bundle file exists");
@@ -545,6 +565,359 @@ int count_colors(const unsigned int* px, int count, unsigned int* first) {
   return n;
 }
 
+int layout_scale(int w, int h) {
+  int m = w < h ? w : h;
+  int s = m / 320;
+  if (s < 1) s = 1;
+  if (s > 3) s = 3;
+  return s;
+}
+
+bool tap_tab(PocketntUiState* s, int w, int h, int tab) {
+  int sc = layout_scale(w, h);
+  int pad = 4 * sc;
+  int tab_h = 28 * sc;
+  int top = s->device.status_bar_px;
+  if (top < 0) top = 0;
+  if (top > h / 4) top = h / 4;
+  int tw = (w - 2 * pad - 2 * sc) / 3;
+  int x = pad + tab * (tw + sc) + tw / 2;
+  int y = top + 2 * sc + tab_h / 2;
+  return pocketnt_ui_tap(s, w, h, x, y) == 1 && s->screen == tab;
+}
+
+bool tap_setup_button(PocketntUiState* s, int w, int h, int index) {
+  int sc = layout_scale(w, h);
+  int pad = 4 * sc, line = 9 * sc, bh = 26 * sc, gap = 2 * sc;
+  int tab_h = 28 * sc;
+  int top = s->device.status_bar_px;
+  int bottom = s->device.nav_bar_px;
+  if (top < 0) top = 0;
+  if (bottom < 0) bottom = 0;
+  if (top > h / 4) top = h / 4;
+  if (bottom > h / 4) bottom = h / 4;
+  int content_y = top + 2 * sc + tab_h + pad;
+  int content_bottom = h - bottom - pad;
+  if (content_bottom <= content_y) content_bottom = content_y + line;
+  int cw = w - 2 * pad, ch = content_bottom - content_y;
+  int cols = (cw / sc >= 520) ? 3 : 2;
+  int rows = (12 + cols - 1) / cols;
+  int col_w = (cw - gap * (cols - 1)) / cols;
+  int grid_h = rows * bh + (rows - 1) * gap;
+  int text_h = 20 * line + 4 * pad;
+  int grid_y = content_y + text_h + pad;
+  int bottom_limit = content_y + ch - (line + pad);
+  if (grid_y + grid_h > bottom_limit) grid_y = bottom_limit - grid_h;
+  if (grid_y < content_y) grid_y = content_y;
+  int col = index % cols, row = index / cols;
+  int x = pad + col * (col_w + gap) + col_w / 2;
+  int y = grid_y + row * (bh + gap) + bh / 2;
+  return pocketnt_ui_tap(s, w, h, x, y) == 1;
+}
+
+void test_live_controls_and_policy(const char* tmp) {
+  char sub[512];
+  std::snprintf(sub, sizeof(sub), "%s/policy", tmp);
+  mkdir(sub, 0755);
+  PocketntUiState s{};
+  pocketnt_ui_state_init(&s, sub);
+  s.device = make_device(8192, "mali", 16384, 1, 0, 0);
+  CHECK(s.screen == POCKETNT_UI_SCREEN_HOME && s.smoke_mode == 0,
+        "normal launch defaults to Home (not smoke)");
+
+  /* Live checks: missing bundle, then bundle, runtime, prefix. */
+  pocketnt_ui_refresh_live_checks(&s);
+  CHECK(s.live.checked == 1, "live checks ran");
+  CHECK(s.live.storage_known == 1 && s.live.storage_total_mb > 0,
+        "live storage check real");
+  CHECK(s.live.m3_bundle_present == 0 &&
+            s.live.m3_runtime_present == 0 &&
+            s.live.m3_prefix_present == 0,
+        "live M3 presence all missing");
+  CHECK(std::strstr(s.live.m3_status, "M3 BUNDLE MISSING") != nullptr,
+        "live status reports missing M3 bundle");
+  char cmd[1600];
+  std::snprintf(cmd, sizeof(cmd),
+                "mkdir -p '%s/m3-bundle' && printf x > "
+                "'%s/m3-bundle/proton-11.0-3-arm64ec.wcp'",
+                sub, sub);
+  CHECK(std::system(cmd) == 0, "stage synthetic bundle marker");
+  pocketnt_ui_refresh_live_checks(&s);
+  CHECK(s.live.m3_bundle_present == 1 && s.live.m3_runtime_present == 0,
+        "live checks detect bundle present, runtime missing");
+  CHECK(std::strstr(s.live.m3_status, "RUNTIME MISSING") != nullptr,
+        "status tells user to run M3 bootstrap");
+  std::snprintf(cmd, sizeof(cmd), "mkdir -p '%s/m3/runtime'", sub);
+  CHECK(std::system(cmd) == 0, "create synthetic runtime dir");
+  pocketnt_ui_refresh_live_checks(&s);
+  CHECK(s.live.m3_runtime_present == 1 && s.live.m3_prefix_present == 0 &&
+            std::strstr(s.live.m3_status, "PREFIX/REG MISSING") != nullptr,
+        "live checks detect missing prefix/reg");
+  std::snprintf(cmd, sizeof(cmd),
+                "mkdir -p '%s/m3/prefix' && printf x > "
+                "'%s/m3/prefix/m3-box64-wow64.reg'",
+                sub, sub);
+  CHECK(std::system(cmd) == 0, "create synthetic prefix reg");
+  pocketnt_ui_refresh_live_checks(&s);
+  CHECK(s.live.m3_bundle_present == 1 && s.live.m3_runtime_present == 1 &&
+            s.live.m3_prefix_present == 1,
+        "live checks detect bundle+runtime+prefix");
+  CHECK(std::strstr(s.live.m3_status,
+                    "LAUNCH BLOCKED UNTIL REAL ARM64 PHONE RUN") !=
+            nullptr,
+        "live status keeps M3 blocked on hardware proof");
+
+  /* Missing data dir storage is reported unavailable, never faked. */
+  PocketntUiState nodir{};
+  char missing_dir[512];
+  std::snprintf(missing_dir, sizeof(missing_dir), "%s/does-not-exist", sub);
+  pocketnt_ui_state_init(&nodir, missing_dir);
+  pocketnt_ui_refresh_live_checks(&nodir);
+  CHECK(nodir.live.checked == 1 && nodir.live.storage_known == 0 &&
+            nodir.live.m3_bundle_present == 0,
+        "missing data dir leaves storage unknown and bundle missing");
+
+  /* Display scale clamp 100..350 and crisp vector threshold >250. */
+  pocketnt_ui_set_display_scale(&s, 20);
+  CHECK(s.setup.display_scale_pct == 100, "scale clamps low to 100");
+  pocketnt_ui_set_display_scale(&s, 999);
+  CHECK(s.setup.display_scale_pct == 350, "scale clamps high to 350");
+  pocketnt_ui_set_display_scale(&s, 250);
+  CHECK(s.setup.display_scale_pct == 250 &&
+            pocketnt_ui_display_crisp_icons(250) == 0,
+        "scale 250 not crisp");
+  CHECK(pocketnt_ui_display_crisp_icons(251) == 1 &&
+            pocketnt_ui_display_crisp_icons(350) == 1 &&
+            pocketnt_ui_display_crisp_icons(400) == 1,
+        "scale >250 selects crisp icons");
+  CHECK(pocketnt_ui_display_crisp_icons(50) == 0, "crisp uses clamped scale");
+
+  /* Window flags: dark menu bar, transparent surface, crisp icons. */
+  s.setup.theme = POCKETNT_THEME_DARK;
+  pocketnt_ui_set_display_scale(&s, 200);
+  unsigned int wf = pocketnt_ui_window_flags(&s);
+  CHECK((wf & POCKETNT_UI_WINDOW_DARK_MENU_BAR) != 0 &&
+            (wf & POCKETNT_UI_WINDOW_TRANSPARENT_SURFACE) != 0 &&
+            (wf & POCKETNT_UI_WINDOW_CRISP_ICONS) == 0,
+        "dark theme window flags at 200%");
+  s.setup.theme = POCKETNT_THEME_LIGHT;
+  wf = pocketnt_ui_window_flags(&s);
+  CHECK((wf & POCKETNT_UI_WINDOW_DARK_MENU_BAR) == 0 &&
+            (wf & POCKETNT_UI_WINDOW_TRANSPARENT_SURFACE) != 0,
+        "light theme clears dark menu bar but keeps transparent surface");
+  pocketnt_ui_set_display_scale(&s, 275);
+  wf = pocketnt_ui_window_flags(&s);
+  CHECK((wf & POCKETNT_UI_WINDOW_CRISP_ICONS) != 0,
+        "window flags request crisp icons above 250%");
+  CHECK(pocketnt_ui_window_flags(nullptr) == 0, "null window flags safe");
+
+  /* CJK font fallback metadata. */
+  const PocketntUiCjkFallback* cjk = pocketnt_ui_cjk_fallback();
+  CHECK(cjk != nullptr && cjk->primary_font && cjk->fallback_chain &&
+            cjk->coverage && cjk->rendering_note,
+        "CJK fallback metadata present");
+  CHECK(cjk && std::strstr(cjk->fallback_chain, "Noto Sans CJK") != nullptr &&
+            std::strstr(cjk->fallback_chain, "DroidSansFallbackFull") !=
+                nullptr,
+        "CJK fallback chain lists system fonts");
+  CHECK(cjk && std::strstr(cjk->primary_font, "DejaVu") != nullptr &&
+            std::strstr(cjk->rendering_note, "?") != nullptr &&
+            std::strstr(cjk->rendering_note, "never silently") != nullptr,
+        "CJK rendering notes visible placeholder, no silent drop");
+
+  /* SAF tree URI contract: content:// external-storage primary only. */
+  const char* valid_saf =
+      "content://com.android.externalstorage.documents/tree/primary%3ADocuments";
+  CHECK(pocketnt_ui_saf_validate_tree_uri(valid_saf) == 1,
+        "valid SAF tree URI accepted");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/primary:") ==
+            1,
+        "whole primary volume SAF URI accepted");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/primary%3aDocs") ==
+            1,
+        "lowercase SAF encoding accepted");
+  CHECK(pocketnt_ui_saf_validate_tree_uri("/sdcard/Documents") == 0,
+        "raw /sdcard path rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri("file:///sdcard/x") == 0,
+        "file:// URI rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://evil.provider/tree/primary%3ADocuments") == 0,
+        "non-external-storage authority rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/1234%3Afoo") ==
+            0,
+        "non-primary volume rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/primary%3A..") ==
+            0,
+        "traversal SAF URI rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/primary%3ADocs%20x") ==
+            1,
+        "encoded space in SAF doc id accepted");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(
+            "content://com.android.externalstorage.documents/tree/primary%3ADocs x") ==
+            0,
+        "literal space SAF URI rejected");
+  CHECK(pocketnt_ui_saf_validate_tree_uri(nullptr) == 0 &&
+            pocketnt_ui_saf_validate_tree_uri("") == 0,
+        "empty/null SAF URI rejected");
+  PocketntUiState saf{};
+  pocketnt_ui_state_init(&saf, sub);
+  CHECK(pocketnt_ui_saf_select_tree(&saf, "/sdcard/x") == -1 &&
+            saf.saf_selected == 0,
+        "invalid SAF selection rejected");
+  CHECK(pocketnt_ui_saf_select_tree(&saf, valid_saf) == 0 &&
+            saf.saf_selected == 1 &&
+            std::strcmp(saf.saf_tree_uri, valid_saf) == 0 &&
+            std::strstr(saf.d_drive_label, "PHONE STORAGE") != nullptr &&
+            std::strstr(saf.notice, "EXPOSED AS D:") != nullptr,
+        "SAF selection maps phone storage to D:");
+  CHECK(pocketnt_ui_saf_select_tree(&saf, "content://bad/x") == -1 &&
+            saf.saf_selected == 1 &&
+            std::strcmp(saf.saf_tree_uri, valid_saf) == 0,
+        "invalid SAF selection keeps previous grant");
+
+  /* Setup live-check and request buttons on portrait 720x1280. */
+  s.screen = POCKETNT_UI_SCREEN_SETUP;
+  s.setup.theme = POCKETNT_THEME_DARK;
+  pocketnt_ui_set_display_scale(&s, 100);
+  s.setup.autocheck = POCKETNT_AUTOCHECK_LAUNCH;
+  s.setup.channel = POCKETNT_CHANNEL_STABLE;
+  s.notice[0] = '\0';
+  CHECK(tap_setup_button(&s, 720, 1280, 0) &&
+            s.setup.autocheck == POCKETNT_AUTOCHECK_WIFI_DAILY,
+        "setup button 0 cycles auto-check");
+  CHECK(tap_setup_button(&s, 720, 1280, 1) &&
+            s.setup.channel == POCKETNT_CHANNEL_PREVIEW,
+        "setup button 1 cycles channel");
+  CHECK(tap_setup_button(&s, 720, 1280, 2) &&
+            s.setup.theme == POCKETNT_THEME_LIGHT,
+        "setup button 2 cycles theme");
+  CHECK(tap_setup_button(&s, 720, 1280, 3) &&
+            s.setup.display_scale_pct == 125 &&
+            std::strstr(s.notice, "DISPLAY SCALE: 125%") != nullptr,
+        "setup button 3 cycles display scale");
+  CHECK(tap_setup_button(&s, 720, 1280, 4) &&
+            std::strstr(s.notice, "LIVE CHECKS:") != nullptr &&
+            std::strstr(s.notice, "LAUNCH BLOCKED") != nullptr,
+        "setup button 4 re-checks live state");
+  CHECK(tap_setup_button(&s, 720, 1280, 5) && s.m3_bootstrap_request == 1 &&
+            std::strstr(s.notice, "M3 BOOTSTRAP REQUESTED") != nullptr,
+        "setup button 5 requests M3 bootstrap when bundle exists");
+  s.m3_bootstrap_request = 0;
+  CHECK(tap_setup_button(&s, 720, 1280, 6) && s.m3_launch_request == 1 &&
+            std::strstr(s.notice, "LAUNCH PLAN REQUESTED") != nullptr,
+        "setup button 6 requests M3 launch contract");
+  s.m3_launch_request = 0;
+  CHECK(tap_setup_button(&s, 720, 1280, 7) && s.saf_picker_request == 1 &&
+            std::strstr(s.notice, "SAF FOLDER PICKER REQUESTED") != nullptr,
+        "setup button 7 requests SAF folder picker");
+  s.saf_picker_request = 0;
+  CHECK(tap_setup_button(&s, 720, 1280, 8) &&
+            std::strstr(s.notice, "GET PROGRAMS: 5 OFFICIAL URLS") !=
+                nullptr,
+        "setup button 8 shows curated Get programs metadata");
+  CHECK(tap_setup_button(&s, 720, 1280, 9) && s.own_window_request == 1 &&
+            std::strstr(s.notice, "WINDOW OF ITS OWN") != nullptr,
+        "setup button 9 requests separate task card");
+  s.own_window_request = 0;
+  CHECK(tap_setup_button(&s, 720, 1280, 10) &&
+            s.pin_shortcut_request == 1 &&
+            std::strstr(s.notice, "ADD TO HOME SCREEN") != nullptr,
+        "setup button 10 requests pinned shortcut");
+  s.pin_shortcut_request = 0;
+  CHECK(tap_setup_button(&s, 720, 1280, 11), "setup button 11 export");
+
+  /* M3 bootstrap button is a no-op request when bundle is missing. */
+  PocketntUiState nob{};
+  pocketnt_ui_state_init(&nob, missing_dir);
+  nob.screen = POCKETNT_UI_SCREEN_SETUP;
+  pocketnt_ui_refresh_live_checks(&nob);
+  CHECK(tap_setup_button(&nob, 720, 1280, 5) &&
+            nob.m3_bootstrap_request == 0 &&
+            std::strstr(nob.notice, "M3 BUNDLE MISSING") != nullptr,
+        "setup bootstrap disabled when bundle missing");
+
+  /* Home Add button now requests SAF picker instead of a stale notice. */
+  PocketntUiState home{};
+  pocketnt_ui_state_init(&home, sub);
+  home.screen = POCKETNT_UI_SCREEN_HOME;
+  int sc = layout_scale(720, 1280);
+  int pad = 4 * sc, line = 9 * sc, bh = 26 * sc, tab_h = 28 * sc;
+  int add_y = 2 * sc + tab_h + pad + 2 * line + pad + bh / 2;
+  CHECK(pocketnt_ui_tap(&home, 720, 1280, 360, add_y) == 1 &&
+            home.saf_picker_request == 1,
+        "Home add button requests SAF picker");
+  home.saf_picker_request = 0;
+  home.screen = POCKETNT_UI_SCREEN_DESKTOP;
+  home.explorer_open = 1;
+  pocketnt_ui_refresh_explorer(&home);
+  unsigned int* px =
+      static_cast<unsigned int*>(std::calloc(720u * 1280u, sizeof(unsigned int)));
+  PocketntUiCanvas cv{720, 1280, px};
+  CHECK(pocketnt_ui_render(&home, &cv) == 0, "explorer with D: renders");
+  unsigned int first = 0;
+  CHECK(count_colors(px, 720 * 1280, &first) >= 6,
+        "explorer with D: renders colors");
+  free(px);
+
+  /* Insets: layout shifts below status bar and above nav bar. */
+  s.device.status_bar_px = 72;
+  s.device.nav_bar_px = 48;
+  s.screen = POCKETNT_UI_SCREEN_HOME;
+  CHECK(tap_tab(&s, 1080, 2400, POCKETNT_UI_SCREEN_SETUP),
+        "inset-aware Setup tab hit");
+  CHECK(tap_setup_button(&s, 1080, 2400, 4),
+        "inset-aware Setup button hit");
+  unsigned int* big =
+      static_cast<unsigned int*>(std::calloc(1080u * 2400u, sizeof(unsigned int)));
+  PocketntUiCanvas big_cv{1080, 2400, big};
+  const int screens[3] = {POCKETNT_UI_SCREEN_HOME,
+                          POCKETNT_UI_SCREEN_SETUP,
+                          POCKETNT_UI_SCREEN_DESKTOP};
+  for (int i = 0; i < 3; ++i) {
+    s.screen = screens[i];
+    CHECK(pocketnt_ui_render(&s, &big_cv) == 0, "inset 1080p screen renders");
+    CHECK(count_colors(big, 1080 * 2400, &first) >= 6,
+          "inset 1080p screen has colors");
+  }
+  free(big);
+  int lw = 1280, lh = 720;
+  unsigned int* land = static_cast<unsigned int*>(
+      std::calloc(static_cast<size_t>(lw) * lh, sizeof(unsigned int)));
+  PocketntUiCanvas land_cv{lw, lh, land};
+  s.screen = POCKETNT_UI_SCREEN_SETUP;
+  CHECK(pocketnt_ui_render(&s, &land_cv) == 0, "landscape 720p setup renders");
+  CHECK(count_colors(land, lw * lh, &first) >= 6,
+        "landscape 720p setup has colors");
+  CHECK(tap_setup_button(&s, lw, lh, 11),
+        "landscape 3-column Setup button hit");
+  s.screen = POCKETNT_UI_SCREEN_DESKTOP;
+  s.device.status_bar_px = 24;
+  s.device.nav_bar_px = 24;
+  CHECK(pocketnt_ui_render(&s, &land_cv) == 0,
+        "desktop with insets renders");
+  free(land);
+  int sw = 480, sh = 800;
+  unsigned int* smallp = static_cast<unsigned int*>(
+      std::calloc(static_cast<size_t>(sw) * sh, sizeof(unsigned int)));
+  PocketntUiCanvas small_cv{sw, sh, smallp};
+  s.screen = POCKETNT_UI_SCREEN_SETUP;
+  s.device.status_bar_px = 24;
+  s.device.nav_bar_px = 24;
+  CHECK(pocketnt_ui_render(&s, &small_cv) == 0, "480x800 setup renders");
+  CHECK(count_colors(smallp, sw * sh, &first) >= 6,
+        "480x800 setup has colors");
+  CHECK(tap_setup_button(&s, sw, sh, 9),
+        "480x800 Setup button hit");
+  free(smallp);
+  s.device.status_bar_px = 0;
+  s.device.nav_bar_px = 0;
+}
+
 void test_render_and_tap(const char* tmp) {
   PocketntUiState s{};
   pocketnt_ui_state_init(&s, tmp);
@@ -561,47 +934,46 @@ void test_render_and_tap(const char* tmp) {
   CHECK(px[0] != 0, "home background drawn");
 
   /* Tabs: tap SETUP and DESKTOP using the layout formula. */
-  int sc = 2, pad = 4, tab_h = 56, tw = (w - 2 * pad - 4) / 3;
-  CHECK(pocketnt_ui_tap(&s, w, h, pad + tw + tw / 2, 2 + tab_h / 2) == 1 &&
-            s.screen == POCKETNT_UI_SCREEN_SETUP,
+  int sc = layout_scale(w, h);
+  int pad = 4 * sc, line = 9 * sc, bh = 26 * sc, gap = 2 * sc;
+  int tab_h = 28 * sc, tw = (w - 2 * pad - 2 * sc) / 3;
+  CHECK(tap_tab(&s, w, h, POCKETNT_UI_SCREEN_SETUP),
         "tap SETUP tab switches screen");
   CHECK(pocketnt_ui_render(&s, &cv) == 0, "setup render ok");
   CHECK(count_colors(px, w * h, &first) >= 6, "setup renders multiple colors");
   int sy = s.setup.autocheck;
-  /* First setup button is below the header block. */
-  int line = 18, bh = 52;
-  int by = 2 * pad + 28 * sc + pad; /* content.y */
-  by += line + pad + line + 7 * line + pad + 2 * line + pad + bh / 2;
-  CHECK(pocketnt_ui_tap(&s, w, h, w / 2, by) == 1 &&
+  CHECK(tap_setup_button(&s, w, h, 0) &&
             s.setup.autocheck == (sy + 1) % 3,
         "tap setup auto-check cycles");
-  CHECK(pocketnt_ui_tap(&s, w, h, pad + 2 * (tw + sc) + tw / 2, 2 + tab_h / 2) ==
-            1 && s.screen == POCKETNT_UI_SCREEN_DESKTOP,
+  CHECK(tap_tab(&s, w, h, POCKETNT_UI_SCREEN_DESKTOP),
         "tap DESKTOP tab switches screen");
   CHECK(pocketnt_ui_render(&s, &cv) == 0, "desktop render ok");
   CHECK(count_colors(px, w * h, &first) >= 6, "desktop renders multiple colors");
 
   /* Desktop start button toggles the start menu. */
   int tb_h = 28 * sc;
-  int taskbar_x = pad, taskbar_y = h - tb_h - 2 * sc;
-  int start_x = taskbar_x + pad, start_y = taskbar_y + (tb_h - bh) / 2;
+  int taskbar_y = h - tb_h - 2 * sc;
+  int taskbar_x = pad;
+  int start_x = taskbar_x + pad;
+  int start_y = taskbar_y + (tb_h - bh) / 2;
   CHECK(pocketnt_ui_tap(&s, w, h, start_x + 10, start_y + bh / 2) == 1 &&
             s.start_menu_open == 1,
         "tap START opens start menu");
   CHECK(pocketnt_ui_render(&s, &cv) == 0, "start menu render ok");
 
   /* Start menu item 2: File Explorer. */
-  int menu_h = line + 2 * pad + 6 * (bh + 4);
-  int menu_y = taskbar_y - 4 - menu_h;
-  if (menu_y < 2 * pad + 28 * sc + pad) menu_y = 2 * pad + 28 * sc + pad;
-  int mi_y = menu_y + line + pad + 2 * (bh + 4) + bh / 2;
+  int menu_h = line + 2 * pad + 6 * (bh + gap);
+  int menu_y = taskbar_y - gap - menu_h;
+  int content_y = 2 * sc + tab_h + pad;
+  if (menu_y < content_y) menu_y = content_y;
+  int mi_y = menu_y + line + pad + 2 * (bh + gap) + bh / 2;
   CHECK(pocketnt_ui_tap(&s, w, h, w / 2, mi_y) == 1 && s.explorer_open == 1 &&
             s.start_menu_open == 0,
         "start menu opens File Explorer");
   CHECK(pocketnt_ui_render(&s, &cv) == 0, "explorer render ok");
   /* Close explorer. */
-  int desk_y = 2 * sc + 28 * sc + pad;
-  int desk_h = taskbar_y - 4 - desk_y;
+  int desk_y = content_y;
+  int desk_h = taskbar_y - gap - desk_y;
   int close_y = desk_y + desk_h - bh - pad + bh / 2;
   CHECK(pocketnt_ui_tap(&s, w, h, w / 2, close_y) == 1 && s.explorer_open == 0,
         "tap closes explorer");
@@ -661,6 +1033,7 @@ int main(int argc, char** argv) {
   CHECK(tmp != nullptr, "temp dir created");
   if (tmp) {
     test_state_and_features(tmp);
+    test_live_controls_and_policy(tmp);
     test_render_and_tap(tmp);
     char cleanup[256];
     std::snprintf(cleanup, sizeof(cleanup), "rm -rf '%s'", tmp);

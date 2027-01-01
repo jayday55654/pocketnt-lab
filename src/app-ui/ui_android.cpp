@@ -5,7 +5,9 @@
 #include <sys/sysinfo.h>
 #include <time.h>
 
+#include <cstdio>
 #include <cstring>
+#include <mutex>
 
 namespace {
 
@@ -55,6 +57,30 @@ int has_transport(JNIEnv* env, jobject caps, jmethodID has, jint transport) {
     return 0;
   }
   return value ? 1 : 0;
+}
+
+std::mutex g_saf_mutex;
+char g_saf_uri[POCKETNT_UI_URI_MAX];
+int g_saf_pending = 0;
+
+void call_void_noargs(ANativeActivity* activity, const char* name,
+                      const char* sig) {
+  if (!activity || !activity->clazz) return;
+  bool attached = false;
+  JNIEnv* env = get_env(activity, &attached);
+  if (!env) return;
+  if (env->PushLocalFrame(16) == 0) {
+    jobject act = activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    jmethodID mid = cls ? env->GetMethodID(cls, name, sig) : nullptr;
+    if (mid) {
+      env->CallVoidMethod(act, mid);
+    }
+    clear_exc(env);
+    if (cls) env->DeleteLocalRef(cls);
+    env->PopLocalFrame(nullptr);
+  }
+  if (attached) activity->vm->DetachCurrentThread();
 }
 
 }  // namespace
@@ -182,6 +208,157 @@ extern "C" void pocketnt_ui_android_fill_runtime(ANativeActivity* activity,
     env->PopLocalFrame(nullptr);
   }
   if (attached) activity->vm->DetachCurrentThread();
+}
+
+extern "C" int pocketnt_ui_android_requested_mode(
+    ANativeActivity* activity) {
+  if (!activity || !activity->clazz) return 0;
+  bool attached = false;
+  JNIEnv* env = get_env(activity, &attached);
+  if (!env) return 0;
+  int smoke = 0;
+  if (env->PushLocalFrame(24) == 0) {
+    jobject act = activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    jmethodID get_intent =
+        cls ? env->GetMethodID(cls, "getIntent", "()Landroid/content/Intent;")
+            : nullptr;
+    jobject intent =
+        get_intent ? env->CallObjectMethod(act, get_intent) : nullptr;
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      intent = nullptr;
+    }
+    if (intent) {
+      jclass icls = env->GetObjectClass(intent);
+      jmethodID get_extra =
+          icls ? env->GetMethodID(icls, "getStringExtra",
+                                  "(Ljava/lang/String;)Ljava/lang/String;")
+               : nullptr;
+      jstring key = get_extra ? env->NewStringUTF("mode") : nullptr;
+      jstring val = (key && get_extra)
+                        ? static_cast<jstring>(
+                              env->CallObjectMethod(intent, get_extra, key))
+                        : nullptr;
+      if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        val = nullptr;
+      }
+      if (val) {
+        const char* text = env->GetStringUTFChars(val, nullptr);
+        if (text) {
+          if (std::strcmp(text, "smoke") == 0) smoke = 1;
+          env->ReleaseStringUTFChars(val, text);
+        }
+      }
+      if (key) env->DeleteLocalRef(key);
+    }
+    env->PopLocalFrame(nullptr);
+  }
+  if (attached) activity->vm->DetachCurrentThread();
+  return smoke;
+}
+
+extern "C" void pocketnt_ui_android_fill_insets(ANativeActivity* activity,
+                                              PocketntUiDevice* device) {
+  if (!device) return;
+  if (!activity || !activity->clazz) return;
+  bool attached = false;
+  JNIEnv* env = get_env(activity, &attached);
+  if (!env) return;
+  if (env->PushLocalFrame(16) == 0) {
+    jobject act = activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    if (cls) {
+      jmethodID top = env->GetMethodID(cls, "getStatusBarInsetPx", "()I");
+      if (top) {
+        jint v = env->CallIntMethod(act, top);
+        if (!env->ExceptionCheck() && v >= 0) {
+          device->status_bar_px = static_cast<int>(v);
+        }
+        clear_exc(env);
+      }
+      jmethodID bottom = env->GetMethodID(cls, "getNavBarInsetPx", "()I");
+      if (bottom) {
+        jint v = env->CallIntMethod(act, bottom);
+        if (!env->ExceptionCheck() && v >= 0) {
+          device->nav_bar_px = static_cast<int>(v);
+        }
+        clear_exc(env);
+      }
+      env->DeleteLocalRef(cls);
+    }
+    env->PopLocalFrame(nullptr);
+  }
+  if (attached) activity->vm->DetachCurrentThread();
+}
+
+extern "C" void pocketnt_ui_android_apply_window_flags(
+    ANativeActivity* activity, unsigned int flags) {
+  if (!activity || !activity->clazz) return;
+  bool attached = false;
+  JNIEnv* env = get_env(activity, &attached);
+  if (!env) return;
+  if (env->PushLocalFrame(16) == 0) {
+    jobject act = activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    jmethodID mid =
+        cls ? env->GetMethodID(cls, "applyWindowFlags", "(ZZZ)V") : nullptr;
+    if (mid) {
+      env->CallVoidMethod(
+          act, mid,
+          (flags & POCKETNT_UI_WINDOW_DARK_MENU_BAR) ? JNI_TRUE : JNI_FALSE,
+          (flags & POCKETNT_UI_WINDOW_TRANSPARENT_SURFACE) ? JNI_TRUE
+                                                           : JNI_FALSE,
+          (flags & POCKETNT_UI_WINDOW_CRISP_ICONS) ? JNI_TRUE : JNI_FALSE);
+    }
+    clear_exc(env);
+    if (cls) env->DeleteLocalRef(cls);
+    env->PopLocalFrame(nullptr);
+  }
+  if (attached) activity->vm->DetachCurrentThread();
+}
+
+extern "C" void pocketnt_ui_android_start_saf_picker(
+    ANativeActivity* activity) {
+  call_void_noargs(activity, "startSafFolderPicker", "()V");
+}
+
+extern "C" void pocketnt_ui_android_request_own_window(
+    ANativeActivity* activity) {
+  call_void_noargs(activity, "requestOwnWindow", "()V");
+}
+
+extern "C" void pocketnt_ui_android_request_pin_shortcut(
+    ANativeActivity* activity) {
+  call_void_noargs(activity, "requestPinShortcut", "()V");
+}
+
+extern "C" int pocketnt_ui_android_take_saf_result(char* out_uri, int cap) {
+  if (!out_uri || cap <= 0) return 0;
+  std::lock_guard<std::mutex> lock(g_saf_mutex);
+  if (!g_saf_pending) return 0;
+  std::snprintf(out_uri, static_cast<size_t>(cap), "%s", g_saf_uri);
+  g_saf_pending = 0;
+  return 1;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_pocketnt_lab_PocketntActivity_nativeSafTreeResult(JNIEnv* env,
+                                                            jclass,
+                                                            jstring juri) {
+  char tmp[POCKETNT_UI_URI_MAX];
+  tmp[0] = '\0';
+  if (env && juri) {
+    const char* text = env->GetStringUTFChars(juri, nullptr);
+    if (text) {
+      std::snprintf(tmp, sizeof(tmp), "%s", text);
+      env->ReleaseStringUTFChars(juri, text);
+    }
+  }
+  std::lock_guard<std::mutex> lock(g_saf_mutex);
+  std::snprintf(g_saf_uri, sizeof(g_saf_uri), "%s", tmp);
+  g_saf_pending = 1;
 }
 
 extern "C" int pocketnt_ui_android_requested_screen(

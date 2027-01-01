@@ -244,7 +244,7 @@ launch_default_view() {
     sleep 1
   done
   adb logcat -c >/dev/null 2>&1 || true
-  adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke >/dev/null 2>&1 || true
   for _ in $(seq 1 30); do
     surface_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'surface: PASS provider=' | tail -n 1 || true)"
     [ -n "$surface_line" ] && break
@@ -342,7 +342,7 @@ run_ui_intent_screen() {
   done
   adb logcat -c >/dev/null 2>&1 || true
   rm -f "$out_png"
-  adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity --es screen "$name" >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
   if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
     ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
     dump_ui_diag "$label start"
@@ -408,7 +408,7 @@ adb shell wm dismiss-keyguard || true
 adb shell input keyevent 82 || true
 adb shell settings put global hide_error_dialogs 1 || true
 adb logcat -c
-adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
+adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
 for i in $(seq 1 30); do
   status="$(adb logcat -d -s PocketNT:I | grep -E "$PATTERN" | tail -n 1 || true)"
   [ -n "$status" ] && break
@@ -503,7 +503,7 @@ for attempt in $(seq 1 15); do
   if echo "$focus" | grep -q "Application Not Responding"; then
     echo "ANR dialog in front; closing launcher dialog"
     adb shell am force-stop com.google.android.apps.nexuslauncher || true
-    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
   fi
   sleep 2
   adb exec-out screencap > "$SCREEN"
@@ -542,10 +542,10 @@ for attempt in 1 2 3; do
   if echo "$focus" | grep -q "Application Not Responding"; then
     echo "ANR dialog in front during alive check; recovering (attempt $attempt)"
     adb shell am force-stop com.google.android.apps.nexuslauncher || true
-    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
   elif [ -n "$pid" ]; then
     echo "app not focused during alive check; bringing it back (attempt $attempt)"
-    adb shell am start -n com.pocketnt.lab/android.app.NativeActivity > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
   else
     break
   fi
@@ -571,7 +571,7 @@ if [ "$alive_result" != "PASS" ]; then
     adb shell svc power stayon true || true
     adb shell wm dismiss-keyguard || true
     adb logcat -c || true
-    adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity || true
+    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
     surface_line=""
     for i in $(seq 1 30); do
       surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"

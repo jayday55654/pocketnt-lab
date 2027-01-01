@@ -30,7 +30,7 @@ overrides. The release app uses app-private storage paths only.
 | `VK_KHR_external_memory_fd` | Reported as `extmem_fd`. Required only for cross-process sharing. |
 | `VK_EXT_external_memory_dma_buf` | Reported as `dmabuf`. `cross_process` requires fd + dma_buf. Not required for single-process rendering. |
 | `VK_EXT_graphics_pipeline_library` | Reported as `gpl`, including the feature bit. Not enabled in any pipeline yet (Milestone 4). |
-| BCn texture support | Reported as `bcn` from `textureCompressionBC`. A standalone host-tested software BCn decoder exists for BC1-BC5 (`src/m4/bcn_decode.*`); BC6H/BC7 are not implemented. Not wired into DXVK or the app yet (Milestone 4). |
+| BCn texture support | Reported as `bcn` from `textureCompressionBC`. A standalone host-tested software BCn decoder exists for BC1-BC7 (`src/m4/bcn_decode.*`, BC6H/BC7 included); GPU/compat metadata (`src/m4/gpu_compat.*`) exposes the adapter/vendor/driver, 32-bit DxDiag-style VRAM tier, older-Vulkan fallback flags, and 256-color/D3D8/D3D9 flags (zero-copy presentation, D3D9 frame pacing) wired to BCn selection and the memory-budget helper. Not wired into DXVK or the app render path yet (Milestone 4). |
 | Persistent shader cache | Standalone host-tested path/hash helper (`src/m4/shader_cache.*`): app-private `<data>/shader-cache/v<format>/<gpu-key16>/<pipeline-sha256>.bin`, version-keyed by driver/GPU. Not wired into rendering yet (Milestone 4). |
 | RAM/VRAM cap heuristic | Standalone host-tested heuristic (`src/m4/mem_budget.*`): guest cap 2 GB on 6 GB RAM to 7 GB on 16 GB, VRAM cap 1.5-4 GB, shader cache cap 192-512 MB, reduced by low available RAM. Not wired into rendering yet (Milestone 4). |
 | 16 KB ELF check | Every custom ICD and Turnip driver must be ELF64 with all `PT_LOAD` aligned to 16 KB. Vendor HALs must meet the host page size. |
@@ -47,8 +47,10 @@ overrides. The release app uses app-private storage paths only.
   only, `/sdcard` and `/storage` rejection, 4 KB vs. 16 KB ELF alignment,
   corrupt file and corrupt Turnip ZIP rejection, CPU gate decisions (pass,
   missing FEAT_FP, missing FEAT_CRC32, both missing, non-arm64 `n/a`), the
-  JSON device report schema, M3 bootstrap staging/safety, software BCn decode
-  BC1-BC5, RAM/VRAM budget tiers, and shader cache path/hash helpers.
+  JSON device report schema, M3 bootstrap staging/safety, non-executing M3
+  launch contract, software BCn decode BC1-BC7, GPU/compat metadata,
+  gamepad/trackpad input normalization, Get programs manifest/state machine,
+  RAM/VRAM budget tiers, and shader cache path/hash helpers.
 - Emulator CI (`emulator`, `emulator-16k`): SwiftShader software Vulkan on
   Android 35 `x86_64` with 4 KB and 16 KB pages. Covers the status line, the
   on-screen `VK_KHR_android_surface` swapchain triangle (logcat line and screen
@@ -73,7 +75,9 @@ This device has not been tested. Use this list for the first real-device run.
    ```sh
    adb install -r build/apk/pocketnt-lab-debug.apk
    adb logcat -c
-   adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity
+   adb shell am start -W -n com.pocketnt.lab/.PocketntActivity
+   # CI smoke mode (Vulkan triangle + JSON report):
+   adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
    adb logcat -d -s PocketNT:I
    ```
 
@@ -95,10 +99,11 @@ This device has not been tested. Use this list for the first real-device run.
    - Record `driver`, `device`, `device_id`, `driver_id`, `api`, `bcn`,
      `extmem_fd`, `dmabuf`, `gpl`, `cross_process`, `software`.
 
-4. Check the screen: the app must show the Vulkan triangle (red top vertex,
-   green bottom-right, blue-cyan bottom-left on a dark background). If the screen
-   shows text instead (`NO USABLE VULKAN GPU` or the status lines), the
-   swapchain path failed; record the `surface: FAIL` line.
+4. Check the screen: a normal launch opens the Home screen. Launch with
+   `--es mode smoke` (or `--es screen ui`) to check the Vulkan triangle (red top
+   vertex, green bottom-right, blue-cyan bottom-left on a dark background). If
+   the screen shows text instead (`NO USABLE VULKAN GPU` or the status lines),
+   the swapchain path failed; record the `surface: FAIL` line.
 
 5. Pull the JSON device report from the phone:
 
@@ -154,8 +159,9 @@ This device has not been tested. Use this list for the first real-device run.
    triangle lines. If a run fails, save `adb logcat -d` and run
    `scripts/parse-game-crash.sh <log>`.
 
-Standalone host-tested M4 helpers (software BCn decode BC1-BC5, RAM/VRAM
-budget heuristic, persistent shader cache path/hash) exist in `src/m4/` but
-are not wired into the app, DXVK, or this APK yet. GPL pipeline use, DXVK,
-audio, and input are still not implemented. The manifest keeps no networking
+Standalone host-tested M4 helpers (software BCn decode BC1-BC7, GPU/compat
+metadata, RAM/VRAM budget heuristic, persistent shader cache path/hash) and
+the M5 input normalization/trackpad helper exist in `src/` but are not wired
+into DXVK or the app render/input path yet. GPL pipeline use, DXVK, and audio
+are still not implemented. The manifest keeps no networking
 permissions until networking code is added.
