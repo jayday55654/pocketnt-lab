@@ -1,0 +1,19 @@
+{
+  "title": "PocketNT Game-Readiness Upgrade Checklist",
+  "artifact_id": "im_e2e52eebdc47f383",
+  "categories": ["Toolchain", "Graphics", "CPU & Kernel", "Testing"],
+  "items": [
+    { "id": "1", "label": "Verify device page size & Vulkan ICD via check-env.sh", "category": "Toolchain", "checked": false },
+    { "id": "2", "label": "Set up Android NDK r27+ with CMake/Ninja and 16KB alignment flags", "sublines": ["max-page-size=16384 and common-page-size=16384 configured"], "category": "Toolchain", "checked": false },
+    { "id": "3", "label": "Bridge HWND swapchains to Android ANativeWindow via Vulkan", "category": "Graphics", "checked": false },
+    { "id": "4", "label": "Integrate DXVK (D3D9-11) and VKD3D-Proton (D3D12) translation", "category": "Graphics", "checked": false },
+    { "id": "5", "label": "Add selectable Turnip / Adreno custom Vulkan ICD loader support", "sublines": ["ICD fallback probe coded; real on-device load test pending"], "category": "Graphics", "checked": false },
+    { "id": "6", "label": "Add WOW64 / 32-bit x86 translation for legacy launchers & installers", "category": "CPU & Kernel", "checked": false },
+    { "id": "7", "label": "Implement 4KB-over-16KB memory page translation", "category": "CPU & Kernel", "checked": false },
+    { "id": "8", "label": "Add case-insensitive filesystem mapping & registry stubs", "category": "CPU & Kernel", "checked": false },
+    { "id": "9", "label": "Route XAudio2 to AAudio and XInput to Android Gamepad APIs", "category": "CPU & Kernel", "checked": false },
+    { "id": "10", "label": "Validate with console, x86 installer, D3D11, and XInput test apps", "category": "Testing", "checked": false },
+    { "id": "11", "label": "Dual-engine PE router with Termux/DroidDesk auto-detection", "sublines": ["Committed at 14af742; stub-verified, real binary test pending"], "category": "CPU & Kernel", "checked": true },
+    { "id": "12", "label": "Fix failure-hiding audit issues (smoke-check, run-emulator, m3 smoke, --help)", "sublines": ["Syntax & local smoke checks passed; device smoke test pending"], "category": "Testing", "checked": true }
+  ]
+}
