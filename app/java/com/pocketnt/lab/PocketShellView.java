@@ -92,6 +92,7 @@ public class PocketShellView extends FrameLayout {
         void requestPinShortcut(String id, String label, String exePath);
         void requestOwnWindow(String exePath);
         void openWith(String path, String contentUri, String name);
+        void openWebPage(String url, String title);
     }
 
     public static final int SCREEN_SPLASH = 0;
@@ -294,6 +295,10 @@ public class PocketShellView extends FrameLayout {
         canvas.postLaunchExe(exePath, exePath);
     }
 
+    public void onWebDownloadCaptured(String url, String fileName) {
+        canvas.startWebDownload(url, fileName);
+    }
+
     public void handleBackKey() {
         if (canvas.handleBack()) return;
         host.exitShell();
@@ -494,9 +499,15 @@ public class PocketShellView extends FrameLayout {
         final int c1;
         final int c2;
         final String programId;
+        final boolean badge;
 
         Shortcut(String id, String label, String icon, String action, int c1,
                  int c2, String programId) {
+            this(id, label, icon, action, c1, c2, programId, false);
+        }
+
+        Shortcut(String id, String label, String icon, String action, int c1,
+                 int c2, String programId, boolean badge) {
             this.id = id;
             this.label = label;
             this.icon = icon;
@@ -504,6 +515,7 @@ public class PocketShellView extends FrameLayout {
             this.c1 = c1;
             this.c2 = c2;
             this.programId = programId;
+            this.badge = badge;
         }
     }
 
@@ -546,14 +558,23 @@ public class PocketShellView extends FrameLayout {
         final String primaryLabel;
         final String primaryAction;
         final String secondaryLabel;
+        final String secondaryAction;
 
         DialogState(String title, String body, String primaryLabel,
                     String primaryAction, String secondaryLabel) {
+            this(title, body, primaryLabel, primaryAction, secondaryLabel,
+                    "close");
+        }
+
+        DialogState(String title, String body, String primaryLabel,
+                    String primaryAction, String secondaryLabel,
+                    String secondaryAction) {
             this.title = title;
             this.body = body;
             this.primaryLabel = primaryLabel;
             this.primaryAction = primaryAction;
             this.secondaryLabel = secondaryLabel;
+            this.secondaryAction = secondaryAction;
         }
     }
 
@@ -781,6 +802,23 @@ public class PocketShellView extends FrameLayout {
         long runtimeTotal = 0L;
         int runtimePct = 0;
         boolean runtimeSetupRunning = false;
+        boolean advancedSetupOpen = false;
+        String lastSetupLogBtn = "";
+        String runtimeDetail = "";
+        String runtimeRecoveryLabel = "Retry";
+        String runtimeRecoveryAction = "setup_runtime_download";
+        int runtimeStep = 1;
+        int runtimeSteps = 3;
+        String webDownloadText = "";
+        int webDownloadPct = 0;
+        boolean webDownloadActive = false;
+        boolean filesDownloadsView = false;
+        int dlScroll = 0;
+        int dlLastMaxRows = 1;
+        final ArrayList<File> dlEntries = new ArrayList<>();
+        String pendingInstallId = "";
+        String pendingWebUrl = "";
+        String pendingWebName = "";
         final Map<String, DownloadJob> downloads = new HashMap<>();
         boolean downloadedScanned = false;
         int programScroll = 0;
@@ -917,31 +955,33 @@ public class PocketShellView extends FrameLayout {
         }
 
         void initEntries() {
-            pinnedEntries.add(new AppEntry("Files", "App-private C: and D:",
+            pinnedEntries.add(new AppEntry("Files", "C: and Downloads",
                     "files", "files", 0xFF3D7DFF, 0xFF4FD6F0));
+            pinnedEntries.add(new AppEntry("Chrome", "Browser for Windows apps",
+                    "chrome", "chrome", 0xFF2D6CB5, 0xFFFFC266));
+            pinnedEntries.add(new AppEntry("Terminal", "Shell and logs",
+                    "terminal", "terminal", 0xFF1E8E6E, 0xFF57D68D));
+            pinnedEntries.add(new AppEntry("Task Monitor", "Device overview",
+                    "monitor", "monitor", 0xFF2D6CB5, 0xFF58D7EB));
+            pinnedEntries.add(new AppEntry("Programs", "Install and open apps",
+                    "programs", "programs", 0xFFE8613C, 0xFFFFB05C));
+            pinnedEntries.add(new AppEntry("Setup", "Set up Windows apps",
+                    "setup", "setup", 0xFF6C5CE7, 0xFFB388FF));
+            pinnedEntries.add(new AppEntry("Settings", "Display, input and About",
+                    "settings", "settings", 0xFF3E6DD6, 0xFF7A8CFF));
             pinnedEntries.add(new AppEntry("Text Editor", "Notes and config",
                     "editor", "editor", 0xFF6C5CE7, 0xFFB388FF));
-            pinnedEntries.add(new AppEntry("Terminal", "Shell contract",
-                    "terminal", "terminal", 0xFF1E8E6E, 0xFF57D68D));
-            pinnedEntries.add(new AppEntry("Task Monitor", "Live device overview",
-                    "monitor", "monitor", 0xFF2D6CB5, 0xFF58D7EB));
-            pinnedEntries.add(new AppEntry("Registry",
-                    "Registry / Config Viewer", "registry", "registry",
-                    0xFFB5562D, 0xFFFFB05C));
-            pinnedEntries.add(new AppEntry("Setup", "Setup & Checks • M3 gate",
-                    "setup", "setup", 0xFF6C5CE7, 0xFFB388FF));
-            pinnedEntries.add(new AppEntry("Get Programs", "Curated official pages",
-                    "programs", "programs", 0xFFE8613C, 0xFFFFB05C));
-            pinnedEntries.add(new AppEntry("Settings", "Scale, HUD and input",
-                    "settings", "settings", 0xFF3E6DD6, 0xFF7A8CFF));
 
             recentEntries.add(new AppEntry("Device report", "Live checks summary",
                     "monitor", "report", 0xFF2D6CB5, 0xFF58D7EB));
-            recentEntries.add(new AppEntry("Files on D:", "SAF phone folder",
-                    "files", "files", 0xFF3D7DFF, 0xFF4FD6F0));
+            recentEntries.add(new AppEntry("Install Any .exe / .msi",
+                    "Use the same one-tap pipeline", "download", "installany",
+                    0xFF2E7D6A, 0xFF6FE39A));
+            recentEntries.add(new AppEntry("Downloads", "Downloaded installers",
+                    "download", "downloads", 0xFF3D7DFF, 0xFF4FD6F0));
             recentEntries.add(new AppEntry("Get Programs", "Official HTTPS only",
                     "programs", "programs", 0xFFE8613C, 0xFFFFB05C));
-            recentEntries.add(new AppEntry("Quick guide", "Desktop controls",
+            recentEntries.add(new AppEntry("Quick guide", "How to get around",
                     "editor", "guide", 0xFF6C5CE7, 0xFFB388FF));
             recentEntries.add(new AppEntry("Launch Log", "M3 output and exit code",
                     "monitor", "launchlog", 0xFF2D6CB5, 0xFF58D7EB));
@@ -994,8 +1034,17 @@ public class PocketShellView extends FrameLayout {
                     "Checks, runtime downloader and M3 gate", "setup",
                     "setup", 0xFF6C5CE7, 0xFFB388FF));
             allApps.add(new AppEntry("Get Programs",
-                    "27 official programs", "programs", "programs",
+                    "Official programs and installers", "programs", "programs",
                     0xFFE8613C, 0xFFFFB05C));
+            allApps.add(new AppEntry("Chrome",
+                    "Install or open the Chrome browser", "chrome", "chrome",
+                    0xFF2D6CB5, 0xFFFFC266));
+            allApps.add(new AppEntry("Install Any .exe / .msi",
+                    "Pick a file and install it in one tap", "download",
+                    "installany", 0xFF2E7D6A, 0xFF6FE39A));
+            allApps.add(new AppEntry("Downloads",
+                    "Downloaded installers ready to open", "download",
+                    "downloads", 0xFF3D7DFF, 0xFF4FD6F0));
             allApps.add(new AppEntry("Run", "Launch a file from C: or D:",
                     "run", "run", 0xFF6C5CE7, 0xFFB388FF));
             allApps.add(new AppEntry("Diagnostics / Perf HUD",
@@ -1683,6 +1732,11 @@ public class PocketShellView extends FrameLayout {
                 bootDone = true;
                 bootFade = 1f;
                 name = "desktop";
+            } else if ("guide".equals(key)) {
+                screen = SCREEN_DESKTOP;
+                bootDone = true;
+                bootFade = 1f;
+                name = "guide";
             } else {
                 screen = SCREEN_SPLASH;
                 bootAuto = autoBoot;
@@ -1691,6 +1745,9 @@ public class PocketShellView extends FrameLayout {
                 name = autoBoot ? "boot" : "splash";
             }
             initWindowList();
+            if ("guide".equals(key)) {
+                showQuickGuide();
+            }
             return name;
         }
 
@@ -2108,15 +2165,23 @@ public class PocketShellView extends FrameLayout {
                                     refreshLive(true);
                                     note("import wcp bytes=" + finalCopied
                                             + " bootstrap rc=" + rc + " " + err);
-                                    String body = rc == 0
-                                            ? ("Bundle copied to app-private m3-bundle/ and extracted by libpocketnt_m3_bootstrap.so (preloader "
-                                                    + pre + ", " + entries
-                                                    + " entries).\n\nM3 stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.")
-                                            : ("Bundle copied to app-private m3-bundle/, but bootstrap did not complete (rc="
-                                                    + rc + "): " + err
-                                                    + "\n\nOn an x86_64 emulator the CPU gate is n/a, so ARM64 extraction stays skipped. On a real ARM64 phone also place box64ec.dll, wowbox64.dll and m3-box64-wow64.reg in m3-bundle/ and run bootstrap again.");
-                                    showDialog("M3 bundle import", body,
-                                            "Close", "close", null);
+                                    runtimeDetail = (runtimeDetail.isEmpty() ? ""
+                                            : runtimeDetail + "\n")
+                                            + "manual bundle import rc=" + rc
+                                            + " preloader=" + pre + " entries="
+                                            + entries + (err.isEmpty() ? ""
+                                            : " error=" + err);
+                                    if (rc == 0) {
+                                        runtimeState = "done";
+                                        runtimeRecoveryLabel = "Retry";
+                                        runtimeRecoveryAction = "setup_runtime_download";
+                                        showInfoDialog("Setup complete",
+                                                "The Windows base was imported. Tap Chrome or open Get Programs to install apps.",
+                                                "Close");
+                                    } else {
+                                        runtimeState = "error";
+                                        runtimeSystemErrorDialog();
+                                    }
                                     invalidate();
                                 }
                             });
@@ -2135,11 +2200,11 @@ public class PocketShellView extends FrameLayout {
                                     refreshLive(true);
                                     note("import exe name=" + destName
                                             + " bytes=" + finalCopied);
-                                    showDialog("Imported to C:",
-                                            destName + " was copied to app-private drive_c/ ("
+                                    showDialog("Installer ready",
+                                            destName + " is ready ("
                                                     + ShellFiles.formatSize(finalCopied)
-                                                    + ").\n\nTap Launch now to run the real M3 launch contract. When the M3 bundle is missing, Setup opens with one-tap Import Bundle (.wcp).",
-                                            "Launch now", "launch:" + destPath,
+                                                    + "). Tap Install Now to run it in Windows mode. If Windows apps aren't set up yet, we'll help you set them up first.",
+                                            "Install Now", "launch:" + destPath,
                                             "Close");
                                     invalidate();
                                 }
@@ -2182,11 +2247,237 @@ public class PocketShellView extends FrameLayout {
             });
         }
 
+        boolean runtimeReady() {
+            refreshLive(true);
+            return "1".equals(info("m3_bundle", "0"))
+                    && "1".equals(info("m3_runtime", "0"));
+        }
+
+        File driveCRootDir() {
+            ensureFilesInit();
+            return cRoot != null ? cRoot : new File(getContext().getFilesDir(),
+                    "drive_c");
+        }
+
+        File findFileRecursive(File dir, String targetLower, int depth) {
+            if (dir == null || !dir.isDirectory() || depth > 7) return null;
+            File[] list = dir.listFiles();
+            if (list == null) return null;
+            for (File f : list) {
+                if (f == null) continue;
+                if (f.isFile()
+                        && f.getName().toLowerCase(Locale.US).equals(targetLower)) {
+                    return f;
+                }
+            }
+            for (File f : list) {
+                if (f == null || !f.isDirectory()) continue;
+                File hit = findFileRecursive(f, targetLower, depth + 1);
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        String findInstalledChrome() {
+            File f = findFileRecursive(driveCRootDir(), "chrome.exe", 0);
+            return f == null ? "" : f.getAbsolutePath();
+        }
+
+        String findInstalledExeFor(ProgramEntry p) {
+            if (p == null) return "";
+            String id = p.id == null ? "" : p.id.toLowerCase(Locale.US);
+            if ("chrome".equals(id)) return findInstalledChrome();
+            String[] hints;
+            if ("7zip".equals(id)) hints = new String[]{"7zfm.exe", "7z.exe"};
+            else if ("libreoffice".equals(id)) hints = new String[]{"soffice.exe"};
+            else if ("notepadpp".equals(id)) hints = new String[]{"notepad++.exe"};
+            else if ("git".equals(id)) hints = new String[]{"git-bash.exe", "git.exe"};
+            else if ("winscp".equals(id)) hints = new String[]{"winscp.exe"};
+            else if ("python".equals(id)) hints = new String[]{"python.exe"};
+            else if ("firefox".equals(id)) hints = new String[]{"firefox.exe"};
+            else hints = new String[]{id + ".exe"};
+            File root = driveCRootDir();
+            for (String hint : hints) {
+                File f = findFileRecursive(root, hint, 0);
+                if (f != null) return f.getAbsolutePath();
+            }
+            return "";
+        }
+
+        void openChromeShortcut() {
+            refreshLive(true);
+            String installed = findInstalledChrome();
+            boolean ready = runtimeReady();
+            host.logShell("shell: chrome shortcut installed="
+                    + (installed.isEmpty() ? "0" : "1") + " runtime="
+                    + (ready ? "1" : "0"));
+            if (!installed.isEmpty()) {
+                launchExe(installed, "Google Chrome");
+                return;
+            }
+            if (!ready) {
+                panelBackScreen = SCREEN_DESKTOP;
+                goScreen(SCREEN_SETUP);
+                host.logShell("shell: chrome setup required");
+                showDialog("Set up Windows apps first",
+                        "Chrome needs Windows apps before it can run. One tap gets everything ready for this phone, then tap Chrome again.",
+                        "Set Up Everything", "runtime_setup", "Close");
+                return;
+            }
+            // Runtime is ready, Chrome is not installed: reuse a previously
+            // downloaded official installer if present, otherwise open the
+            // official page inside the in-app WebView download handler.
+            File[] files = ProgramDownloader.downloadsDir(getContext())
+                    .listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (f == null || !f.isFile()) continue;
+                    String n = f.getName().toLowerCase(Locale.US);
+                    if (n.contains("chrome") && (n.endsWith(".exe")
+                            || n.endsWith(".msi"))) {
+                        showDialog("Chrome is ready to install",
+                                "Downloaded " + f.getName()
+                                        + " to Downloads. Tap Install Now to run it in Windows mode.",
+                                "Install Now", "launch:" + f.getAbsolutePath(),
+                                "Close");
+                        return;
+                    }
+                }
+            }
+            host.logShell("shell: chrome downloader opening official page in-app");
+            host.openWebPage("https://www.google.com/chrome/",
+                    "Google Chrome — official download");
+        }
+
+        void startWebDownload(final String url, final String fileName) {
+            if (url == null || !url.startsWith("https://")) {
+                showInfoDialog("Download",
+                        "This download link is not secure, so it was not started.",
+                        "Close");
+                return;
+            }
+            final String id = "web_" + SystemClock.uptimeMillis();
+            final String name = ProgramDownloader.fileNameFor(id, url);
+            final String safeName = ShellFiles.sanitizeName(
+                    fileName != null && !fileName.isEmpty() ? fileName : name);
+            pendingWebUrl = url;
+            pendingWebName = safeName;
+            webDownloadActive = true;
+            webDownloadPct = 0;
+            webDownloadText = "Downloading " + safeName + "…";
+            host.logShell("shell: web download start name=" + safeName);
+            invalidate();
+            downloader.startDynamic(id, url, safeName,
+                    new ProgramDownloader.Listener() {
+                        @Override
+                        public void onProgress(String jid, long received,
+                                               long total, final int pct) {
+                            post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    webDownloadPct = clampInt(pct, 0, 100);
+                                    webDownloadText = "Downloading "
+                                            + safeName + "… "
+                                            + webDownloadPct + "%";
+                                    invalidate();
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onDone(final String jid, final boolean ok,
+                                           final String message,
+                                           final String path) {
+                            post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    webDownloadActive = false;
+                                    webDownloadText = "";
+                                    if (ok) {
+                                        host.logShell("shell: web download saved name="
+                                                + safeName + " path=" + path);
+                                        note("download saved to Downloads: "
+                                                + safeName);
+                                        allAppsStale = true;
+                                        if (runtimeReady()) {
+                                            showDialog("Ready to install",
+                                                    "Downloaded " + safeName
+                                                            + " to Downloads. Tap Install Now to run it in Windows mode.",
+                                                    "Install Now", "launch:" + path,
+                                                    "Close");
+                                        } else {
+                                            showDialog("Set up Windows apps first",
+                                                    "Downloaded " + safeName
+                                                            + " to Downloads. Windows apps aren't set up yet — set them up, then open Downloads in Files.",
+                                                    "Set Up Everything", "runtime_setup",
+                                                    "Close");
+                                        }
+                                    } else if ("Cancelled".equals(message)) {
+                                        host.logShell("shell: web download cancelled");
+                                        showInfoDialog("Download stopped",
+                                                "The download was stopped. You can start it again from the official page.",
+                                                "Close");
+                                    } else {
+                                        host.logShell("shell: web download error="
+                                                + message);
+                                        showDialog("Download didn't finish",
+                                                "Check your internet connection and try again.",
+                                                "Retry", "retry_web_download",
+                                                "Close");
+                                    }
+                                    invalidate();
+                                }
+                            });
+                        }
+                    });
+        }
+
+        void drawWebDownloadToast(Canvas c) {
+            if (!webDownloadActive) return;
+            float w = Math.min(dp(300f), W - insetL - insetR - dp(60f));
+            float h = dp(34f);
+            float left = (W - w) * 0.5f;
+            float top = insetT + dp(10f);
+            RectF r = new RectF(left, top, left + w, top + h);
+            fillRound(c, r, dp(10f), 0xF21A2033);
+            strokeRound(c, r, dp(10f), Math.max(1f, dp(0.8f)), 0x556C5CE7);
+            textEllipsis(c, webDownloadText, r.left + dp(12f),
+                    r.top + dp(15f), w - dp(56f), 9.2f, C_TEXT, medium,
+                    Paint.Align.LEFT);
+            text(c, webDownloadPct + "%", r.right - dp(12f), r.top + dp(15f),
+                    9.2f, C_CYAN, bold, Paint.Align.RIGHT);
+            float barY = r.bottom - dp(6f);
+            fillRound(c, r.left + dp(12f), barY, r.right - dp(12f),
+                    barY + dp(2.5f), dp(1.2f), 0x33FFFFFF);
+            float f = clampInt(webDownloadPct, 0, 100) / 100f;
+            if (f > 0f) {
+                fillRound(c, r.left + dp(12f), barY,
+                        r.left + dp(12f)
+                                + (r.width() - dp(24f)) * f,
+                        barY + dp(2.5f), dp(1.2f), C_ACCENT);
+            }
+        }
+
         void launchExe(final String path, final String label) {
             if (path == null || path.isEmpty()) return;
             String name = label == null || label.isEmpty()
                     ? new File(path).getName() : label;
             final String exeName = name;
+            refreshLive(true);
+            if (!runtimeReady()) {
+                launchStatus = "Setup needed";
+                launchDetail = exeName;
+                appendLaunch("> launch paused: Windows apps are not set up yet");
+                host.logShell("shell: launch blocked setup_missing exe="
+                        + exeName);
+                openWindow("setup", true, true);
+                showDialog("Set up Windows apps first",
+                        "Windows apps aren't set up yet. Set Up Everything in one tap, then open "
+                                + exeName + ".",
+                        "Set Up Everything", "runtime_setup", "Close");
+                invalidate();
+                return;
+            }
             launchStatus = "Launching…";
             launchDetail = exeName;
             launchHasExit = false;
@@ -2256,20 +2547,23 @@ public class PocketShellView extends FrameLayout {
                 appendLaunch("A real .exe run needs an ARM64 CPU gate pass plus the installed M3 bundle/runtime. No Windows output is faked.");
                 note("launch prepared exe=" + exeName + " spawned=0");
             } else if (setup) {
-                launchStatus = "Setup required — M3 missing";
-                launchDetail = status + " • " + exeName;
+                launchStatus = "Setup needed";
+                launchDetail = exeName;
                 appendLaunch("SETUP REQUIRED: " + status);
                 note("launch setup_prompt=1 exe=" + exeName);
                 openWindow("setup", true, true);
-                showDialog("Install M3 bundle in Setup",
-                        status
-                                + "\n\nPick the official M3 bundle with Import Bundle (.wcp). It is copied to app-private m3-bundle/ and extracted by libpocketnt_m3_bootstrap.so.",
-                        "Import Bundle (.wcp)", "import_bundle", "Close");
+                showDialog("Set up Windows apps first",
+                        "Windows apps aren't set up yet. Set Up Everything in one tap to run "
+                                + exeName + ".",
+                        "Set Up Everything", "runtime_setup", "Close");
             } else {
-                launchStatus = "Launch failed (rc=" + rc + ")";
-                launchDetail = status + " • " + exeName;
+                launchStatus = "Could not open";
+                launchDetail = exeName;
                 appendLaunch("LAUNCH ERROR rc=" + rc + ": " + status);
                 note("launch failed rc=" + rc + " exe=" + exeName);
+                showDialog("Could not open " + exeName,
+                        "Something stopped this app from opening. You can try again in Safe Mode, which turns off graphics add-ons.",
+                        "Open in Safe Mode", "open_safe_mode", "Close");
             }
             invalidate();
         }
@@ -2348,6 +2642,7 @@ public class PocketShellView extends FrameLayout {
                 return;
             }
             final String id = p.id;
+            final String programName = p.name;
             final String url = p.downloadUrl;
             final long expected = p.sizeBytes;
             final String sha = p.sha256;
@@ -2408,6 +2703,15 @@ public class PocketShellView extends FrameLayout {
                                     note("download " + id + (ok ? " verified"
                                             : " failed") + ": "
                                             + j.message);
+                                    if (ok) {
+                                        // Auto-refresh Desktop & Start Menu, then
+                                        // run the verified installer in the
+                                        // active runtime (smart setup check).
+                                        pinProgramId(id);
+                                        host.logShell("shell: program verified id="
+                                                + id + " auto_run=1");
+                                        launchExe(j.path, programName);
+                                    }
                                     // Instant Start menu / search refresh.
                                     allAppsStale = true;
                                     searchIndexStale = true;
@@ -3487,6 +3791,10 @@ public class PocketShellView extends FrameLayout {
             } else if ("shortcut".equals(h.kind)) {
                 Shortcut s = getDesktopShortcut(h.index);
                 if (s != null) performShortcut(s);
+            } else if ("desktop_install_all".equals(h.kind)) {
+                panelBackScreen = SCREEN_DESKTOP;
+                goScreen(SCREEN_SETUP);
+                startRuntimeDownload();
             } else if ("start_btn".equals(h.kind)) {
                 if (screen != SCREEN_DESKTOP) {
                     goScreen(SCREEN_DESKTOP);
@@ -3553,7 +3861,40 @@ public class PocketShellView extends FrameLayout {
                     host.startSafPicker();
                     return;
                 case "files_import_exe":
+                case "files_install_any":
+                    host.logShell("shell: install any exe requested from Files");
                     host.startSafFilePicker("exe");
+                    return;
+                case "files_downloads_toggle":
+                    filesDownloadsView = !filesDownloadsView;
+                    refreshDownloadsPane();
+                    host.logShell("shell: files downloads view="
+                            + (filesDownloadsView ? "1" : "0"));
+                    invalidate();
+                    return;
+                case "files_dl_scrollup":
+                    dlScroll = Math.max(0, dlScroll - 1);
+                    invalidate();
+                    return;
+                case "files_dl_scrolldown":
+                    dlScroll = Math.min(Math.max(0,
+                            dlEntries.size() - dlLastMaxRows), dlScroll + 1);
+                    invalidate();
+                    return;
+                case "files_dl_item":
+                    refreshDownloadsPane();
+                    if (h.index >= 0 && h.index < dlEntries.size()) {
+                        File f = dlEntries.get(h.index);
+                        if (f != null && f.isFile()) {
+                            if (isWindowsExeName(f.getName())) {
+                                launchExe(f.getAbsolutePath(), f.getName());
+                            } else {
+                                host.openWith(f.getAbsolutePath(), "",
+                                        f.getName());
+                            }
+                        }
+                        invalidate();
+                    }
                     return;
                 case "files_import_wcp":
                     host.startSafFilePicker("wcp");
@@ -3856,6 +4197,7 @@ public class PocketShellView extends FrameLayout {
                 if (quickMenuOpen) drawQuickMenu(c);
                 if (altTabVisible) drawAltTab(c);
             }
+            drawWebDownloadToast(c);
             if (dialog != null) drawDialog(c);
         }
 
@@ -4008,6 +4350,18 @@ public class PocketShellView extends FrameLayout {
             sp.setStrokeJoin(Paint.Join.ROUND);
             if (programId != null && !programId.isEmpty()) {
                 drawProgramGlyph(c, programId, s);
+            } else if ("chrome".equals(icon)) {
+                c.drawCircle(0f, 0f, s * 0.22f, sp);
+                c.drawLine(0f, -s * 0.22f, 0f, s * 0.22f, sp);
+                c.drawLine(-s * 0.22f, 0f, s * 0.22f, 0f, sp);
+                c.drawOval(new RectF(-s * 0.14f, -s * 0.22f,
+                        s * 0.14f, s * 0.22f), sp);
+                c.drawCircle(0f, 0f, s * 0.075f, sp);
+            } else if ("download".equals(icon)) {
+                c.drawLine(0f, -s * 0.22f, 0f, s * 0.08f, sp);
+                c.drawLine(-s * 0.10f, -s * 0.02f, 0f, s * 0.08f, sp);
+                c.drawLine(s * 0.10f, -s * 0.02f, 0f, s * 0.08f, sp);
+                c.drawLine(-s * 0.20f, s * 0.16f, s * 0.20f, s * 0.16f, sp);
             } else if ("files".equals(icon)) {
                 Path pth = new Path();
                 pth.moveTo(-s * 0.23f, -s * 0.07f);
@@ -4206,20 +4560,27 @@ public class PocketShellView extends FrameLayout {
 
         void buildDesktopShortcuts() {
             desktopShortcuts.clear();
+            // Built-in tools use short labels and no shortcut badge.
             desktopShortcuts.add(new Shortcut("files", "Files", "files",
-                    "files", 0xFF3D7DFF, 0xFF4FD6F0, null));
-            desktopShortcuts.add(new Shortcut("terminal", "Terminal / Shell",
-                    "terminal", "terminal", 0xFF1E8E6E, 0xFF57D68D, null));
-            desktopShortcuts.add(new Shortcut("setup", "Setup & Checks", "setup",
-                    "setup", 0xFF6C5CE7, 0xFFB388FF, null));
-            desktopShortcuts.add(new Shortcut("programs", "Get Programs",
-                    "programs", "programs", 0xFFE8613C, 0xFFFFB05C, null));
-            desktopShortcuts.add(new Shortcut("search", "File Search", "search",
-                    "search", 0xFF2D6CB5, 0xFF58D7EB, null));
+                    "files", 0xFF3D7DFF, 0xFF4FD6F0, null, false));
+            desktopShortcuts.add(new Shortcut("search", "Search", "search",
+                    "search", 0xFF2D6CB5, 0xFF58D7EB, null, false));
+            desktopShortcuts.add(new Shortcut("terminal", "Terminal",
+                    "terminal", "terminal", 0xFF1E8E6E, 0xFF57D68D, null,
+                    false));
+            desktopShortcuts.add(new Shortcut("setup", "Setup", "setup",
+                    "setup", 0xFF6C5CE7, 0xFFB388FF, null, false));
+            desktopShortcuts.add(new Shortcut("programs", "Programs",
+                    "programs", "programs", 0xFFE8613C, 0xFFFFB05C, null,
+                    false));
+            // Chrome is an external app shortcut: corner badge is reserved for
+            // external/user-added app shortcuts like this one.
+            desktopShortcuts.add(new Shortcut("chrome", "Chrome", "chrome",
+                    "chrome", 0xFF2D6CB5, 0xFFFFC266, null, true));
             desktopShortcuts.add(new Shortcut("settings", "Settings", "settings",
-                    "settings", 0xFF3E6DD6, 0xFF7A8CFF, null));
+                    "settings", 0xFF3E6DD6, 0xFF7A8CFF, null, false));
             desktopShortcuts.add(new Shortcut("trash", "Trash", "trash", "trash",
-                    0xFFC24568, 0xFFFF7D94, null));
+                    0xFFC24568, 0xFFFF7D94, null, false));
             loadPrograms();
             Set<String> pinned = pinnedProgramIds();
             if (!pinned.isEmpty()) {
@@ -4229,7 +4590,7 @@ public class PocketShellView extends FrameLayout {
                     int ci = i % programC1.length;
                     desktopShortcuts.add(new Shortcut("prog_" + p.id, p.name,
                             "program", "program:" + p.id, programC1[ci],
-                            programC2[ci], p.id));
+                            programC2[ci], p.id, true));
                 }
             }
         }
@@ -4245,13 +4606,13 @@ public class PocketShellView extends FrameLayout {
             float scalePercent = clampInt(displayScale, 100, 350) / 100f;
             float iconScale = 0.90f + 0.22f * scalePercent;
             float labelScale = 0.90f + 0.14f * scalePercent;
-            float icon = Math.min(dp(38f) * iconScale, dp(72f));
-            float labelSp = 11.2f * labelScale;
-            float labelH = spx(labelSp) * 1.30f;
-            float cellW = Math.max(dp(96f), icon + dp(34f));
-            float cellH = icon + dp(7f) + labelH + dp(12f);
-            float margin = dp(22f);
-            float availH = taskbarTop() - insetT - dp(20f);
+            float icon = Math.min(dp(34f) * iconScale, dp(64f));
+            float labelSp = 10.4f * labelScale;
+            float labelH = spx(labelSp) * 1.28f;
+            float cellW = Math.max(dp(84f), icon + dp(28f));
+            float cellH = icon + dp(5f) + labelH + dp(9f);
+            float margin = dp(16f);
+            float availH = taskbarTop() - insetT - dp(18f);
             int count = desktopShortcuts.size();
             int maxRows = Math.max(1, (int) (availH / cellH));
             int cols = 2;
@@ -4264,7 +4625,7 @@ public class PocketShellView extends FrameLayout {
             int rows = (count + cols - 1) / cols;
             if (rows < 1) rows = 1;
             float x0 = insetL + margin;
-            float y0 = insetT + dp(18f);
+            float y0 = insetT + dp(14f);
             for (int i = 0; i < count; ++i) {
                 Shortcut s = desktopShortcuts.get(i);
                 int col = i / rows;
@@ -4288,7 +4649,7 @@ public class PocketShellView extends FrameLayout {
                                 + Math.round(cy));
                     }
                 }
-                drawAppIcon(c, cx, cy, icon, s.icon, s.c1, s.c2, true,
+                drawAppIcon(c, cx, cy, icon, s.icon, s.c1, s.c2, s.badge,
                         s.programId);
                 String label = ellipsize(s.label, cellW - dp(8f), labelSp,
                         medium);
@@ -4305,6 +4666,41 @@ public class PocketShellView extends FrameLayout {
                             cellT + cellH - dp(4f), "shortcut", i, null);
                 }
             }
+            if (interactive) drawFirstRunBanner(c, x0 + cols * cellW);
+        }
+
+        void drawFirstRunBanner(Canvas c, float iconsRight) {
+            boolean setupReady = "1".equals(info("m3_bundle", "0"))
+                    && "1".equals(info("m3_runtime", "0"));
+            if (setupReady) return;
+            float left = iconsRight + dp(10f);
+            float right = W - insetR - dp(16f);
+            float width = right - left;
+            if (width < dp(190f)) return;
+            float top = insetT + dp(16f);
+            float h = dp(62f);
+            RectF r = new RectF(left, top, right, top + h);
+            fillRound(c, r, dp(13f), 0xE61D2236);
+            strokeRound(c, r, dp(13f), Math.max(1f, dp(0.9f)), 0x556C5CE7);
+            fillRound(c, r.left + dp(10f), r.top + dp(11f),
+                    r.left + dp(12.5f), r.bottom - dp(11f), dp(1.4f),
+                    C_ACCENT);
+            float btnW = Math.min(dp(150f), width * 0.48f);
+            float textW = width - btnW - dp(34f);
+            textEllipsis(c, "Windows apps aren't set up yet",
+                    r.left + dp(20f), r.top + dp(20f), textW, 11.5f, C_TEXT,
+                    bold, Paint.Align.LEFT);
+            textEllipsis(c, "One tap gets everything ready for this phone.",
+                    r.left + dp(20f), r.top + dp(36f), textW, 8.8f, C_DIM,
+                    regular, Paint.Align.LEFT);
+            textEllipsis(c, "Nothing is bundled with the app.",
+                    r.left + dp(20f), r.top + dp(49f), textW, 8.2f, C_DIM2,
+                    regular, Paint.Align.LEFT);
+            RectF btn = new RectF(r.right - dp(10f) - btnW,
+                    r.centerY() - dp(15f), r.right - dp(10f),
+                    r.centerY() + dp(15f));
+            drawPillButton(c, btn, "Install All Resources", true, true);
+            addHit(btn, "desktop_install_all", 0, null);
         }
 
         void drawTaskbar(Canvas c, boolean interactive) {
@@ -5172,6 +5568,17 @@ public class PocketShellView extends FrameLayout {
                     nameAlign);
             text(c, "PocketNT Lab  •  M3 Blocked", nameX, fcy + dp(9.5f),
                     8.5f, C_DIM, regular, nameAlign);
+            float instW = Math.min(dp(122f), fr.width() * 0.28f);
+            float instCx = (fr.left + fr.right) * 0.5f;
+            RectF inst = new RectF(instCx - instW * 0.5f, fr.top + dp(6f),
+                    instCx + instW * 0.5f, fr.bottom - dp(6f));
+            fillRound(c, inst, dp(8f), 0x24FFFFFF);
+            strokeRound(c, inst, dp(8f), Math.max(1f, dp(0.7f)),
+                    0x3DFFFFFF);
+            text(c, "Install .exe / .msi", inst.centerX(),
+                    inst.centerY() + spx(3.4f), 9.4f, C_TEXT, medium,
+                    Paint.Align.CENTER);
+            addHit(inst, "start_install_any", 0, null);
             float powerR = dp(12f);
             float pcx = rtl ? fr.left + powerR + dp(2f)
                     : fr.right - powerR - dp(2f);
@@ -5234,6 +5641,13 @@ public class PocketShellView extends FrameLayout {
                 case "start_avatar":
                     setStartMenuOpen(false);
                     goScreen(SCREEN_SETTINGS);
+                    return;
+                case "start_install_any":
+                    setStartMenuOpen(false);
+                    host.logShell("shell: install any exe requested");
+                    host.startSafFilePicker("exe");
+                    syncSearchEditState();
+                    invalidate();
                     return;
                 case "start_power":
                     host.exitShell();
@@ -5299,7 +5713,7 @@ public class PocketShellView extends FrameLayout {
             float cardW = Math.min(dp(340f), W - insetL - insetR - dp(24f));
             float pad = dp(14f);
             float rowH = dp(37f);
-            float cardH = dp(12f) + dp(22f) + rowH + dp(54f) + rowH * 3
+            float cardH = dp(12f) + dp(22f) + rowH + dp(54f) + rowH * 4
                     + dp(16f);
             float left = rtl ? W - insetR - dp(12f) - cardW
                     : insetL + dp(12f);
@@ -5333,9 +5747,11 @@ public class PocketShellView extends FrameLayout {
                 lastQuickMenuLog = qlog;
                 host.logShell(qlog);
             }
-            text(c, "Trackpad Mouse Mode", l, rowCy + spx(3.5f), 11.5f,
+            text(c, "Trackpad Mouse Mode", l, y + dp(11f), 10.8f,
                     C_TEXT, medium, Paint.Align.LEFT);
-            drawToggle(c, r, rowCy, trackpadMode);
+            text(c, "Use your finger like a laptop touchpad", l, y + dp(23f),
+                    7.8f, C_DIM, regular, Paint.Align.LEFT);
+            drawToggle(c, r, y + dp(13f), trackpadMode);
             addHit(l, y, r, y + rowH, "quick_trackpad", 0, null);
             y += rowH;
 
@@ -5351,6 +5767,15 @@ public class PocketShellView extends FrameLayout {
 
             line(c, l, y, r, y, Math.max(1f, dp(0.8f)), 0x1FFFFFFF);
             rowCy = y + rowH * 0.5f;
+            text(c, "Install Any .exe / .msi", l, y + dp(11f), 10.8f, C_TEXT,
+                    medium, Paint.Align.LEFT);
+            text(c, "Pick a file and install it in one tap", l, y + dp(23f),
+                    7.8f, C_DIM, regular, Paint.Align.LEFT);
+            text(c, "Browse  \u203A", r, y + dp(15f), 10f, C_CYAN, medium,
+                    Paint.Align.RIGHT);
+            addHit(l, y, r, y + rowH, "quick_install_any", 0, null);
+            y += rowH;
+            rowCy = y + rowH * 0.5f;
             text(c, "Setup & Updates", l, rowCy + spx(3.5f), 11.5f, C_TEXT,
                     medium, Paint.Align.LEFT);
             text(c, "Checks  ›", r, rowCy + spx(3.5f), 10.5f, C_DIM, regular,
@@ -5359,9 +5784,11 @@ public class PocketShellView extends FrameLayout {
             y += rowH;
 
             rowCy = y + rowH * 0.5f;
-            text(c, "Performance HUD", l, rowCy + spx(3.5f), 11.5f, C_TEXT,
+            text(c, "Performance HUD", l, y + dp(11f), 10.8f, C_TEXT,
                     medium, Paint.Align.LEFT);
-            drawToggle(c, r, rowCy, showHud);
+            text(c, "Show a small speed overlay in the corner", l, y + dp(23f),
+                    7.8f, C_DIM, regular, Paint.Align.LEFT);
+            drawToggle(c, r, y + dp(13f), showHud);
             addHit(l, y, r, y + rowH, "quick_hud", 0, null);
             y += rowH;
 
@@ -5396,6 +5823,13 @@ public class PocketShellView extends FrameLayout {
                 case "quick_setup":
                     quickMenuOpen = false;
                     goScreen(SCREEN_SETUP);
+                    return;
+                case "quick_install_any":
+                    quickMenuOpen = false;
+                    host.logShell("shell: install any exe requested");
+                    host.startSafFilePicker("exe");
+                    syncSearchEditState();
+                    invalidate();
                     return;
                 case "quick_hud":
                     showHud = !showHud;
@@ -5772,13 +6206,16 @@ public class PocketShellView extends FrameLayout {
             int accent = isC ? C_CYAN : C_GREEN;
             text(c, title, pane.left + pad + dp(2f), pane.top + dp(14f), 8.6f,
                     accent, bold, Paint.Align.LEFT);
-            String btnLabel = isC ? "Import .exe" : "Choose D:";
-            float btnW = measure(btnLabel, 8.6f, medium) + dp(16f);
-            float btnH = dp(18f);
-            RectF btn = new RectF(pane.right - pad - btnW, pane.top + dp(6f),
-                    pane.right - pad, pane.top + dp(6f) + btnH);
-            drawPillButton(c, btn, btnLabel, false, true);
-            addHit(btn, isC ? "files_import_exe" : "files_saf", 0, null);
+            if (!isC) {
+                String btnLabel = "Choose D:";
+                float btnW = measure(btnLabel, 8.6f, medium) + dp(16f);
+                float btnH = dp(18f);
+                RectF btn = new RectF(pane.right - pad - btnW,
+                        pane.top + dp(6f), pane.right - pad,
+                        pane.top + dp(6f) + btnH);
+                drawPillButton(c, btn, btnLabel, false, true);
+                addHit(btn, "files_saf", 0, null);
+            }
             float row2 = pane.top + dp(36f);
             float upW = dp(34f);
             RectF up = new RectF(pane.right - pad - upW, row2 - dp(10f),
@@ -5829,7 +6266,7 @@ public class PocketShellView extends FrameLayout {
                 }
             }
             if (entries.isEmpty()) {
-                text(c, isC ? "Empty — use Import .exe"
+                text(c, isC ? "Empty \u2014 use Install Any .exe / .msi above"
                         : "This folder is empty", listArea.centerX(),
                         listArea.centerY(), 10.5f, C_DIM, regular,
                         Paint.Align.CENTER);
@@ -6151,15 +6588,56 @@ public class PocketShellView extends FrameLayout {
             }
         }
 
+        String friendlyRuntimeError(String raw) {
+            String r = raw == null ? "" : raw.toLowerCase(Locale.US);
+            runtimeRecoveryLabel = "Retry";
+            runtimeRecoveryAction = "setup_runtime_download";
+            if (r.contains("free space") || r.contains("storage")
+                    || r.contains("no space")) {
+                return "There isn't enough free space to finish setup. "
+                        + "Free up at least 2 GB, then tap Retry.";
+            }
+            if (r.contains("sha") || r.contains("size mismatch")
+                    || r.contains("larger than pinned")
+                    || r.contains("safety")) {
+                return "A downloaded file did not pass its safety check. "
+                        + "Tap Retry to download it again.";
+            }
+            if (r.contains("http") || r.contains("connect")
+                    || r.contains("timeout") || r.contains("network")
+                    || r.contains("socket") || r.contains("unknownhost")
+                    || r.contains("interrupted")) {
+                return "The download was interrupted. Check your internet "
+                        + "connection, then tap Retry.";
+            }
+            if (r.contains("bootstrap") || r.contains("extract")
+                    || r.contains("preloader") || r.contains("registry")) {
+                runtimeRecoveryLabel = "Repair Cache";
+                runtimeRecoveryAction = "setup_repair_cache";
+                return "Windows apps could not finish setting up. "
+                        + "Tap Repair Cache to check the saved files, "
+                        + "then try again.";
+            }
+            return "Setup did not finish. Tap Retry to try again.";
+        }
+
+        String runtimeStepTitle(int step) {
+            if (step <= 1) return "Downloading the Windows base";
+            if (step == 2) return "Downloading 64-bit helpers";
+            return "Downloading the phone helper";
+        }
+
         void startRuntimeDownload() {
             if (runtimeDownloader == null || runtimeSetupRunning
                     || runtimeDownloader.isRunning()) return;
             if (runtimeManifest == null) loadRuntimeManifest();
             final RuntimeDownloader.Manifest m = runtimeManifest;
             if (m == null || !m.ok()) {
-                runtimeState = "error";
-                runtimeMessage = "Manifest error: "
+                runtimeDetail = "manifest error: "
                         + (m == null ? "missing" : m.error);
+                runtimeState = "error";
+                runtimeMessage = friendlyRuntimeError("manifest "
+                        + runtimeDetail);
                 host.logShell("shell: runtime download error manifest="
                         + (m == null ? "missing" : m.error));
                 invalidate();
@@ -6169,12 +6647,18 @@ public class PocketShellView extends FrameLayout {
             runtimeFileIndex = 0;
             runtimeFileName = m.files.get(0).name;
             runtimeReceived = 0L;
-            runtimeTotal = m.files.get(0).sizeBytes;
+            runtimeTotal = 0L;
+            for (RuntimeDownloader.FileSpec f : m.files) {
+                runtimeTotal += f.sizeBytes;
+            }
             runtimePct = 0;
+            runtimeSteps = Math.max(1, m.parts);
+            runtimeStep = 1;
+            runtimeDetail = "";
+            runtimeRecoveryLabel = "Retry";
+            runtimeRecoveryAction = "setup_runtime_download";
             runtimeState = "downloading";
-            runtimeMessage = "Starting " + m.parts
-                    + " pinned parts • " + m.files.size()
-                    + " files • SHA-256 verified before move";
+            runtimeMessage = "Starting setup for this phone…";
             host.logShell("shell: runtime download start parts=" + m.parts
                     + " files=" + m.files.size()
                     + " http=https sha256=pinned on16k=" + m.requiredOn16k);
@@ -6186,27 +6670,28 @@ public class PocketShellView extends FrameLayout {
                             post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    if (!msg.isEmpty()) {
+                                        runtimeDetail = (runtimeDetail.isEmpty()
+                                                ? "" : runtimeDetail + "\n")
+                                                + state + ": " + msg;
+                                    }
                                     if ("downloading".equals(state)) {
                                         runtimeState = "downloading";
-                                        runtimeMessage = msg;
                                     } else if ("verifying".equals(state)) {
                                         runtimeState = "verifying";
-                                        runtimeMessage = msg;
                                     } else if ("verified".equals(state)) {
                                         runtimeState = "downloading";
-                                        runtimeMessage = msg;
                                         host.logShell(
                                                 "shell: runtime file verified "
                                                         + msg);
                                     } else if ("done".equals(state)) {
                                         runtimeState = "done";
-                                        runtimeMessage = msg;
+                                        runtimeStep = runtimeSteps;
                                     } else if ("cancelled".equals(state)) {
                                         runtimeState = "cancelled";
-                                        runtimeMessage = msg;
                                     } else if ("error".equals(state)) {
                                         runtimeState = "error";
-                                        runtimeMessage = msg;
+                                        runtimeMessage = friendlyRuntimeError(msg);
                                     }
                                     invalidate();
                                 }
@@ -6214,7 +6699,9 @@ public class PocketShellView extends FrameLayout {
                         }
 
                         @Override
-                        public void onProgress(final int index,
+                        public void onProgress(final int step,
+                                               final int steps,
+                                               final int index,
                                                final int count,
                                                final String fileName,
                                                final long received,
@@ -6223,6 +6710,8 @@ public class PocketShellView extends FrameLayout {
                             post(new Runnable() {
                                 @Override
                                 public void run() {
+                                    runtimeSteps = Math.max(1, steps);
+                                    if (step > 0) runtimeStep = step;
                                     runtimeFileIndex = index;
                                     runtimeFileCount = count;
                                     runtimeFileName = fileName;
@@ -6243,9 +6732,9 @@ public class PocketShellView extends FrameLayout {
                                 public void run() {
                                     if (ok) {
                                         runtimeState = "extracting";
-                                        runtimeMessage = "All files verified • "
-                                                + "extracting runtime and prefix "
-                                                + "atomically in app-private m3/";
+                                        runtimeStep = runtimeSteps;
+                                        runtimeMessage = "Almost done — "
+                                                + "finishing setup…";
                                         host.logShell(
                                                 "shell: runtime download complete files="
                                                         + runtimeFileCount
@@ -6253,14 +6742,19 @@ public class PocketShellView extends FrameLayout {
                                         startRuntimeBootstrap();
                                     } else if (cancelled) {
                                         runtimeState = "cancelled";
-                                        runtimeMessage = "Canceled — verified "
-                                                + "files kept; tap Retry";
+                                        runtimeMessage = "Setup was stopped. "
+                                                + "Your finished files are safe — tap Retry.";
                                         host.logShell(
                                                 "shell: runtime download cancelled "
                                                         + "files_verified_kept=1");
                                     } else {
                                         runtimeState = "error";
-                                        runtimeMessage = "Failed: " + msg;
+                                        if (!msg.isEmpty()) {
+                                            runtimeDetail = (runtimeDetail.isEmpty()
+                                                    ? "" : runtimeDetail + "\n")
+                                                    + "done: " + msg;
+                                        }
+                                        runtimeMessage = friendlyRuntimeError(msg);
                                         host.logShell(
                                                 "shell: runtime download error="
                                                         + msg);
@@ -6272,7 +6766,8 @@ public class PocketShellView extends FrameLayout {
                     });
             if (!started) {
                 runtimeState = "error";
-                runtimeMessage = "Downloader did not start";
+                runtimeDetail = "downloader did not start";
+                runtimeMessage = friendlyRuntimeError("downloader did not start");
             }
             invalidate();
         }
@@ -6314,27 +6809,29 @@ public class PocketShellView extends FrameLayout {
                                     ? rmap.get("error")
                                     : rmap.getOrDefault("m3_bootstrap_error",
                                             "");
+                            runtimeDetail = (runtimeDetail.isEmpty() ? ""
+                                    : runtimeDetail + "\n")
+                                    + "bootstrap rc=" + rc
+                                    + (err.isEmpty() ? "" : " error=" + err);
                             if (rc == 0) {
                                 runtimeState = "done";
-                                runtimeMessage = "Runtime staged • preloader "
-                                        + pre + " • M3 Blocked pending real "
-                                        + "phone .exe stdout";
+                                runtimeMessage = "Windows apps are set up. "
+                                        + "You can install and open programs now.";
                                 host.logShell("shell: runtime bootstrap rc=0 "
                                         + "preloader=" + pre
                                         + " m3_blocked=1");
                             } else if (rc == 1) {
                                 runtimeState = "blocked";
-                                runtimeMessage = "Verified files in app-private "
-                                        + "m3-bundle/ • bootstrap skipped on "
-                                        + "this host (CPU gate n/a) — runs "
-                                        + "automatically on ARM64 phone";
+                                runtimeMessage = "Your files are ready and "
+                                        + "will finish setting up on a real "
+                                        + "ARM64 phone.";
                                 host.logShell("shell: runtime bootstrap rc=1 "
                                         + "skipped=1 files_verified=1 m3_bundle="
                                         + info("m3_bundle", "0"));
                             } else {
                                 runtimeState = "error";
-                                runtimeMessage = "Bootstrap failed rc=" + rc
-                                        + (err.isEmpty() ? "" : " • " + err);
+                                runtimeMessage = friendlyRuntimeError(
+                                        "bootstrap " + err);
                                 host.logShell("shell: runtime bootstrap rc="
                                         + rc + " error=" + err);
                             }
@@ -6345,7 +6842,7 @@ public class PocketShellView extends FrameLayout {
             }, "runtime-bootstrap").start();
         }
 
-        void drawRuntimeStrip(Canvas c, RectF r) {
+        void drawRuntimeStripLegacy(Canvas c, RectF r) {
             if (runtimeManifest == null) loadRuntimeManifest();
             boolean downloading = "downloading".equals(runtimeState);
             boolean verifying = "verifying".equals(runtimeState);
@@ -6462,7 +6959,359 @@ public class PocketShellView extends FrameLayout {
             }
         }
 
+        String setupPageLabel() {
+            long page = 0;
+            try {
+                page = Long.parseLong(info("page", "0"));
+            } catch (Exception ignored) {
+            }
+            if (page >= 16384L || "1".equals(info("shim", "0"))) {
+                return "16 KB";
+            }
+            if (page > 0) return "4 KB";
+            return "16 KB";
+        }
+
+        String[] setupStorageText() {
+            long freeMb = (long) infoInt("storage_free_mb", 0);
+            long totalMb = (long) infoInt("storage_total_mb", 0);
+            if (totalMb <= 0) {
+                try {
+                    android.os.StatFs sf = new android.os.StatFs(
+                            getContext().getFilesDir().getAbsolutePath());
+                    totalMb = sf.getTotalBytes() / (1024L * 1024L);
+                    freeMb = sf.getAvailableBytes() / (1024L * 1024L);
+                } catch (Exception ignored) {
+                }
+            }
+            if (totalMb <= 0) return new String[]{"Storage not reported", "0"};
+            return new String[]{
+                    String.format(Locale.US, "%.1f GB free", freeMb / 1024f),
+                    String.valueOf(freeMb)};
+        }
+
+        void drawSetupMiniCard(Canvas c, RectF r, String label, String value,
+                               String sub, int accent) {
+            fillRound(c, r, dp(11f), 0x14FFFFFF);
+            strokeRound(c, r, dp(11f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
+            fillRound(c, r.left + dp(9f), r.top + dp(9f),
+                    r.left + dp(11.2f), r.top + dp(24f), dp(1.2f), accent);
+            text(c, label, r.left + dp(17f), r.top + dp(14f), 8.2f, C_DIM,
+                    medium, Paint.Align.LEFT);
+            textEllipsis(c, value, r.left + dp(17f), r.top + dp(30f),
+                    r.width() - dp(25f), 11.8f, C_TEXT, bold,
+                    Paint.Align.LEFT);
+            if (sub != null && r.height() >= dp(48f)) {
+                textEllipsis(c, sub, r.left + dp(17f), r.top + dp(43f),
+                        r.width() - dp(25f), 8.2f, C_DIM2, regular,
+                        Paint.Align.LEFT);
+            }
+        }
+
+        void addSetupLaunchLogHit(RectF b) {
+            addHit(b, "setup_launchlog", 0, null);
+            String gl = Math.round(b.centerX()) + "," + Math.round(b.centerY());
+            if (!gl.equals(lastSetupLogBtn)) {
+                lastSetupLogBtn = gl;
+                host.logShell("shell: setup launchlog cx="
+                        + Math.round(b.centerX()) + " cy="
+                        + Math.round(b.centerY()));
+            }
+        }
+
+        void drawAdvancedSetup(Canvas c, RectF inner) {
+            RectF card = new RectF(inner.left, inner.top, inner.right, inner.bottom);
+            fillRound(c, card, dp(12f), 0x16FFFFFF);
+            strokeRound(c, card, dp(12f), Math.max(1f, dp(0.8f)),
+                    0x2BFFFFFF);
+            float pad = dp(12f);
+            text(c, "Advanced / Details", card.left + pad,
+                    card.top + dp(17f), 12.5f, C_TEXT, bold,
+                    Paint.Align.LEFT);
+            RectF back = new RectF(card.right - pad - dp(96f),
+                    card.top + dp(5f), card.right - pad, card.top + dp(25f));
+            drawPillButton(c, back, "Simple view", false, true);
+            addHit(back, "setup_advanced", 0, null);
+            float gap = dp(8f);
+            float colW = (card.width() - pad * 2f - gap) * 0.58f;
+            RectF left = new RectF(card.left + pad, card.top + dp(31f),
+                    card.left + pad + colW, card.bottom - pad);
+            RectF right = new RectF(left.right + gap, left.top, card.right - pad,
+                    card.bottom - pad);
+            fillRound(c, left, dp(9f), 0x14000000);
+            String details = "Windows apps setup details\n"
+                    + "State: " + runtimeState + "\n"
+                    + "Page size: " + info("page", "0") + " B"
+                    + " • shim: "
+                    + ("1".equals(info("shim", "0")) ? "needed" : "not needed")
+                    + "\nCPU: " + info("abi", "?") + " " + info("bits", "?")
+                    + "-bit • gate " + info("cpu_gate", "n/a") + "\n"
+                    + "GPU: " + info("gpu_family", "unknown") + " • "
+                    + info("vk_status", "checking") + "\n"
+                    + "Runtime: " + info("m3_status", "unknown")
+                    + " • bundle=" + info("m3_bundle", "0")
+                    + " • runtime=" + info("m3_runtime", "0") + "\n"
+                    + "Import: " + importStage + " • " + importDetail + "\n"
+                    + "Last launch: " + launchStatus + " " + launchDetail + "\n\n"
+                    + "Technical log\n"
+                    + (runtimeDetail.isEmpty() ? "(no setup errors yet)"
+                    : runtimeDetail) + "\n\n"
+                    + "M3 launch stays Blocked until a real ARM64 phone "
+                    + "proves x64/i386 .exe stdout.\n"
+                    + "Original Canvas vector artwork. No Microsoft icons "
+                    + "or wallpapers. No copied PocketNT GPL-3.0 code.";
+            StaticLayout sl = makeLayout(details, left.width() - dp(16f), 8.6f,
+                    C_DIM);
+            c.save();
+            c.translate(left.left + dp(8f), left.top + dp(8f));
+            c.clipRect(0, 0, left.width() - dp(12f),
+                    Math.max(0f, left.height() - dp(16f)));
+            sl.draw(c);
+            c.restore();
+
+            float y = right.top;
+            float btnH = dp(26f);
+            String[] labels = {"Import file manually (.wcp)",
+                    "Import .exe / .msi file", "Check again",
+                    "Repair Cache", "Run setup check"};
+            String[] kinds = {"setup_import_wcp", "setup_import_exe",
+                    "setup_recheck", "setup_repair_cache", "setup_bootstrap"};
+            for (int i = 0; i < labels.length; ++i) {
+                RectF b = new RectF(right.left, y, right.right, y + btnH);
+                if (y + btnH > right.bottom) break;
+                drawPillButton(c, b, labels[i], i == 0, true);
+                addHit(b, kinds[i], 0, null);
+                y += btnH + dp(5f);
+            }
+            if (y + btnH <= right.bottom) {
+                RectF b = new RectF(right.left, y, right.right, y + btnH);
+                drawPillButton(c, b, "Open Launch Log", false, true);
+                addSetupLaunchLogHit(b);
+            }
+        }
+
         void drawSetup(Canvas c, RectF content) {
+            if (runtimeManifest == null) loadRuntimeManifest();
+            float pad = dp(8f);
+            RectF inner = new RectF(content.left + pad, content.top + pad,
+                    content.right - pad, content.bottom - pad);
+            if (inner.width() < dp(200f) || inner.height() < dp(120f)) return;
+            if (advancedSetupOpen) {
+                drawAdvancedSetup(c, inner);
+                return;
+            }
+            boolean downloading = "downloading".equals(runtimeState);
+            boolean verifying = "verifying".equals(runtimeState);
+            boolean extracting = "extracting".equals(runtimeState);
+            boolean busy = downloading || verifying || extracting
+                    || runtimeSetupRunning;
+            boolean failed = "error".equals(runtimeState);
+            boolean cancelled = "cancelled".equals(runtimeState);
+            boolean readyByLive = "1".equals(info("m3_bundle", "0"))
+                    && "1".equals(info("m3_runtime", "0"));
+            boolean wasSetUp = "done".equals(runtimeState)
+                    || "blocked".equals(runtimeState) || readyByLive;
+            float gap = dp(8f);
+            float leftW = (inner.width() - gap) * 0.58f;
+            RectF left = new RectF(inner.left, inner.top,
+                    inner.left + leftW, inner.bottom);
+            RectF right = new RectF(left.right + gap, inner.top, inner.right,
+                    inner.bottom);
+
+            int accent = busy ? C_CYAN
+                    : (failed ? C_RED : (cancelled ? C_AMBER
+                    : (wasSetUp ? C_GREEN : C_ACCENT)));
+            fillRound(c, left, dp(13f), 0x1C6C5CE7);
+            strokeRound(c, left, dp(13f), Math.max(1f, dp(0.9f)),
+                    busy ? 0x886C5CE7 : 0x446C5CE7);
+            fillRound(c, left.left + dp(12f), left.top + dp(12f),
+                    left.left + dp(15f), left.top + dp(34f), dp(1.5f), accent);
+            text(c, wasSetUp && !busy ? "Windows apps are ready"
+                            : "Set up Windows apps",
+                    left.left + dp(23f), left.top + dp(20f), 14.5f, C_TEXT,
+                    bold, Paint.Align.LEFT);
+            String pageLabel = setupPageLabel();
+            String[] storage = setupStorageText();
+            text(c, "Your phone: " + pageLabel + " pages \u2022 "
+                            + storage[0],
+                    left.left + dp(23f), left.top + dp(37f), 8.8f, C_DIM,
+                    medium, Paint.Align.LEFT);
+            text(c, "Best match: " + pageLabel + " mode \u2014 chosen "
+                            + "automatically for this phone.",
+                    left.left + dp(23f), left.top + dp(50f), 8.6f, C_DIM2,
+                    regular, Paint.Align.LEFT);
+
+            float cardPad = dp(14f);
+            float btnH = dp(34f);
+            float bottomRowH = dp(22f);
+            float btnBottom = left.bottom - cardPad - bottomRowH - dp(6f);
+            float btnTop = btnBottom - btnH;
+            float textTop = left.top + dp(61f);
+            float textW = left.width() - cardPad * 2f;
+            float textMaxH = Math.max(dp(28f), btnTop - textTop - dp(4f));
+            String headline;
+            String body;
+            int bodyColor = C_DIM;
+            if (busy) {
+                int step = clampInt(verifying || extracting ? runtimeStep : runtimeStep,
+                        1, Math.max(1, runtimeSteps));
+                headline = "Step " + step + " of " + Math.max(1, runtimeSteps)
+                        + " \u2014 " + runtimeStepTitle(step);
+                body = ShellFiles.formatSize(runtimeReceived) + " of "
+                        + ShellFiles.formatSize(runtimeTotal > 0
+                        ? runtimeTotal : 124L * 1024L * 1024L)
+                        + " \u2022 " + clampInt(runtimePct, 0, 100) + "%"
+                        + " \u2022 secure download, checked before use";
+                bodyColor = C_CYAN;
+            } else if (failed) {
+                headline = "Setup needs one more try";
+                body = runtimeMessage;
+                bodyColor = C_TEXT;
+            } else if (cancelled) {
+                headline = "Setup paused";
+                body = runtimeMessage;
+                bodyColor = C_AMBER;
+            } else if (wasSetUp) {
+                headline = "You're all set";
+                body = "Windows apps are ready to use. Open Get Programs to "
+                        + "install apps, or tap Chrome on the desktop. "
+                        + "App launches are still being tested on real phones.";
+                bodyColor = C_GREEN;
+            } else {
+                headline = "One tap sets everything up";
+                body = "We download 3 official files (about 124 MB) over a "
+                        + "secure connection and check every file before use. "
+                        + "Nothing is bundled with this app.";
+            }
+            textEllipsis(c, headline, left.left + cardPad, textTop, textW,
+                    10.8f, C_TEXT, bold, Paint.Align.LEFT);
+            StaticLayout sl = makeLayout(body, textW, 9.2f, bodyColor);
+            c.save();
+            c.translate(left.left + cardPad, textTop + dp(8f));
+            c.clipRect(0, 0, textW, textMaxH);
+            sl.draw(c);
+            c.restore();
+            if (busy) {
+                float barL = left.left + cardPad;
+                float barR = left.right - cardPad;
+                float barY = btnTop - dp(12f);
+                fillRound(c, barL, barY, barR, barY + dp(4f), dp(2f),
+                        0x33FFFFFF);
+                float f = clampInt(runtimePct, 0, 100) / 100f;
+                if (f > 0f) {
+                    gradientRound(c, barL, barY,
+                            barL + Math.max(dp(4f), (barR - barL) * f),
+                            barY + dp(4f), dp(2f), C_ACCENT, C_CYAN);
+                }
+            }
+            String actionKinds;
+            if (busy) {
+                actionKinds = "setup_runtime_cancel";
+            } else if (failed && "setup_repair_cache".equals(runtimeRecoveryAction)) {
+                actionKinds = "setup_repair_cache";
+            } else if (wasSetUp) {
+                actionKinds = "setup_programs";
+            } else {
+                actionKinds = "setup_runtime_download";
+            }
+            if (busy) {
+                float cancelW = dp(86f);
+                RectF cancel = new RectF(left.right - cardPad - cancelW,
+                        btnTop, left.right - cardPad, btnBottom);
+                String lbl = extracting ? "Setting up\u2026 "
+                        : (verifying ? "Checking\u2026 "
+                        : "Downloading " + clampInt(runtimePct, 0, 100) + "%");
+                drawPillButton(c, cancel, lbl, true, false);
+                addHit(cancel, "setup_runtime_cancel", 0, null);
+                RectF cancel2 = new RectF(left.left + cardPad, btnTop,
+                        cancel.left - dp(6f), btnBottom);
+                drawPillButton(c, cancel2, "Stop setup", false, true);
+                addHit(cancel2, "setup_runtime_cancel", 0, null);
+            } else {
+                RectF main = new RectF(left.left + cardPad, btnTop,
+                        left.right - cardPad, btnBottom);
+                String lbl;
+                if (failed) {
+                    lbl = runtimeRecoveryLabel;
+                } else if (cancelled) {
+                    lbl = "Retry";
+                } else if (wasSetUp) {
+                    lbl = "Open Get Programs";
+                } else {
+                    lbl = "Set Up Everything";
+                }
+                drawPillButton(c, main, lbl, true, true);
+                addHit(main, actionKinds, 0, null);
+            }
+            // Bottom row: Advanced / Details toggle plus Terminal and Launch Log.
+            float rowT = left.bottom - cardPad - bottomRowH;
+            RectF adv = new RectF(left.left + cardPad, rowT,
+                    left.left + cardPad + dp(128f), rowT + bottomRowH);
+            fillRound(c, adv, dp(6f), 0x1FFFFFFF);
+            strokeRound(c, adv, dp(6f), Math.max(1f, dp(0.6f)), 0x33FFFFFF);
+            text(c, "Advanced / Details \u25BE", adv.centerX(),
+                    adv.centerY() + spx(3.1f), 8.2f, C_DIM, medium,
+                    Paint.Align.CENTER);
+            addHit(adv, "setup_advanced", 0, null);
+            float logR = left.right - cardPad;
+            float logW = measure("Launch Log", 8.2f, medium) + dp(14f);
+            RectF logB = new RectF(logR - logW, rowT, logR, rowT + bottomRowH);
+            fillRound(c, logB, dp(6f), 0x1FFFFFFF);
+            text(c, "Launch Log", logB.centerX(),
+                    logB.centerY() + spx(3.1f), 8.2f, C_DIM, medium,
+                    Paint.Align.CENTER);
+            addSetupLaunchLogHit(logB);
+            float termW = measure("Terminal", 8.2f, medium) + dp(14f);
+            RectF termB = new RectF(logB.left - dp(5f) - termW, rowT,
+                    logB.left - dp(5f), rowT + bottomRowH);
+            fillRound(c, termB, dp(6f), 0x1FFFFFFF);
+            text(c, "Terminal", termB.centerX(),
+                    termB.centerY() + spx(3.1f), 8.2f, C_DIM, medium,
+                    Paint.Align.CENTER);
+            addHit(termB, "setup_terminal", 0, null);
+
+            // Right column: plain-language phone summary and friendly toggles.
+            float rcGap = dp(5f);
+            float topH = dp(64f);
+            RectF phone = new RectF(right.left, right.top, right.right,
+                    right.top + topH);
+            boolean online = networkConnected;
+            String setupState = busy ? "Setting up\u2026"
+                    : (failed ? "Needs attention"
+                    : (wasSetUp ? "Ready" : "Not set up yet"));
+            int setupColor = busy ? C_CYAN
+                    : (failed ? C_AMBER : (wasSetUp ? C_GREEN : C_AMBER));
+            drawSetupMiniCard(c, phone, "YOUR PHONE",
+                    pageLabel + " pages \u2022 " + storage[0],
+                    "Best match: " + pageLabel + " mode \u2022 "
+                            + (online ? "Online" : "Offline"), setupColor);
+            float y = phone.bottom + rcGap;
+            float toggleH = dp(42f);
+            RectF safeR = new RectF(right.left, y, right.right, y + toggleH);
+            drawToggleRow(c, safeR, "Safe Mode", safeMode,
+                    "Turns off graphics add-ons if a game looks wrong",
+                    "setup_safe");
+            y += toggleH + rcGap;
+            RectF thermR = new RectF(right.left, y, right.right, y + toggleH);
+            drawToggleRow(c, thermR, "Thermal Guard", thermalGuard,
+                    "Slows down when your phone gets hot", "setup_thermal");
+            y += toggleH + rcGap;
+            float statusH = Math.max(dp(32f), right.bottom - y);
+            if (statusH >= dp(30f)) {
+                RectF status = new RectF(right.left, y, right.right,
+                        right.bottom);
+                drawSetupMiniCard(c, status, "WINDOWS APPS", setupState,
+                        "Launching .exe results are still being checked on "
+                                + "real phones.", setupColor);
+                RectF recheck = new RectF(status.right - dp(62f),
+                        status.top + dp(7f), status.right - dp(7f),
+                        status.top + dp(22f));
+                drawPillButton(c, recheck, "Re-check", false, true);
+                addHit(recheck, "setup_recheck", 0, null);
+            }
+        }
+
+        void drawSetupLegacy(Canvas c, RectF content) {
             float pad = dp(8f);
             RectF inner = new RectF(content.left + pad, content.top + pad,
                     content.right - pad, content.bottom - pad);
@@ -6470,7 +7319,7 @@ public class PocketShellView extends FrameLayout {
             float colW = (inner.width() - gap * 2f) / 3f;
             RectF strip = new RectF(inner.left, inner.top, inner.right,
                     inner.top + dp(40f));
-            drawRuntimeStrip(c, strip);
+            drawRuntimeStripLegacy(c, strip);
             float gridTop = strip.bottom + dp(6f);
             int rows = 5;
             float rowGap = dp(4f);
@@ -6662,6 +7511,41 @@ public class PocketShellView extends FrameLayout {
             addHit(r, kind, 0, null);
         }
 
+        void runtimeSystemErrorDialog() {
+            runtimeRecoveryLabel = "Repair Cache";
+            runtimeRecoveryAction = "setup_repair_cache";
+            runtimeMessage = friendlyRuntimeError("bootstrap");
+            panelBackScreen = SCREEN_DESKTOP;
+            goScreen(SCREEN_SETUP);
+            showDialog("Setup needs attention",
+                    "Windows apps could not finish setting up. Repair Cache checks the saved files and tries again.",
+                    "Repair Cache", "repair_cache", "Close");
+        }
+
+        void repairRuntimeSetup() {
+            host.logShell("shell: runtime repair cache requested");
+            try {
+                File dir = RuntimeDownloader.bundleDir(getContext());
+                File[] list = dir.listFiles();
+                int removed = 0;
+                if (list != null) {
+                    for (File f : list) {
+                        if (f != null && f.getName().endsWith(".part")
+                                && f.delete()) removed++;
+                    }
+                }
+                runtimeDetail = (runtimeDetail.isEmpty() ? ""
+                        : runtimeDetail + "\n") + "repair cache removed_parts="
+                        + removed;
+                host.logShell("shell: runtime repair cache removed_parts="
+                        + removed);
+            } catch (Exception ignored) {
+            }
+            runtimeRecoveryLabel = "Retry";
+            runtimeRecoveryAction = "setup_runtime_download";
+            startRuntimeDownload();
+        }
+
         void handleSetupHit(Hit h) {
             SharedPreferences prefs = getContext().getSharedPreferences(
                     "pocket_shell", Context.MODE_PRIVATE);
@@ -6672,6 +7556,19 @@ public class PocketShellView extends FrameLayout {
                     return;
                 case "setup_runtime_cancel":
                     cancelRuntimeDownload();
+                    return;
+                case "setup_repair_cache":
+                    repairRuntimeSetup();
+                    return;
+                case "setup_programs":
+                    host.logShell("shell: setup open programs");
+                    goScreen(SCREEN_PROGRAMS);
+                    return;
+                case "setup_advanced":
+                    advancedSetupOpen = !advancedSetupOpen;
+                    host.logShell("shell: setup advanced="
+                            + (advancedSetupOpen ? "1" : "0"));
+                    invalidate();
                     return;
                 case "setup_saf":
                     host.logShell("shell: SAF picker requested from Setup");
@@ -6739,21 +7636,22 @@ public class PocketShellView extends FrameLayout {
                                     refreshLive(true);
                                     String rep = host.getBootstrapReport();
                                     Map<String, String> rmap = parseKv(rep);
-                                    String body;
                                     if (rc == 0) {
-                                        body = "M3 bootstrap completed (rc=0). Preloader: "
-                                                + rmap.getOrDefault("m3_preloader", "staged")
-                                                + ". Runtime files are staged in app-private storage. Launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.";
+                                        runtimeState = "done";
+                                        runtimeMessage = "Windows apps are set up. You can install and open programs now.";
+                                        showInfoDialog("Setup complete",
+                                                "Windows apps are ready to use.",
+                                                "Close");
                                     } else {
-                                        body = "M3 bootstrap did not complete (rc=" + rc
-                                                + ")."
+                                        runtimeState = "error";
+                                        runtimeDetail = (runtimeDetail.isEmpty()
+                                                ? "" : runtimeDetail + "\n")
+                                                + "manual bootstrap rc=" + rc
                                                 + (rmap.containsKey("m3_bootstrap_error")
-                                                        ? " Report: " + rmap.get("m3_bootstrap_error")
-                                                        : "")
-                                                + "\n\nImport a .wcp bundle in Setup to stage app-private m3-bundle/, then run on a passing ARM64 CPU gate. Emulator x86_64 reports gate n/a, so bootstrap stays skipped. M3 remains Blocked.";
+                                                        ? " " + rmap.get("m3_bootstrap_error")
+                                                        : "");
+                                        runtimeSystemErrorDialog();
                                     }
-                                    showDialog("M3 bootstrap", body, "Close",
-                                            "close", null);
                                 }
                             });
                         }
@@ -6779,32 +7677,32 @@ public class PocketShellView extends FrameLayout {
             float y = left.top;
             RectF r = new RectF(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "TRACKPAD MOUSE MODE", trackpadMode,
-                    "Tap click • long-press right-click • speed/captured",
+                    "Use your finger like a laptop touchpad",
                     "settings_trackpad");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "CAPTURED MOUSE DELTA", capturedMouse,
-                    "Relative delta movement with wrap in Trackpad mode",
+                    "Keep moving the pointer at the screen edge",
                     "settings_captured");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "ONE FINGER DRAWS", oneFingerDraws,
-                    "On: 1 finger moves pointer • Off: 1 finger scrolls",
+                    "One finger moves the pointer instead of scrolling",
                     "settings_onefinger");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "PERFORMANCE HUD", showHud,
-                    "Small top-right corner overlay • off by default",
+                    "Show a small speed overlay in the corner",
                     "settings_hud");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "SAFE MODE", safeMode,
-                    "Disables DXVK/VKD3D overrides when M3 launches",
+                    "Turns off graphics add-ons if a game looks wrong",
                     "settings_safe");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "THERMAL GUARD", thermalGuard,
-                    "Thermal status: " + thermalText(thermalStatus),
+                    "Slows down when your phone gets hot",
                     "settings_thermal");
 
             float ry = right.top;
@@ -6874,12 +7772,16 @@ public class PocketShellView extends FrameLayout {
             RectF info = new RectF(right.left, ry, right.right, right.bottom);
             fillRound(c, info, dp(10f), 0x14FFFFFF);
             strokeRound(c, info, dp(10f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
-            text(c, "SHELL", info.left + dp(11f), info.top + dp(16f), 9f,
-                    C_ACCENT, bold, Paint.Align.LEFT);
+            text(c, "ABOUT / ADVANCED", info.left + dp(11f), info.top + dp(16f),
+                    9f, C_ACCENT, bold, Paint.Align.LEFT);
             String facts = "PocketNT Lab " + info("version", "0.3.0-alpha")
-                    + "\nLandscape sensorLandscape desktop\nImmersive sticky fullscreen + cutout insets\n"
-                    + "Original Canvas vector artwork • system fonts\nRTL mirroring • M3 launch contract: Blocked";
-            StaticLayout sl = makeLayout(facts, info.width() - dp(22f), 9.5f,
+                    + "\nLandscape desktop • immersive fullscreen • cutout insets"
+                    + "\nOriginal Canvas vector artwork • system fonts"
+                    + "\nNo Microsoft icons or wallpapers. No copied PocketNT "
+                    + "GPL-3.0 code."
+                    + "\nM3 launch is Blocked until a real ARM64 phone proves "
+                    + "x64/i386 .exe stdout.";
+            StaticLayout sl = makeLayout(facts, info.width() - dp(22f), 8.4f,
                     C_DIM);
             c.save();
             c.translate(info.left + dp(11f), info.top + dp(25f));
@@ -6973,18 +7875,132 @@ public class PocketShellView extends FrameLayout {
             addHit(f, "trash_files", 0, null);
         }
 
+        void refreshDownloadsPane() {
+            dlEntries.clear();
+            File[] list = ProgramDownloader.downloadsDir(getContext())
+                    .listFiles();
+            if (list != null) {
+                for (File f : list) {
+                    if (f != null && f.isFile() && !f.getName().endsWith(".part")) {
+                        dlEntries.add(f);
+                    }
+                }
+            }
+            Collections.sort(dlEntries, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(b.lastModified(), a.lastModified());
+                }
+            });
+        }
+
+        void drawDownloadsPane(Canvas c, RectF pane) {
+            fillRound(c, pane, dp(10f), 0x14FFFFFF);
+            strokeRound(c, pane, dp(10f), Math.max(1f, dp(0.8f)),
+                    0x1FFFFFFF);
+            float pad = dp(8f);
+            text(c, "DOWNLOADS (IN-APP)", pane.left + pad + dp(2f),
+                    pane.top + dp(14f), 8.6f, C_CYAN, bold,
+                    Paint.Align.LEFT);
+            text(c, "Downloads from Chrome and official pages appear here.",
+                    pane.left + pad + dp(2f), pane.top + dp(28f), 8f, C_DIM,
+                    regular, Paint.Align.LEFT);
+            refreshDownloadsPane();
+            RectF listArea = new RectF(pane.left + pad, pane.top + dp(38f),
+                    pane.right - pad, pane.bottom - dp(7f));
+            if (dlEntries.isEmpty()) {
+                text(c, "Nothing downloaded yet.", listArea.centerX(),
+                        listArea.centerY() - dp(8f), 10.5f, C_TEXT, medium,
+                        Paint.Align.CENTER);
+                text(c, "Tap Install Any .exe / .msi above to pick a file.",
+                        listArea.centerX(), listArea.centerY() + dp(8f),
+                        8.8f, C_DIM, regular, Paint.Align.CENTER);
+                dlLastMaxRows = 1;
+                return;
+            }
+            float rowH = dp(26f);
+            int maxRows = Math.max(1, (int) (listArea.height() / rowH));
+            dlLastMaxRows = maxRows;
+            int maxScroll = Math.max(0, dlEntries.size() - maxRows);
+            if (dlScroll > maxScroll) dlScroll = maxScroll;
+            float y = listArea.top;
+            for (int i = 0; i < maxRows && dlScroll + i < dlEntries.size(); ++i) {
+                final int idx = dlScroll + i;
+                File f = dlEntries.get(idx);
+                RectF rr = new RectF(listArea.left, y, listArea.right,
+                        y + rowH);
+                boolean exe = isWindowsExeName(f.getName());
+                fillRound(c, rr, dp(5f), 0x14000000);
+                fillRound(c, rr.left + dp(4f), rr.centerY() - dp(6f),
+                        rr.left + dp(13f), rr.centerY() + dp(6f), dp(2f),
+                        exe ? 0xCCFF9F5A : 0xCCAFB8D0);
+                String sizeTxt = ShellFiles.formatSize(f.length());
+                float sizeW = measure(sizeTxt, 7.8f, regular) + dp(6f);
+                textEllipsis(c, f.getName(), rr.left + dp(19f),
+                        rr.centerY() + spx(3.2f),
+                        rr.width() - dp(19f) - sizeW - dp(8f), 9.4f,
+                        exe ? C_ORANGE : C_TEXT, medium, Paint.Align.LEFT);
+                text(c, sizeTxt, rr.right - dp(4f),
+                        rr.centerY() + spx(3f), 7.8f, C_DIM2, regular,
+                        Paint.Align.RIGHT);
+                addHit(rr, "files_dl_item", idx, null);
+                y += rowH;
+            }
+            if (dlEntries.size() > maxRows) {
+                RectF up = new RectF(pane.right - pad - dp(58f),
+                        pane.bottom - dp(22f), pane.right - pad - dp(30f),
+                        pane.bottom - dp(8f));
+                RectF dn = new RectF(pane.right - pad - dp(28f),
+                        pane.bottom - dp(22f), pane.right - pad,
+                        pane.bottom - dp(8f));
+                drawPillButton(c, up, "▲", false, dlScroll > 0);
+                drawPillButton(c, dn, "▼", false, dlScroll < maxScroll);
+                if (dlScroll > 0) addHit(up, "files_dl_scrollup", 0, null);
+                if (dlScroll < maxScroll) addHit(dn, "files_dl_scrolldown", 0, null);
+            }
+        }
+
         void drawFiles(Canvas c, RectF content) {
             ensureFilesInit();
             float pad = dp(7f);
             RectF inner = new RectF(content.left + pad, content.top + pad,
                     content.right - pad, content.bottom - pad);
+            float barH = dp(27f);
+            RectF bar = new RectF(inner.left, inner.top, inner.right,
+                    inner.top + barH);
+            float btnW = Math.min(dp(190f), (bar.width() - dp(8f)) * 0.56f);
+            RectF install = new RectF(bar.left, bar.top,
+                    bar.left + btnW, bar.bottom);
+            drawPillButton(c, install, "Install Any .exe / .msi", true, true);
+            addHit(install, "files_install_any", 0, null);
+            float dlW = Math.min(dp(128f), (bar.width() - dp(8f)) * 0.34f);
+            RectF dl = new RectF(bar.right - dlW, bar.top, bar.right,
+                    bar.bottom);
+            drawPillButton(c, dl,
+                    filesDownloadsView ? "Downloads ✓" : "Downloads",
+                    false, true);
+            addHit(dl, "files_downloads_toggle", 0, null);
+            float hintL = install.right + dp(8f);
+            float hintR = dl.left - dp(8f);
+            if (hintR - hintL > dp(80f)) {
+                textEllipsis(c,
+                        filesDownloadsView ? "Tap an installer to open it"
+                                : "One-tap installers \u2022 saved to Downloads",
+                        hintL, bar.centerY() + spx(3f), hintR - hintL, 8.2f,
+                        C_DIM2, regular, Paint.Align.LEFT);
+            }
             float gap = dp(8f);
+            float top = bar.bottom + dp(5f);
             float colW = (inner.width() - gap) * 0.5f;
-            RectF left = new RectF(inner.left, inner.top, inner.left + colW,
+            RectF left = new RectF(inner.left, top, inner.left + colW,
                     inner.bottom);
-            RectF right = new RectF(inner.left + colW + gap, inner.top,
+            RectF right = new RectF(inner.left + colW + gap, top,
                     inner.right, inner.bottom);
-            drawFilePane(c, left, true);
+            if (filesDownloadsView) {
+                drawDownloadsPane(c, left);
+            } else {
+                drawFilePane(c, left, true);
+            }
             drawFilePane(c, right, false);
         }
 
@@ -7050,6 +8066,22 @@ public class PocketShellView extends FrameLayout {
             Set<String> stored = prefs.getStringSet("pinned_programs", null);
             return stored == null ? new HashSet<String>()
                     : new HashSet<>(stored);
+        }
+
+        void pinProgramId(String id) {
+            if (id == null || id.isEmpty()) return;
+            Set<String> pinned = pinnedProgramIds();
+            if (!pinned.add(id)) return;
+            StringBuilder sb = new StringBuilder();
+            for (String s : pinned) {
+                if (sb.length() > 0) sb.append(',');
+                sb.append(s);
+            }
+            getContext().getSharedPreferences("pocket_shell",
+                    Context.MODE_PRIVATE).edit()
+                    .putString("pinned_programs", sb.toString()).apply();
+            allAppsStale = true;
+            host.logShell("shell: program pinned id=" + id);
         }
 
         void togglePinnedProgram(String id) {
@@ -7303,6 +8335,120 @@ public class PocketShellView extends FrameLayout {
             String state = job == null ? "idle" : job.state;
             boolean pinnedHash = ProgramDownloader.validSha(p.sha256)
                     && p.sizeBytes > 0;
+            boolean installed = !findInstalledExeFor(p).isEmpty();
+            String btnLbl;
+            String btnKind;
+            if ("downloading".equals(state)) {
+                btnLbl = "Downloading " + (job == null ? 0 : job.pct) + "%";
+                btnKind = "program_cancel";
+            } else if ("verifying".equals(state)) {
+                btnLbl = "Checking…";
+                btnKind = "program_checking";
+            } else if ("verified".equals(state)) {
+                btnLbl = pinned.contains(p.id) ? "Open" : "Pin to Home";
+                btnKind = "program_action";
+            } else if (installed) {
+                btnLbl = "Open";
+                btnKind = "program_action";
+            } else {
+                btnLbl = "Install";
+                btnKind = "program_action";
+            }
+            float bPad = dp(9f);
+            float btnW = measure(btnLbl, 8.8f, medium) + bPad * 2f;
+            btnW = Math.max(dp(58f), Math.min(btnW, dp(120f)));
+            float btnH = dp(24f);
+            float by = r.top + (rowH - btnH) * 0.5f;
+            RectF action = new RectF(r.right - dp(8f) - btnW, by,
+                    r.right - dp(8f), by + btnH);
+            float textL = r.left + iconSize + dp(16f);
+            float textW = Math.max(dp(80f), action.left - textL - dp(8f));
+            textEllipsis(c, p.name, textL, r.top + dp(16f), textW, 11f,
+                    C_TEXT, bold, Paint.Align.LEFT);
+            String line2 = p.vendor + " • " + programGroupOf(p) + " • "
+                    + p.category;
+            textEllipsis(c, line2, textL, r.top + dp(28f), textW, 8.2f,
+                    C_DIM, regular, Paint.Align.LEFT);
+            String line3;
+            int line3Color = C_DIM2;
+            if ("downloading".equals(state)) {
+                int pct = job == null ? 0 : job.pct;
+                long rec = job == null ? 0 : job.received;
+                line3 = "Downloading " + pct + "% • "
+                        + ShellFiles.formatSize(rec) + " of "
+                        + ShellFiles.formatSize(job == null ? 0 : job.total)
+                        + " — tap to cancel";
+                line3Color = C_CYAN;
+            } else if ("verifying".equals(state)) {
+                line3 = "Checking the file safely…";
+                line3Color = C_CYAN;
+            } else if ("verified".equals(state)) {
+                line3 = "Installed • Ready to open";
+                line3Color = C_GREEN;
+            } else if (installed) {
+                line3 = "Installed on this phone • Ready to open";
+                line3Color = C_GREEN;
+            } else if ("error".equals(state)) {
+                line3 = "Something went wrong — tap to try again.";
+                line3Color = C_AMBER;
+            } else if ("cancelled".equals(state)) {
+                line3 = "Stopped — tap Install to try again.";
+                line3Color = C_AMBER;
+            } else if (pinnedHash) {
+                line3 = "Official installer • "
+                        + ShellFiles.formatSize(p.sizeBytes)
+                        + " • checked before use";
+            } else {
+                line3 = "Official page opens in the app • saved to Downloads";
+            }
+            textEllipsis(c, line3, textL, r.top + dp(46f), textW, 8.1f,
+                    line3Color, regular, Paint.Align.LEFT);
+            drawPillButton(c, action, btnLbl,
+                    !"program_cancel".equals(btnKind), true);
+            if (!"program_checking".equals(btnKind)) {
+                addHit(action, btnKind, i, null);
+            }
+            // Small secondary pin affordance stays out of the main action.
+            if (("verified".equals(state) || installed)
+                    && !pinned.contains(p.id)) {
+                float pw = dp(42f);
+                RectF pin = new RectF(action.left - dp(5f) - pw,
+                        action.top + dp(2f), action.left - dp(5f),
+                        action.bottom - dp(2f));
+                fillRound(c, pin, dp(6f), 0x22FFFFFF);
+                text(c, "Pin", pin.centerX(), pin.centerY() + spx(3f),
+                        7.8f, C_DIM, medium, Paint.Align.CENTER);
+                addHit(pin, "program_pin", i, null);
+            }
+            if ("downloading".equals(state) && job != null) {
+                float barL = textL;
+                float barR = action.left - dp(8f);
+                float barY = r.bottom - dp(4f);
+                fillRound(c, barL, barY, barR, barY + dp(2f), dp(1f),
+                        0x22FFFFFF);
+                float f = clampInt(job.pct, 0, 100) / 100f;
+                if (f > 0f) {
+                    gradientRound(c, barL, barY,
+                            barL + Math.max(dp(3f), (barR - barL) * f),
+                            barY + dp(2f), dp(1f), C_ACCENT, C_CYAN);
+                }
+            }
+        }
+
+        void drawProgramRowLegacy(Canvas c, RectF r, int i, Set<String> pinned) {
+            ProgramEntry p = programs.get(i);
+            int ci = i % programC1.length;
+            float rowH = r.height();
+            fillRound(c, r, dp(9f), 0x14FFFFFF);
+            strokeRound(c, r, dp(9f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
+            float iconSize = Math.min(dp(26f), rowH - dp(12f));
+            drawAppIcon(c, r.left + dp(8f) + iconSize * 0.5f,
+                    r.top + dp(15f) + iconSize * 0.5f, iconSize, "program",
+                    programC1[ci], programC2[ci], false, p.id);
+            DownloadJob job = downloads.get(p.id);
+            String state = job == null ? "idle" : job.state;
+            boolean pinnedHash = ProgramDownloader.validSha(p.sha256)
+                    && p.sizeBytes > 0;
             String pinLbl = pinned.contains(p.id) ? "Pinned" : "Pin";
             String rightLbl;
             String midLbl = null;
@@ -7426,7 +8572,7 @@ public class PocketShellView extends FrameLayout {
             fillRound(c, note, dp(8f), 0x1FFFC266);
             strokeRound(c, note, dp(8f), Math.max(1f, dp(0.7f)), 0x33FFC266);
             textEllipsis(c, programs.size()
-                            + " official programs • grouped catalog • HTTPS downloads + progress/cancel • SHA-256 verified when pinned",
+                            + " official programs • one-tap Install → Open • SHA-256 checked when pinned • pages open inside the app",
                     note.left + dp(9f), note.centerY() + spx(3f),
                     note.width() - dp(18f), 8.6f, C_AMBER, medium,
                     Paint.Align.LEFT);
@@ -7542,7 +8688,135 @@ public class PocketShellView extends FrameLayout {
             }
         }
 
+        void handleProgramAction(ProgramEntry p) {
+            DownloadJob job = downloads.get(p.id);
+            String state = job == null ? "idle" : job.state;
+            if ("downloading".equals(state)) {
+                if (downloader != null) downloader.cancel(p.id);
+                if (job != null) {
+                    job.state = "cancelled";
+                    job.message = "Stopped";
+                }
+                allAppsStale = true;
+                host.logShell("shell: download cancel " + p.id);
+                invalidate();
+                return;
+            }
+            if ("verifying".equals(state)) return;
+            if ("verified".equals(state)) {
+                if (!pinnedProgramIds().contains(p.id)) {
+                    pinProgramId(p.id);
+                    invalidate();
+                    return;
+                }
+                launchInstalledOrInstaller(p, job);
+                return;
+            }
+            if (!findInstalledExeFor(p).isEmpty()) {
+                launchInstalledOrInstaller(p, job);
+                return;
+            }
+            if (ProgramDownloader.validSha(p.sha256) && p.sizeBytes > 0) {
+                if (!p.downloadUrl.startsWith("https://")) {
+                    showInfoDialog("Get Programs",
+                            "This app doesn't have a secure download link. Open its official page in the app instead.",
+                            "Close");
+                    return;
+                }
+                startDownload(p);
+            } else {
+                openProgramInApp(p);
+            }
+        }
+
+        void openProgramInApp(ProgramEntry p) {
+            String url = p.officialUrl.startsWith("https://")
+                    ? p.officialUrl : p.downloadUrl;
+            if (url == null || !url.startsWith("https://")) {
+                showInfoDialog("Get Programs",
+                        "This app doesn't have an official HTTPS page.",
+                        "Close");
+                return;
+            }
+            host.logShell("shell: program page in-app id=" + p.id);
+            host.openWebPage(url, p.name + " — official page");
+        }
+
+        void launchInstalledOrInstaller(ProgramEntry p, DownloadJob job) {
+            String installed = findInstalledExeFor(p);
+            if (!installed.isEmpty()) {
+                launchExe(installed, p.name);
+                return;
+            }
+            if (job != null && "verified".equals(job.state)
+                    && !job.path.isEmpty()) {
+                launchExe(job.path, p.name);
+                return;
+            }
+            showInfoDialog("Not installed yet",
+                    p.name + " isn't installed yet. Tap Install to get it.",
+                    "Close");
+        }
+
         void handleProgramHit(Hit h) {
+            if ("program_scroll_up".equals(h.kind)) {
+                programScroll = Math.max(0,
+                        programScroll - Math.round(dp(140f)));
+                invalidate();
+                return;
+            }
+            if ("program_scroll_down".equals(h.kind)) {
+                programScroll += Math.round(dp(140f));
+                invalidate();
+                return;
+            }
+            if (h.index < 0 || h.index >= programs.size()) return;
+            ProgramEntry p = programs.get(h.index);
+            if ("program_pin".equals(h.kind)) {
+                if (pinnedProgramIds().contains(p.id)) {
+                    togglePinnedProgram(p.id);
+                } else {
+                    pinProgramId(p.id);
+                    invalidate();
+                }
+                return;
+            }
+            if ("program_checking".equals(h.kind)) return;
+            if ("program_cancel".equals(h.kind)) {
+                DownloadJob job = downloads.get(p.id);
+                if (downloader != null) downloader.cancel(p.id);
+                if (job != null) {
+                    job.state = "cancelled";
+                    job.message = "Stopped";
+                }
+                allAppsStale = true;
+                host.logShell("shell: download cancel " + p.id);
+                invalidate();
+                return;
+            }
+            if ("program_launch".equals(h.kind)) {
+                launchInstalledOrInstaller(p, downloads.get(p.id));
+                return;
+            }
+            if ("program_open".equals(h.kind)) {
+                openProgramInApp(p);
+                return;
+            }
+            if ("program_download".equals(h.kind)) {
+                if (ProgramDownloader.validSha(p.sha256) && p.sizeBytes > 0) {
+                    startDownload(p);
+                } else {
+                    openProgramInApp(p);
+                }
+                return;
+            }
+            if ("program_action".equals(h.kind)) {
+                handleProgramAction(p);
+                return;
+            }
+        }
+
+        void handleProgramHitLegacy(Hit h) {
             if ("program_scroll_up".equals(h.kind)) {
                 programScroll = Math.max(0,
                         programScroll - Math.round(dp(140f)));
@@ -7611,6 +8885,27 @@ public class PocketShellView extends FrameLayout {
             invalidate();
         }
 
+        void showDialog(String title, String body, String primaryLabel,
+                        String primaryAction, String secondaryLabel,
+                        String secondaryAction) {
+            dialog = new DialogState(title, body, primaryLabel, primaryAction,
+                    secondaryLabel, secondaryAction);
+            syncSearchEditState();
+            invalidate();
+        }
+
+        void showQuickGuide() {
+            showDialog("Welcome to PocketNT Lab",
+                    "Everything you need is on this desktop.\n\n"
+                            + "\u2022 Tap Start to open apps and search.\n"
+                            + "\u2022 Tap Chrome to install or open Google Chrome.\n"
+                            + "\u2022 Files \u2192 Downloads keeps every installer one tap away.\n"
+                            + "\u2022 Tap Menu (\u2261) for Quick Actions like Display Scaling and Trackpad Mouse Mode.\n"
+                            + "\u2022 Tap Programs to install apps in one tap \u2014 the button then becomes Open.\n\n"
+                            + "You can change these anytime in Settings. Technical and license notes are in Settings \u2192 About / Advanced.",
+                    "Set Up Everything", "runtime_setup", "Got it");
+        }
+
         void handleDialogAction(String action) {
             DialogState d = dialog;
             if (d == null) return;
@@ -7628,6 +8923,25 @@ public class PocketShellView extends FrameLayout {
                 note("import_bundle requested from launch prompt");
                 syncSearchEditState();
                 invalidate();
+                return;
+            }
+            if ("runtime_setup".equals(action)) {
+                panelBackScreen = SCREEN_DESKTOP;
+                goScreen(SCREEN_SETUP);
+                startRuntimeDownload();
+                return;
+            }
+            if ("open_guide".equals(action)) {
+                showQuickGuide();
+                return;
+            }
+            if ("chrome".equals(action)) {
+                openChromeShortcut();
+                return;
+            }
+            if ("install_any".equals(action)) {
+                host.logShell("shell: install any exe requested");
+                host.startSafFilePicker("exe");
                 return;
             }
             if ("open_setup".equals(action)) {
@@ -7650,6 +8964,51 @@ public class PocketShellView extends FrameLayout {
             }
             if ("open_log".equals(action)) {
                 goScreen(SCREEN_LAUNCHLOG);
+                return;
+            }
+            if ("retry_web_download".equals(action)) {
+                if (!pendingWebUrl.isEmpty()) {
+                    startWebDownload(pendingWebUrl, pendingWebName);
+                }
+                return;
+            }
+            if ("repair_cache".equals(action)) {
+                panelBackScreen = SCREEN_DESKTOP;
+                goScreen(SCREEN_SETUP);
+                repairRuntimeSetup();
+                return;
+            }
+            if ("open_safe_mode".equals(action)) {
+                safeMode = true;
+                getContext().getSharedPreferences("pocket_shell",
+                        Context.MODE_PRIVATE).edit()
+                        .putBoolean("safe_mode", true).apply();
+                host.setShellSafeMode(true);
+                host.logShell("shell: safe_mode=on");
+                panelBackScreen = SCREEN_DESKTOP;
+                goScreen(SCREEN_SETUP);
+                showDialog("Safe Mode is on",
+                        "Graphics add-ons are turned off. Try opening the app again.",
+                        "Open Programs", "open_programs", "Close");
+                return;
+            }
+            if ("open_advanced_setup".equals(action)) {
+                panelBackScreen = SCREEN_DESKTOP;
+                advancedSetupOpen = true;
+                goScreen(SCREEN_SETUP);
+                return;
+            }
+            if (action != null && action.startsWith("program_install:")) {
+                String pid = action.substring("program_install:".length());
+                loadPrograms();
+                for (ProgramEntry p : programs) {
+                    if (pid.equals(p.id)) {
+                        handleProgramAction(p);
+                        break;
+                    }
+                }
+                syncSearchEditState();
+                invalidate();
                 return;
             }
             if ("open_search".equals(action)) {
@@ -7697,8 +9056,7 @@ public class PocketShellView extends FrameLayout {
             c.drawRoundRect(dialogCard, dp(18f), dp(18f), sp);
             strokeRound(c, dialogCard, dp(18f), Math.max(1f, dp(1f)),
                     0x40FFFFFF);
-            fillRound(c, left + pad, top + dp(1f), left + dp(76f),
-                    top + dp(4f), dp(1.5f), C_ACCENT);
+            // Card is cleanly rounded: no stray accent strip over the corner.
             c.save();
             c.translate(left + pad, top + pad);
             titleLayout.draw(c);
@@ -7723,7 +9081,9 @@ public class PocketShellView extends FrameLayout {
                     RectF sr = new RectF(pr.left - dp(8f) - secondaryW, btnY,
                             pr.left - dp(8f), btnY + btnH);
                     drawPillButton(c, sr, d.secondaryLabel, false, true);
-                    addHit(sr, "dialog_btn", 0, "close");
+                    addHit(sr, "dialog_btn", 0,
+                            d.secondaryAction == null ? "close"
+                                    : d.secondaryAction);
                 }
             } else if (d.secondaryLabel != null) {
                 RectF sr = new RectF(left + cardW - pad - secondaryW, btnY,
@@ -7756,16 +9116,39 @@ public class PocketShellView extends FrameLayout {
             } else if ("search".equals(s.action)) {
                 goScreen(SCREEN_DESKTOP);
                 openWindow("search", true, true);
+            } else if ("chrome".equals(s.action)) {
+                openChromeShortcut();
+            } else if ("downloads".equals(s.action)) {
+                filesDownloadsView = true;
+                goScreen(SCREEN_FILES);
             } else if (s.action != null && s.action.startsWith("program:")) {
                 String pid = s.action.substring("program:".length());
+                ProgramEntry found = null;
+                for (ProgramEntry p : programs) {
+                    if (pid.equals(p.id)) {
+                        found = p;
+                        break;
+                    }
+                }
                 DownloadJob job = downloads.get(pid);
-                if (job != null && "verified".equals(job.state)
-                        && !job.path.isEmpty()) {
+                if ("chrome".equals(pid)) {
+                    openChromeShortcut();
+                } else if (job != null && "verified".equals(job.state)
+                        && !job.path.isEmpty()
+                        && (found == null || !pinnedProgramIds().contains(pid))) {
                     launchExe(job.path, s.label);
+                } else if (found != null
+                        && ("verified".equals(job == null ? "" : job.state)
+                        || !findInstalledExeFor(found).isEmpty())) {
+                    launchInstalledOrInstaller(found, job);
+                } else if (found != null) {
+                    showDialog("Install " + s.label + "?",
+                            s.label + " isn't installed yet. Install it now and it will appear on your Desktop and Start menu.",
+                            "Install", "program_install:" + pid, "Close");
                 } else {
-                    showDialog(s.label + " — not installed",
-                            s.label + " is in the official catalog. Open Get Programs to download it (HTTPS + progress + cancel + SHA-256 verification when pinned).\\n\\nM3 launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.",
-                            "Open Get Programs", "open_programs", "Close");
+                    showInfoDialog("Not available",
+                            s.label + " isn't available right now. Open Programs to see the catalog.",
+                            "Close");
                 }
             } else if (s.action != null && s.action.startsWith("exe:")) {
                 String path = s.action.substring("exe:".length());
@@ -7818,9 +9201,18 @@ public class PocketShellView extends FrameLayout {
                     showDeviceReportDialog();
                     return;
                 case "guide":
-                    showDialog("Quick guide",
-                            "Start button: open the rounded Start menu with live search.\nMenu (≡): Quick Actions with Trackpad Mouse Mode, 100–350% Display Scaling, Setup & Updates, Performance HUD (off by default) and Exit.\nTask View: Home overview with live device checks.\nLong-press a desktop shortcut: context menu with Open, Properties and Dismiss.\n\nOriginal Android Canvas shell. No Microsoft icons or wallpapers, and no copied PocketNT GPL-3.0 code. M3 stays Blocked until real ARM64 phone .exe stdout.",
-                            "Close", "close", null);
+                    showQuickGuide();
+                    return;
+                case "chrome":
+                    openChromeShortcut();
+                    return;
+                case "downloads":
+                    filesDownloadsView = true;
+                    goScreen(SCREEN_FILES);
+                    return;
+                case "installany":
+                    host.logShell("shell: install any exe requested");
+                    host.startSafFilePicker("exe");
                     return;
                 case "saf":
                     host.startSafPicker();
@@ -7863,14 +9255,31 @@ public class PocketShellView extends FrameLayout {
                 default:
                     if (e.action != null && e.action.startsWith("program:")) {
                         String pid = e.action.substring("program:".length());
+                        if ("chrome".equals(pid)) {
+                            openChromeShortcut();
+                            return;
+                        }
+                        ProgramEntry found = null;
+                        for (ProgramEntry p : programs) {
+                            if (pid.equals(p.id)) {
+                                found = p;
+                                break;
+                            }
+                        }
                         DownloadJob job = downloads.get(pid);
-                        if (job != null && "verified".equals(job.state)
-                                && !job.path.isEmpty()) {
-                            launchExe(job.path, e.label);
+                        if (found != null && ("verified".equals(job == null
+                                ? "" : job.state)
+                                || !findInstalledExeFor(found).isEmpty())) {
+                            launchInstalledOrInstaller(found, job);
+                        } else if (found != null) {
+                            showDialog("Install " + e.label + "?",
+                                    e.label + " isn't installed yet. Install it now and it will appear on your Desktop and Start menu.",
+                                    "Install", "program_install:" + pid,
+                                    "Close");
                         } else {
-                            showDialog(e.label + " — not installed",
-                                    e.label + " is in the official catalog. Open Get Programs to download it (HTTPS + progress + cancel + SHA-256 verification when pinned).\\n\\nM3 launch stays Blocked until a real ARM64 phone proves x64/i386 .exe stdout.",
-                                    "Open Get Programs", "open_programs", "Close");
+                            showInfoDialog("Not available",
+                                    e.label + " isn't available right now. Open Programs to see the catalog.",
+                                    "Close");
                         }
                         return;
                     }

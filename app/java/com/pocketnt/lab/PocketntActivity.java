@@ -154,6 +154,8 @@ public class PocketntActivity extends NativeActivity
             key = "setup";
         } else if ("desktop".equals(screenExtra)) {
             key = "desktop";
+        } else if ("guide".equals(screenExtra)) {
+            key = "guide";
         } else {
             key = "boot";
             autoBoot = true;
@@ -735,6 +737,29 @@ public class PocketntActivity extends NativeActivity
             Toast.makeText(this, "Could not open official page",
                     Toast.LENGTH_SHORT).show();
         }
+    }
+
+    @Override
+    public void openWebPage(final String url, final String title) {
+        if (url == null || !url.startsWith("https://")) return;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (shellDialog == null || shellView == null) return;
+                shellDialog.openInAppPage(url, title,
+                        new ShellDialog.WebCapture() {
+                            @Override
+                            public void onDownloadCaptured(String durl,
+                                                           String name) {
+                                Log.i("PocketNT", "shell: web download captured name="
+                                        + name);
+                                if (shellView != null) {
+                                    shellView.onWebDownloadCaptured(durl, name);
+                                }
+                            }
+                        });
+            }
+        });
     }
 
     @Override

@@ -31,8 +31,16 @@ audio stub, network readiness, and input state; there is no live Oboe/SDL3
 audio or controller connection yet. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
 is independent of the translator.
 
-**v0.3.0-alpha one-tap runtime downloader (M3 still Blocked):** Setup & Checks
-has a single "Download & Set Up Runtime" button wired to
+**v0.3.0-alpha one-tap setup, Chrome/Downloads and unified install flow (M3
+still Blocked):** Setup & Checks has a plain-English first-run card that
+auto-detects the page size (4 KB vs 16 KB) and free storage, recommends the
+matching mode automatically, and has ONE big "Set Up Everything" button.
+Downloads show "Step X of 3", overall percentage, Cancel and one-tap Retry;
+errors are short friendly sentences with Retry or Repair Cache (never raw error
+codes on screen), and technical logs plus "Import file manually" live under
+the collapsible "Advanced / Details" toggle. A Desktop first-run banner offers
+"Install All Resources" while the runtime is missing. The downloader checks
+for at least 2 GB free first and explains low storage clearly. It is wired to
 `RuntimeDownloader.java`. It reads `assets/config/runtime-manifest.json`
 (byte-identical to `config/runtime-manifest.json`), which pins 3 required parts
 / 4 files with exact public HTTPS URLs, byte sizes and SHA-256:
@@ -51,13 +59,37 @@ BEFORE moving to the final name. The downloader writes the strict
 `libpocketnt_m3_bootstrap.so`, which extracts and swaps `m3/runtime/` and
 `m3/prefix/` atomically with rollback on failure and installs
 `wine-preloader-16k` on 16 KB hosts. Manual SAF `.wcp` import stays as the
-offline fallback. Optional FEX-2612.1 (4 KB only), DXVK v3.2.1,
+offline fallback under Advanced. Optional FEX-2612.1 (4 KB only), DXVK v3.2.1,
 VKD3D-Proton v3.2 and SDL3 release-3.4.22 are listed honestly as
-`tracked_not_downloaded` (no fake sizes or SHA pins). On the x86_64 emulator
-the CPU gate is n/a, so bootstrap stays skipped and reports that honestly; no
-binary is bundled in the APK and no `.exe` stdout is claimed. Host
-`runtime_manifest_check` passes 64 checks. M3 remains **Blocked** until a real
-ARM64 phone prints x64/i386 `.exe` stdout.
+`tracked_not_downloaded` (no fake sizes or SHA pins). The public
+`m3-runtime-v1` release assets are live with HTTP 200 without auth and match
+`SHA256SUMS.txt`. On the x86_64 emulator the CPU gate is n/a, so bootstrap
+stays skipped and reports that honestly; no binary is bundled in the APK and no
+`.exe` stdout is claimed. Host `runtime_manifest_check` passes 75 checks. M3
+remains **Blocked** until a real ARM64 phone prints x64/i386 `.exe` stdout.
+
+**v0.3.0-alpha shell UX:** The Quick guide is plain-English onboarding with a
+one-tap "Set Up Everything" button beside "Got it"; technical, license and M3
+contract notes moved to Settings -> About / Advanced, and the dialog card no
+longer draws a stray accent strip outside its rounded corner. Desktop icons
+are slightly tighter with short built-in labels (Files, Search, Terminal,
+Setup, Programs) and the corner shortcut badge is reserved for external/user
+app shortcuts only. Chrome is pinned on Desktop and Start Menu (no Chrome
+binaries in the APK): tap checks `drive_c/` for `chrome.exe` and launches it
+through the M3 path, otherwise opens Setup -> Set Up Everything when the
+runtime is missing, or the official page inside the in-app WebView download
+handler (captured `.exe`/`.msi` lands in app-private `downloads/` with an
+"Install Now" button). Files has a Downloads quick folder listing those
+installers plus a prominent "Install Any .exe / .msi" button (also in Quick
+Actions and the Start menu). Every Get Programs row has one obvious action
+(Install / Downloading % / Checking / Open / Pin to Home): pinned direct URLs
+download with progress/cancel, verify SHA-256, run in the active runtime and
+auto-refresh Desktop/Start Menu; dynamic maker pages open inside the in-app
+WebView. Every launch checks the runtime first and shows a friendly one-tap
+"Set Up Everything" dialog instead of failing or crashing. Safe Mode, Thermal
+Guard, Trackpad Mouse Mode, One-Finger-Draws and Performance HUD each carry a
+plain-English one-line subtitle. Emulator smoke captures the Quick guide
+(`screen-guide.png`) and Desktop for review.
 
 ## What Milestone 2 does
 
@@ -722,7 +754,7 @@ CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `input_layer_check` 46 checks, `m5_readiness_check` 49 checks,
 `launch_session_check` 61 checks, `get_programs_check` 80 checks,
 `bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
-`runtime_manifest_check` 64 checks, `ui_model_check` 239 checks),
+`runtime_manifest_check` 75 checks, `ui_model_check` 239 checks),
 `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored

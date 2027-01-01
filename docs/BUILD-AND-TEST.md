@@ -91,7 +91,7 @@ Tests:
 - `get_programs_check` (80 checks): curated official-URL Get programs manifest
   (including the pinned 7-Zip 25.01 x64 entry and unpinned open-site entries)
   and user-initiated download state machine with SHA-256 verification.
-- `runtime_manifest_check` (64 checks): `config/runtime-manifest.json` /
+- `runtime_manifest_check` (75 checks): `config/runtime-manifest.json` /
   `assets/config/runtime-manifest.json` byte-identical, 3 required parts and 4
   pinned files (`proton-11.0-3-arm64ec.wcp`, `box64ec.dll`, `wowbox64.dll`,
   `wine-preloader-16k`) with exact public HTTPS URLs, sizes and SHA-256 pins,
@@ -99,7 +99,14 @@ Tests:
   FEX-2612.1 / DXVK v3.2.1 / VKD3D-Proton v3.2 / SDL3 release-3.4.22 tracked
   honestly as `tracked_not_downloaded`, and static wiring checks for
   `RuntimeDownloader.java`, the Setup download/cancel/retry UI, manual SAF
-  `.wcp` fallback, v0.3.0-alpha version bump, and the runtime release workflow.
+  `.wcp` fallback, v0.3.0-alpha version bump, the runtime release workflow
+  (reuses pinned CI artifacts, verifies sizes/hashes and public HTTP 200), and
+  the v0.3.0-alpha UX wiring: Set Up Everything / Install All Resources,
+  plain-English setup steps and Advanced / Details, Quick guide onboarding,
+  Files Downloads folder and Install Any .exe / .msi, Chrome shortcut flow,
+  in-app WebView download capture, unified Install/Open labels, 2 GB free
+  storage pre-check and plain toggle subtitles. Emulator smoke also captures
+  `screen-guide.png` next to `screen-desktop.png`.
 - `m3_launch_check` (50 checks): non-executing Desktop/Home -> M3 runtime launch
   contract (app-private paths, no `HODLL64`, exact Wow64 registry keys,
   named-pipe permission flags).

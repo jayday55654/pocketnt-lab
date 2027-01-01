@@ -193,6 +193,45 @@ int main(int argc, char** argv) {
   check(has(ui, "startSafImport") &&
             has(ui, "Import .wcp"),
         "manual SAF .wcp import fallback kept");
+  check(has(ui, "Set Up Everything") && has(ui, "Install All Resources"),
+        "first-run card and desktop banner one-tap setup buttons");
+  check(has(ui, "Step ") && has(ui, "friendlyRuntimeError") &&
+            has(ui, "Advanced / Details") &&
+            has(ui, "Import file manually"),
+        "plain-English setup steps, errors and collapsible advanced area");
+  check(has(ui, "Welcome to PocketNT Lab") &&
+            has(ui, "runtime_setup") && has(ui, "Got it"),
+        "Quick guide plain onboarding with Set Up Everything button");
+  check(!has(ui, "Original Android Canvas shell."),
+        "Quick guide no longer shows developer jargon");
+  check(has(ui, "Install Any .exe / .msi") && has(ui, "DOWNLOADS (IN-APP)"),
+        "Files has Install Any and Downloads quick folder");
+  check(has(ui, "openChromeShortcut") && has(ui, "chrome.exe") &&
+            has(ui, "Google Chrome") && has(ui, "openWebPage"),
+        "Chrome shortcut checks drive_c, launches or uses in-app downloader");
+  check(has(ui, "Install Now") && has(ui, "Pin to Home") &&
+            has(ui, "StartDynamic") == false,
+        "unified Install/Open pipeline UI labels present");
+  check(has(ui, "Use your finger like a laptop touchpad") &&
+            has(ui, "Turns off graphics add-ons if a game looks wrong"),
+        "toggle rows have plain-English one-line subtitles");
+  check(has(read_file(root + "/app/java/com/pocketnt/lab/ProgramDownloader.java"),
+            "startDynamic") &&
+            has(read_file(root + "/app/java/com/pocketnt/lab/ShellDialog.java"),
+                "openInAppPage"),
+        "in-app WebView download handler captures installers");
+  check(has(read_file(root + "/app/java/com/pocketnt/lab/RuntimeDownloader.java"),
+            "MIN_FREE_BYTES") &&
+            has(read_file(root + "/app/java/com/pocketnt/lab/RuntimeDownloader.java"),
+                "free space"),
+        "runtime downloader enforces 2 GB free storage with clear message");
+  std::string runtime_wf =
+      read_file(root + "/.github/workflows/m3-runtime-release.yml");
+  check(has(runtime_wf, "run-id: 53170254871") &&
+            has(runtime_wf, "run-id: 53170255290") &&
+            has(runtime_wf, "HTTP ${code}") &&
+            has(runtime_wf, "m3-runtime-v*"),
+        "runtime release workflow reuses pinned CI artifacts and verifies public HTTP 200");
 
   // Version bump and release/runtime workflow wiring.
   std::string manifest = read_file(root + "/app/AndroidManifest.xml");
@@ -201,7 +240,7 @@ int main(int argc, char** argv) {
         "AndroidManifest version 0.3.0-alpha code 5");
   std::string main_cpp = read_file(root + "/app/main.cpp");
   check(has(main_cpp, "\"0.3.0-alpha\""), "native shell reports 0.3.0-alpha");
-  std::string runtime_wf =
+  runtime_wf =
       read_file(root + "/.github/workflows/m3-runtime-release.yml");
   check(has(runtime_wf, "m3-runtime-v1") &&
             has(runtime_wf, "wine-preloader-16k") &&

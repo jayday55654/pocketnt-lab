@@ -103,6 +103,7 @@ jobs:
             build/apk-emu/screen-home.png
             build/apk-emu/screen-setup.png
             build/apk-emu/screen-desktop.png
+            build/apk-emu/screen-guide.png
             build/apk-emu/screen-splash.png
             build/apk-emu/screen-start.png
             build/apk-emu/screen-files.png
@@ -171,6 +172,7 @@ jobs:
             build/apk-emu/screen-home.png
             build/apk-emu/screen-setup.png
             build/apk-emu/screen-desktop.png
+            build/apk-emu/screen-guide.png
             build/apk-emu/screen-splash.png
             build/apk-emu/screen-start.png
             build/apk-emu/screen-files.png

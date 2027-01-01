@@ -35,6 +35,7 @@ UI_SETUP_PNG="${UI_SETUP_PNG:-build/apk-emu/screen-setup.png}"
 UI_DESKTOP_PNG="${UI_DESKTOP_PNG:-build/apk-emu/screen-desktop.png}"
 UI_SPLASH_PNG="${UI_SPLASH_PNG:-build/apk-emu/screen-splash.png}"
 UI_START_PNG="${UI_START_PNG:-build/apk-emu/screen-start.png}"
+UI_GUIDE_PNG="${UI_GUIDE_PNG:-build/apk-emu/screen-guide.png}"
 UI_LOG="${UI_LOG:-build/apk-emu/ui-smoke.log}"
 SHELL_FILES_PNG="${SHELL_FILES_PNG:-build/apk-emu/screen-files.png}"
 SHELL_SETUP_PNG="${SHELL_SETUP_PNG:-build/apk-emu/screen-setup.png}"
@@ -68,6 +69,7 @@ ui_setup_result="not run"
 ui_desktop_result="not run"
 ui_splash_result="not run"
 ui_start_result="not run"
+ui_guide_result="not run"
 shell_multi_result="not run"
 summary_written=0
 
@@ -89,7 +91,7 @@ write_summary() {
     echo "- Vulkan offscreen triangle (probe): $vk_result"
     echo "- Negative ICD fallback: $negative_result"
     echo "- UI navigation (tap/Back/Menu enter, Back exit): $ui_nav_result"
-    echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result splash=$ui_splash_result start=$ui_start_result"
+    echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result splash=$ui_splash_result start=$ui_start_result guide=$ui_guide_result"
     echo "- Shell multitasking smoke (floating windows, Files, Setup, Programs, Terminal, Launch Log, Task View): $shell_multi_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
@@ -97,7 +99,7 @@ write_summary() {
     if [ -s "$UI_LOG" ]; then
       grep -E '^(ui screen check ok|ui landscape check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, screen-search.png, screen-startmenu.png, screen-trackpad.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-guide.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, screen-search.png, screen-startmenu.png, screen-trackpad.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -558,35 +560,18 @@ parse_rect() {
 }
 
 setup_launchlog_xy() {
-  local rect="$1" d="$2" rx ry rw rh innerl innert innerr innerb gap colw rowgap rowh celll cellr bw bh pad bgap btnl bx by minrow gridtop celltop
+  local rect="$1" d="$2" line bx by
+  # v0.3.0-alpha Setup & Checks logs the real Launch Log button center as it
+  # draws the first-run card; use those exact screen pixels.
+  line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'shell: setup launchlog cx=[0-9]+ cy=[0-9]+' | tail -n 1 || true)"
+  if [[ "$line" =~ cx=([0-9]+)\ cy=([0-9]+) ]]; then
+    printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    return 0
+  fi
+  # Fallback geometry for the left setup card bottom row (old grid layout).
   parse_rect "$rect"
-  rx=$RX
-  ry=$RY
-  rw=$RW
-  rh=$RH
-  gap=$(px_dp 7 "$d")
-  innerl=$((rx + $(px_dp 2 "$d") + $(px_dp 8 "$d")))
-  innert=$((ry + $(px_dp 30 "$d") + $(px_dp 2 "$d") + $(px_dp 8 "$d")))
-  innerr=$((rx + rw - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
-  innerb=$((ry + rh - $(px_dp 2 "$d") - $(px_dp 8 "$d")))
-  # v0.3.0-alpha Setup & Checks: runtime downloader strip (40dp + 6dp gap)
-  # above a 3-column x 5-row grid; last cell of column 3 is a 2x2 button grid.
-  gridtop=$((innert + $(px_dp 40 "$d") + $(px_dp 6 "$d")))
-  colw=$(((innerr - innerl - 2 * gap) / 3))
-  rowgap=$(px_dp 4 "$d")
-  rowh=$(((innerb - gridtop - 4 * rowgap) / 5))
-  minrow=$(px_dp 34 "$d")
-  [ "$rowh" -lt "$minrow" ] && rowh=$minrow
-  pad=$(px_dp 5 "$d")
-  bgap=$(px_dp 3 "$d")
-  bh=$(((rowh - 2 * pad - bgap) / 2))
-  bw=$(((colw - 2 * pad - bgap) / 2))
-  celll=$((innerl + 2 * (colw + gap)))
-  cellr=$((celll + colw))
-  celltop=$((gridtop + 4 * (rowh + rowgap)))
-  btnl=$((cellr - pad - bw))
-  bx=$((btnl + bw / 2))
-  by=$((celltop + rowh / 2 - bh / 2 - bgap / 2))
+  bx=$((RX + RW - $(px_dp 44 "$d")))
+  by=$((RY + RH - $(px_dp 54 "$d")))
   printf '%s %s\n' "$bx" "$by"
 }
 
@@ -1284,6 +1269,7 @@ if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; el
 if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
 if run_shell_intent_screen splash splash "$UI_SPLASH_PNG"; then ui_splash_result="PASS"; else ui_splash_result="FAIL"; ui_rc=1; fi
 if run_shell_intent_screen start start "$UI_START_PNG"; then ui_start_result="PASS"; else ui_start_result="FAIL"; ui_rc=1; fi
+if run_shell_intent_screen guide guide "$UI_GUIDE_PNG"; then ui_guide_result="PASS"; else ui_guide_result="FAIL"; ui_rc=1; fi
 if run_shell_multitasking_smoke; then shell_multi_result="PASS"; else shell_multi_result="FAIL"; ui_rc=1; fi
 if grep -q 'VK_ERROR_NATIVE_WINDOW_IN_USE_KHR' "$UI_LOG"; then
   ui_log "FAIL: ui-smoke.log contains VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"

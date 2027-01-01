@@ -1,6 +1,7 @@
 package com.pocketnt.lab;
 
 import android.content.Context;
+import android.os.StatFs;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,15 +36,19 @@ public class RuntimeDownloader {
         public final String sha256;
         public final long sizeBytes;
         public final boolean requiredOn16k;
+        public final int partIndex;
+        public final String partId;
 
         FileSpec(String id, String name, String url, String sha256,
-                 long sizeBytes, boolean requiredOn16k) {
+                 long sizeBytes, boolean requiredOn16k, int partIndex) {
             this.id = id;
             this.name = name;
             this.url = url;
             this.sha256 = sha256;
             this.sizeBytes = sizeBytes;
             this.requiredOn16k = requiredOn16k;
+            this.partIndex = partIndex;
+            this.partId = id;
         }
     }
 
@@ -62,14 +67,17 @@ public class RuntimeDownloader {
         /** state is downloading, verifying, verified, done, cancelled or error. */
         void onState(String state, String message);
 
-        void onProgress(int index, int count, String fileName, long received,
-                        long total, int pct);
+        void onProgress(int step, int steps, int index, int count,
+                        String fileName, long received, long total, int pct);
 
         void onDone(boolean ok, boolean cancelled, String message);
     }
 
     private static class Cancelled extends Exception {
     }
+
+    /** The app checks for at least 2 GB free before downloading runtime files. */
+    public static final long MIN_FREE_BYTES = 2L * 1024L * 1024L * 1024L;
 
     private static final String REG_NAME = "m3-box64-wow64.reg";
     private static final String REG_CONTENT =
@@ -177,7 +185,7 @@ public class RuntimeDownloader {
                         return m;
                     }
                     m.files.add(new FileSpec(partId, name, url, sha, size,
-                            req16));
+                            req16, m.parts));
                 }
             }
             return m;
@@ -262,9 +270,30 @@ public class RuntimeDownloader {
         try {
             File dir = bundleDir(context);
             int count = files.size();
+            int steps = 1;
+            long totalAll = 0L;
+            for (int i = 0; i < count; ++i) {
+                steps = Math.max(steps, files.get(i).partIndex);
+                totalAll += Math.max(0L, files.get(i).sizeBytes);
+            }
+            if (totalAll <= 0L) totalAll = 1L;
+            // Storage pre-check: refuse before writing anything when under 2 GB.
+            try {
+                StatFs sf = new StatFs(context.getFilesDir().getAbsolutePath());
+                long freeBytes = sf.getAvailableBytes();
+                if (freeBytes < MIN_FREE_BYTES) {
+                    message = "Not enough free space. Please free up at least 2 GB, then tap Retry.";
+                    listener.onState("error", message);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            long doneBytes = 0L;
+            int lastStep = 1;
             for (int i = 0; i < count; ++i) {
                 if (cancelled) throw new Cancelled();
                 FileSpec f = files.get(i);
+                lastStep = Math.max(1, f.partIndex);
                 if (!safeName(f.name) || !f.url.startsWith("https://")
                         || !ProgramDownloader.validSha(f.sha256)
                         || f.sizeBytes <= 0) {
@@ -276,13 +305,19 @@ public class RuntimeDownloader {
                 if (verifiedFile(dest, f)) {
                     listener.onState("verified",
                             "Already verified " + f.name);
-                    listener.onProgress(i, count, f.name, f.sizeBytes,
-                            f.sizeBytes, 100);
+                    doneBytes += f.sizeBytes;
+                    int overallVerified = (int) Math.min(100L,
+                            doneBytes * 100L / totalAll);
+                    listener.onProgress(lastStep, steps, i, count, f.name,
+                            doneBytes, totalAll, overallVerified);
                     continue;
                 }
                 listener.onState("downloading",
                         "File " + (i + 1) + "/" + count + " • " + f.name);
-                listener.onProgress(i, count, f.name, 0, f.sizeBytes, 0);
+                int overallStart = (int) Math.min(100L,
+                        doneBytes * 100L / totalAll);
+                listener.onProgress(lastStep, steps, i, count, f.name,
+                        doneBytes, totalAll, overallStart);
                 InputStream in = null;
                 FileOutputStream out = null;
                 HttpURLConnection c = null;
@@ -319,10 +354,11 @@ public class RuntimeDownloader {
                         long now = System.currentTimeMillis();
                         if (now - lastReport > 120 || got == f.sizeBytes) {
                             lastReport = now;
-                            int pct = (int) Math.min(100,
-                                    got * 100 / Math.max(1, f.sizeBytes));
-                            listener.onProgress(i, count, f.name, got,
-                                    f.sizeBytes, pct);
+                            long overallGot = doneBytes + got;
+                            int pct = (int) Math.min(100L,
+                                    overallGot * 100L / totalAll);
+                            listener.onProgress(lastStep, steps, i, count,
+                                    f.name, overallGot, totalAll, pct);
                         }
                     }
                     out.flush();
@@ -351,11 +387,14 @@ public class RuntimeDownloader {
                                 + " into app-private m3-bundle/");
                     }
                     currentPart = null;
+                    doneBytes += got;
                     listener.onState("verified",
                             "SHA-256 verified " + f.name + " • "
                                     + got + " bytes");
-                    listener.onProgress(i, count, f.name, got, f.sizeBytes,
-                            100);
+                    int overallDone = (int) Math.min(100L,
+                            doneBytes * 100L / totalAll);
+                    listener.onProgress(lastStep, steps, i, count, f.name,
+                            doneBytes, totalAll, overallDone);
                 } finally {
                     try {
                         if (out != null) out.close();

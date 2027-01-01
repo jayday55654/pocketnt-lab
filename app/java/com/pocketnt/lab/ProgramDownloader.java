@@ -127,6 +127,123 @@ public class ProgramDownloader {
         }
     }
 
+    /**
+     * Downloads an installer discovered inside the in-app WebView straight into
+     * app-private downloads/. There is no pinned SHA-256 for dynamic maker
+     * pages, so the file is saved as-is, its SHA-256 is computed and reported,
+     * and the UI shows one "Install Now" button that runs the same launch
+     * pipeline. HTTPS only, progress + cancel supported.
+     */
+    public void startDynamic(final String id, final String url,
+                             final String fileName, final Listener listener) {
+        if (url == null || !url.startsWith("https://")) {
+            listener.onDone(id, false,
+                    "Download link must use HTTPS", "");
+            return;
+        }
+        String safe = ShellFiles.sanitizeName(fileName == null || fileName.isEmpty()
+                ? "installer.exe" : fileName);
+        String lower = safe.toLowerCase(Locale.US);
+        if (!lower.endsWith(".exe") && !lower.endsWith(".msi")) {
+            safe = ShellFiles.sanitizeName(safe + ".exe");
+        }
+        final String safeName = safe;
+        final File dir = downloadsDir(context);
+        final File part = new File(dir, safeName + ".part");
+        final File dest = new File(dir, safeName);
+        final Job job = new Job();
+        jobs.put(id, job);
+        listener.onProgress(id, 0, 0, 0);
+        job.thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                InputStream in = null;
+                FileOutputStream out = null;
+                try {
+                    URL u = new URL(url);
+                    conn = (HttpURLConnection) u.openConnection();
+                    job.conn = conn;
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent",
+                            "PocketNT-Lab/0.3.0-alpha");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    int code = conn.getResponseCode();
+                    if (code != 200) throw new IOException("HTTP " + code);
+                    long total = conn.getContentLengthLong();
+                    MessageDigest md = MessageDigest.getInstance("SHA-256");
+                    in = conn.getInputStream();
+                    out = new FileOutputStream(part);
+                    byte[] buf = new byte[65536];
+                    long got = 0;
+                    long lastReport = 0;
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (job.cancelled) throw new Cancelled();
+                        out.write(buf, 0, n);
+                        md.update(buf, 0, n);
+                        got += n;
+                        if (got > 1024L * 1024L * 1024L) {
+                            throw new IOException("Download is too large");
+                        }
+                        long now = System.currentTimeMillis();
+                        if (now - lastReport > 120) {
+                            lastReport = now;
+                            int pct = total > 0 ? (int) Math.min(100,
+                                    got * 100 / total) : 0;
+                            listener.onProgress(id, got, total > 0 ? total : got,
+                                    pct);
+                        }
+                    }
+                    out.flush();
+                    out.close();
+                    out = null;
+                    in.close();
+                    in = null;
+                    if (job.cancelled) throw new Cancelled();
+                    if (got <= 0) throw new IOException("Empty download");
+                    String hex = toHex(md.digest());
+                    if (dest.exists() && !dest.delete()) {
+                        throw new IOException("Could not replace saved file");
+                    }
+                    if (!part.renameTo(dest)) {
+                        throw new IOException("Could not save file");
+                    }
+                    listener.onProgress(id, got, got, 100);
+                    listener.onDone(id, true,
+                            "Saved to Downloads • SHA-256 " + hex.substring(0, 12)
+                                    + "…", dest.getAbsolutePath());
+                } catch (Cancelled c) {
+                    if (part.exists()) part.delete();
+                    listener.onDone(id, false, "Cancelled", "");
+                } catch (Exception e) {
+                    if (part.exists()) part.delete();
+                    String msg = e.getMessage();
+                    if (msg == null || msg.isEmpty()) {
+                        msg = e.getClass().getSimpleName();
+                    }
+                    listener.onDone(id, false, msg, "");
+                } finally {
+                    try {
+                        if (out != null) out.close();
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        if (in != null) in.close();
+                    } catch (Exception ignored) {
+                    }
+                    if (conn != null) conn.disconnect();
+                    synchronized (jobs) {
+                        if (jobs.get(id) == job) jobs.remove(id);
+                    }
+                }
+            }
+        }, "download-" + id);
+        job.thread.start();
+    }
+
     public void start(final String id, final String url, final String sha256,
                       final long expectedSize, final String fileName,
                       final Listener listener) {
