@@ -6130,7 +6130,7 @@ public class PocketShellView extends FrameLayout {
             if (launchLines.isEmpty()) {
                 sb2.append("No launch yet.\n");
                 sb2.append("Tap a .exe/.msi in Files, a downloaded program, or a pinned app.\n");
-                sb2.append("When the M3 bundle is missing, Setup opens with Import Bundle (.wcp).\n");
+                sb2.append("When setup is missing, Setup opens with Set Up Everything.\n");
                 sb2.append("No Windows output is faked; M3 stays Blocked until a real ARM64 phone proves stdout.\n");
             } else {
                 for (int i = 0; i < launchLines.size(); ++i) {
@@ -7289,7 +7289,7 @@ public class PocketShellView extends FrameLayout {
             float toggleH = dp(42f);
             RectF safeR = new RectF(right.left, y, right.right, y + toggleH);
             drawToggleRow(c, safeR, "Safe Mode", safeMode,
-                    "Turns off graphics add-ons if a game looks wrong",
+                    "Turns off extras if a game looks wrong",
                     "setup_safe");
             y += toggleH + rcGap;
             RectF thermR = new RectF(right.left, y, right.right, y + toggleH);
@@ -7301,8 +7301,7 @@ public class PocketShellView extends FrameLayout {
                 RectF status = new RectF(right.left, y, right.right,
                         right.bottom);
                 drawSetupMiniCard(c, status, "WINDOWS APPS", setupState,
-                        "Launching .exe results are still being checked on "
-                                + "real phones.", setupColor);
+                        "Not tested on a real phone yet", setupColor);
                 RectF recheck = new RectF(status.right - dp(62f),
                         status.top + dp(7f), status.right - dp(7f),
                         status.top + dp(22f));
@@ -7697,7 +7696,7 @@ public class PocketShellView extends FrameLayout {
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);
             drawToggleRow(c, r, "SAFE MODE", safeMode,
-                    "Turns off graphics add-ons if a game looks wrong",
+                    "Turns off extras if a game looks wrong",
                     "settings_safe");
             y += rowH + rg;
             r.set(left.left, y, left.right, y + rowH);

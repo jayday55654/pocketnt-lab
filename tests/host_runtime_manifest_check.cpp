@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
             has(ui, "StartDynamic") == false,
         "unified Install/Open pipeline UI labels present");
   check(has(ui, "Use your finger like a laptop touchpad") &&
-            has(ui, "Turns off graphics add-ons if a game looks wrong"),
+            has(ui, "Turns off extras if a game looks wrong"),
         "toggle rows have plain-English one-line subtitles");
   check(has(read_file(root + "/app/java/com/pocketnt/lab/ProgramDownloader.java"),
             "startDynamic") &&
