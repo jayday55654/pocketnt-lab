@@ -828,35 +828,59 @@ run_shell_multitasking_smoke() {
   ui_log "ok: $label in-app Browser opened inside com.pocketnt.lab with zero external intent"
 
   # Maximize, restore, then close the Browser window through its title bar.
-  rect="$(rect_line browser)"
-  parse_rect "$rect"
-  rx=$RX; ry=$RY; rw=$RW; rh=$RH
-  mx=$((rx + rw - $(px_dp 46 "$d")))
-  my=$((ry + $(px_dp 15 "$d")))
-  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
-  if ! wait_for_pocketnt_log 'shell: window state id=browser maximized' 10 >/dev/null; then
+  # Wait for the new rect log before each tap and retry so slow emulators do
+  # not read a stale rect.
+  sleep 1
+  max_ok=0
+  for attempt in 1 2 3; do
+    rect="$(rect_line browser)"
+    parse_rect "$rect"
+    rx=$RX; ry=$RY; rw=$RW; rh=$RH
+    mx=$((rx + rw - $(px_dp 46 "$d")))
+    my=$((ry + $(px_dp 15 "$d")))
+    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+    if wait_for_pocketnt_log 'shell: window state id=browser maximized' 6 >/dev/null; then
+      max_ok=1; break
+    fi
+    sleep 1
+  done
+  if [ "$max_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser maximize did not fire at $mx,$my"
     return 1
   fi
-  sleep 1
-  rect="$(rect_line browser)"
-  parse_rect "$rect"
-  rx=$RX; ry=$RY; rw=$RW; rh=$RH
-  mx=$((rx + rw - $(px_dp 46 "$d")))
-  my=$((ry + $(px_dp 15 "$d")))
-  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
-  if ! wait_for_pocketnt_log 'shell: window state id=browser restored' 10 >/dev/null; then
+  sleep 2
+  rest_ok=0
+  for attempt in 1 2 3; do
+    rect="$(rect_line browser)"
+    parse_rect "$rect"
+    rx=$RX; ry=$RY; rw=$RW; rh=$RH
+    mx=$((rx + rw - $(px_dp 46 "$d")))
+    my=$((ry + $(px_dp 15 "$d")))
+    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+    if wait_for_pocketnt_log 'shell: window state id=browser restored' 8 >/dev/null; then
+      rest_ok=1; break
+    fi
+    sleep 1
+  done
+  if [ "$rest_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser restore from maximize did not fire"
     return 1
   fi
-  sleep 1
-  rect="$(rect_line browser)"
-  parse_rect "$rect"
-  rx=$RX; ry=$RY; rw=$RW; rh=$RH
-  cx=$((rx + rw - $(px_dp 18 "$d")))
-  cy=$((ry + $(px_dp 15 "$d")))
-  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
-  if ! wait_for_pocketnt_log 'shell: window state id=browser closed' 10 >/dev/null; then
+  sleep 2
+  close_ok=0
+  for attempt in 1 2 3; do
+    rect="$(rect_line browser)"
+    parse_rect "$rect"
+    rx=$RX; ry=$RY; rw=$RW; rh=$RH
+    cx=$((rx + rw - $(px_dp 18 "$d")))
+    cy=$((ry + $(px_dp 15 "$d")))
+    adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+    if wait_for_pocketnt_log 'shell: window state id=browser closed' 8 >/dev/null; then
+      close_ok=1; break
+    fi
+    sleep 1
+  done
+  if [ "$close_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser close button did not close the window"
     return 1
   fi
