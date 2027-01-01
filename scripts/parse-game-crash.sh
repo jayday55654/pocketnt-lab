@@ -3,6 +3,15 @@ set -euo pipefail
 
 INPUT_FILE="${1:-}"
 OUT_DIR="${LOG_DIR:-logs}"
+
+case "$INPUT_FILE" in
+  -h|--help)
+    echo "usage: $0 [logcat-file]" >&2
+    echo "Parses a logcat file (or captures the current device log) and writes a crash report to \$LOG_DIR (default: logs)." >&2
+    exit 0
+    ;;
+esac
+
 mkdir -p "$OUT_DIR"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || date +%s)"

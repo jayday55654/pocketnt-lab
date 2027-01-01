@@ -475,7 +475,8 @@ if run_ok 'POCKETNT_M3_OK_X64'; then
   if grep -Fqi 'box64ec.dll' "$LOG_DIR/hello_x64.log"; then
     echo "loaddll evidence: box64ec.dll appears in hello_x64.log"
   else
-    echo "NOTE: +loaddll log does not show box64ec.dll (run still passed exit 0 and marker)"
+    X64_OK=0
+    echo "FAIL: +loaddll log does not show box64ec.dll"
   fi
 else
   echo "hello_x64: FAIL (adb=$X64_ADB_RC remote=${X64_REMOTE_RC:-missing}; marker line $(grep -Fxq 'POCKETNT_M3_OK_X64' "$LOG_DIR/hello_x64.log" && echo found || echo missing))"
@@ -494,7 +495,9 @@ if run_ok 'POCKETNT_M3_OK_I386'; then
   if grep -Fqi 'wowbox64.dll' "$LOG_DIR/hello_i386.log"; then
     echo "loaddll evidence: wowbox64.dll appears in hello_i386.log"
   else
-    echo "NOTE: +loaddll log does not show wowbox64.dll (run still passed exit 0 and marker)"
+    I386_PRIMARY_OK=0
+    I386_OK=0
+    echo "FAIL: +loaddll log does not show wowbox64.dll"
   fi
 else
   echo "hello_i386 primary: FAIL (adb=$I386_ADB_RC remote=${I386_REMOTE_RC:-missing}; marker line $(grep -Fxq 'POCKETNT_M3_OK_I386' "$LOG_DIR/hello_i386.log" && echo found || echo missing))"
@@ -512,7 +515,9 @@ else
     if grep -Fqi 'wowbox64.dll' "$LOG_DIR/hello_i386_hodll_fallback.log"; then
       echo "loaddll evidence: wowbox64.dll appears in hello_i386_hodll_fallback.log"
     else
-      echo "NOTE: +loaddll log does not show wowbox64.dll (run still passed exit 0 and marker)"
+      I386_FALLBACK_OK=0
+      I386_OK=0
+      echo "FAIL: +loaddll log does not show wowbox64.dll"
     fi
   else
     echo "hello_i386 fallback: FAIL (adb=$FB_ADB_RC remote=${FB_REMOTE_RC:-missing}; marker line $(grep -Fxq 'POCKETNT_M3_OK_I386' "$LOG_DIR/hello_i386_hodll_fallback.log" && echo found || echo missing))"

@@ -263,7 +263,7 @@ launch_default_view() {
     sleep 1
   done
   adb logcat -c >/dev/null 2>&1 || true
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke >/dev/null 2>&1
   for _ in $(seq 1 30); do
     surface_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'surface: PASS provider=' | tail -n 1 || true)"
     [ -n "$surface_line" ] && break
@@ -373,7 +373,7 @@ run_ui_intent_screen() {
   done
   adb logcat -c >/dev/null 2>&1 || true
   rm -f "$out_png"
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1
   if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
     ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
     dump_ui_diag "$label start"
@@ -432,7 +432,7 @@ run_shell_intent_screen() {
   done
   adb logcat -c >/dev/null 2>&1 || true
   rm -f "$out_png"
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen "$name" >/dev/null 2>&1
   if ! line="$(wait_for_pocketnt_log "shell: opened screen=$expect_log" 20)"; then
     ui_log "FAIL: $label: missing 'shell: opened screen=$expect_log'"
     dump_ui_diag "$label start"
@@ -610,14 +610,14 @@ run_shell_multitasking_smoke() {
     sleep 1
   done
   adb logcat -c >/dev/null 2>&1 || true
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop >/dev/null 2>&1
   if ! line="$(wait_for_pocketnt_log 'shell: ready [0-9]+x[0-9]+ orientation=landscape' 20)"; then
     ui_log "FAIL: $label: missing shell ready line"
     dump_ui_diag "$label start"
     return 1
   fi
   ui_log "ok: $label start: $line"
-  wait_for_pocketnt_log 'ui: ready games=' 20 >/dev/null || true
+  wait_for_pocketnt_log 'ui: ready games=' 20 >/dev/null
   sleep 1
   wait_for_pocketnt_log 'shell: layout rtl=[01] pointer_speed=[0-9]+ captured_mouse=[01] one_finger_draws=[01]' 15 >/dev/null || {
     ui_log "FAIL: $label: missing layout/prefs log"
@@ -801,7 +801,7 @@ run_shell_multitasking_smoke() {
     ui_log "FAIL: $label: In-app WebView did not start loading the official page"
     return 1
   fi
-  wait_for_pocketnt_log 'browser: page finished url=' 8 >/dev/null || true
+  wait_for_pocketnt_log 'browser: page finished url=' 8 >/dev/null
   sleep 1
   if ! verify_app_healthy "$label in-app browser" "$pid"; then
     dump_ui_diag "$label browser focus"
@@ -934,7 +934,7 @@ run_shell_multitasking_smoke() {
     sleep 1
   done
   adb logcat -c >/dev/null 2>&1 || true
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop --es window search >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es screen desktop --es window search >/dev/null 2>&1
   if ! wait_for_pocketnt_log 'shell: ready [0-9]+x[0-9]+ orientation=landscape' 20 >/dev/null; then
     ui_log "FAIL: $label: File Search launch missing shell ready line"
     return 1
@@ -995,14 +995,14 @@ run_shell_multitasking_smoke() {
   # Restore defaults (captured off, one finger draws on, trackpad off).
   read -r cx cy <<<"$(trackpad_ctl_xy captured)"
   adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
-  wait_for_pocketnt_log 'shell: captured_mouse=0' 10 >/dev/null || true
+  wait_for_pocketnt_log 'shell: captured_mouse=0' 10 >/dev/null
   read -r cx cy <<<"$(trackpad_ctl_xy onefinger)"
   adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
-  wait_for_pocketnt_log 'shell: one_finger_draws=1' 10 >/dev/null || true
+  wait_for_pocketnt_log 'shell: one_finger_draws=1' 10 >/dev/null
   # Quick Actions stays open after toggling Trackpad; tap the row again to turn it off.
   read -r cx cy <<<"$(quickmenu_trackpad_xy)"
   adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
-  wait_for_pocketnt_log 'shell: trackpad_mode=off' 10 >/dev/null || true
+  wait_for_pocketnt_log 'shell: trackpad_mode=off' 10 >/dev/null
   sleep 1
 
   if ! verify_app_healthy "$label after screenshots" "$pid"; then
@@ -1054,7 +1054,7 @@ install_rc=0
 adb install -r "$APK" || install_rc=$?
 if [ "$install_rc" -ne 0 ]; then
   echo "adb install failed (rc=$install_rc); waiting for Android services and retrying"
-  wait_for_android_services 180 || true
+  wait_for_android_services 180
   adb install -r "$APK"
 fi
 adb shell svc power stayon true || true
@@ -1064,13 +1064,13 @@ adb shell input keyevent 82 || true
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put secure immersive_mode_confirmations confirmed || true
 adb logcat -c || true
-wait_for_android_services 120 || true
+wait_for_android_services 120
 start_rc=0
 adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || start_rc=$?
 if [ "$start_rc" -ne 0 ]; then
   echo "am start failed (rc=$start_rc); waiting for Android services and retrying"
-  wait_for_android_services 180 || true
-  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
+  wait_for_android_services 180
+  adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
 fi
 for i in $(seq 1 30); do
   status="$(adb logcat -d -s PocketNT:I | grep -E "$PATTERN" | tail -n 1 || true)"
@@ -1166,7 +1166,7 @@ for attempt in $(seq 1 15); do
   if echo "$focus" | grep -q "Application Not Responding"; then
     echo "ANR dialog in front; closing launcher dialog"
     adb shell am force-stop com.google.android.apps.nexuslauncher || true
-    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null
   fi
   sleep 2
   adb exec-out screencap > "$SCREEN"
@@ -1205,10 +1205,10 @@ for attempt in 1 2 3; do
   if echo "$focus" | grep -q "Application Not Responding"; then
     echo "ANR dialog in front during alive check; recovering (attempt $attempt)"
     adb shell am force-stop com.google.android.apps.nexuslauncher || true
-    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null
   elif [ -n "$pid" ]; then
     echo "app not focused during alive check; bringing it back (attempt $attempt)"
-    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null || true
+    adb shell am start -n com.pocketnt.lab/.PocketntActivity --es mode smoke > /dev/null
   else
     break
   fi
@@ -1227,7 +1227,7 @@ if [ "$alive_result" != "PASS" ]; then
     else
       echo "app process gone without an app crash (emulator memory pressure or system restart); relaunching app and re-checking"
     fi
-    wait_for_android_services 180 || true
+    wait_for_android_services 180
     for i in $(seq 1 30); do
       adb shell pm path com.pocketnt.lab > /dev/null 2>&1 && break
       sleep 2
@@ -1235,7 +1235,7 @@ if [ "$alive_result" != "PASS" ]; then
     adb shell svc power stayon true || true
     adb shell wm dismiss-keyguard || true
     adb logcat -c || true
-    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
+    adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
     surface_line=""
     for i in $(seq 1 30); do
       surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
@@ -1245,9 +1245,9 @@ if [ "$alive_result" != "PASS" ]; then
       sleep 1
     done
     if [ -z "$surface_line" ]; then
-      wait_for_android_services 180 || true
+      wait_for_android_services 180
       adb logcat -c || true
-      adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || true
+      adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke
       for i in $(seq 1 30); do
         surface_line="$(adb logcat -d -s PocketNT:I | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
         case "$surface_line" in

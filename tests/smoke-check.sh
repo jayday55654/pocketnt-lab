@@ -25,6 +25,7 @@ for script in scripts/check-env.sh scripts/build-pocketnt-lab.sh scripts/parse-g
     echo "syntax ok: $script"
   else
     echo "script missing: $script"
+    exit 1
   fi
 done
 
@@ -37,7 +38,7 @@ if [ -x scripts/parse-game-crash.sh ]; then
     OUT="$(scripts/parse-game-crash.sh /nonexistent-smoke-check.log 2>&1)"
     RC=$?
     set -e
-    if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qiE "usage|not found|error"; then
+    if [ "$RC" -ne 0 ] && echo "$OUT" | grep -qiE "usage"; then
       echo "usage check ok: scripts/parse-game-crash.sh (rc=$RC)"
     else
       echo "usage check failed: scripts/parse-game-crash.sh (rc=$RC)" >&2
