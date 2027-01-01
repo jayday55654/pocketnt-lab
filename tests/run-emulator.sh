@@ -787,7 +787,6 @@ run_shell_multitasking_smoke() {
     ui_log "FAIL: $label: Get Programs Open site coordinates missing"
     return 1
   fi
-  adb logcat -c >/dev/null 2>&1 || true
   adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
   if ! wait_for_pocketnt_log 'shell: browser open in_app=1 external_intent=0 url=https://' 15 >/dev/null; then
     ui_log "FAIL: $label: In-app Browser window did not open from Get Programs Open site"
