@@ -40,7 +40,8 @@ STAGE="$BUILD_DIR/stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib/$ABI"
 cp "$BUILD_DIR/native/libpocketnt_app.so" "$BUILD_DIR/native/libpocketnt_gpu_vk.so" \
-  "$BUILD_DIR/native/libpocketnt_m3_bootstrap.so" "$STAGE/lib/$ABI/"
+  "$BUILD_DIR/native/libpocketnt_m3_bootstrap.so" \
+  "$BUILD_DIR/native/libpocketnt_ui.so" "$STAGE/lib/$ABI/"
 if [ "$ABI" = "arm64-v8a" ]; then
   for hook in libmain_hook.so libhook_impl.so; do
     if [ ! -f "$BUILD_DIR/native/adrenohooks/$hook" ]; then

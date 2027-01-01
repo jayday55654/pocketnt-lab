@@ -213,8 +213,11 @@ Vulkan layer, or the app yet:
   `<data>/shader-cache/v<format>/<gpu-key16>/<pipeline-sha256>.bin` path, and
   safe directory creation; shared storage is rejected. `shader_cache_check`
   passes 31 checks.
-- Manifest: no new permissions. `app/AndroidManifest.xml` keeps no `INTERNET`
-  or `ACCESS_NETWORK_STATE` permissions until networking code is added.
+- Manifest: `app/AndroidManifest.xml` now declares `INTERNET` and
+  `ACCESS_NETWORK_STATE` for live network status in the desktop HUD and future
+  online multiplayer. No runtime networking code exists yet.
+- App UI model/screens (`src/app-ui/`, `libpocketnt_ui.so`, `ui_model_check`
+  163 checks): see "App UI screens" below.
 
 ## Upstream watcher and 2026 stack pins
 
@@ -222,22 +225,32 @@ Vulkan layer, or the app yet:
 licenses, milestones and channels. `scripts/check-upstreams.py` (stdlib only)
 checks each non-advisory entry against GitHub Releases (`--json` supported;
 writes `has_updates` to `GITHUB_OUTPUT`), logs exact HTTP/network errors as
-`CHECK_FAILED`, and never fakes `UP_TO_DATE`. `.github/workflows/upstream-watch.yml`
-runs weekly (Monday 12:00 UTC) and on `workflow_dispatch` with least privilege
-(`contents: read`, `issues: write`). If updates exist, it creates or updates one
-open issue titled `Upstream Component Updates Available` (`upstream-update`);
-otherwise it does nothing. It never commits, merges or pushes. Current verified
-targets: DXVK `v3.2.1` (target v3.2+), VKD3D-Proton `v3.2`, SDL3
-`release-3.4.22`, Box64 `v0.4.6`, FEX `FEX-2612.1`, proton-wine
-`proton-11.0-3-20261229`; Mesa 26.2+/27.0-devel (Turnip/PanVK) and
-ntsync-android are advisory. See [ROADMAP.md](ROADMAP.md).
+`CHECK_FAILED`, and never fakes `UP_TO_DATE`. Advisory entries with
+`watch_releases` (PocketNT) are checked for new releases and reported as
+`ADVISORY_UPDATE`/`ADVISORY_UP_TO_DATE`; manual advisory entries stay
+`ADVISORY`. Release notes are classified into priority flags: CPU
+translation/dynarec, 16 KB page size, Vulkan/DXVK/VKD3D-Proton, NTSync, frame
+pacing, shader cache, networking/online multiplayer, and controller/USB/
+Bluetooth. `.github/workflows/upstream-watch.yml` runs weekly (Monday 12:00
+UTC) and on `workflow_dispatch` with least privilege (`contents: read`,
+`issues: write`). If updates exist, it creates or updates one open issue
+titled `Upstream Component Updates Available` (`upstream-update`) with
+priority highlights; otherwise it does nothing. It never commits, merges or
+pushes; never auto-merge, and any bump needs 4/4 CI + 16 KB alignment + M3
+smoke checks. Current verified targets: DXVK `v3.2.1` (target v3.2+),
+VKD3D-Proton `v3.2`, SDL3 `release-3.4.22`, Box64 `v0.4.6`, FEX
+`FEX-2612.1`, proton-wine `proton-11.0-3-20261229`; Mesa 26.2+/27.0-devel
+(Turnip/PanVK), ntsync-android, and `everettjf/PocketNT` `v0.5.7` (GPL-3.0,
+feature-parity reference only — do not copy code) are advisory. See
+[ROADMAP.md](ROADMAP.md).
 
 ## Online Multiplayer & Networking checklist (M3/M5)
 
-- [ ] Android manifest/runtime prerequisites: `INTERNET` and
-  `ACCESS_NETWORK_STATE` permissions when the runtime ships in-app. The current
-  `app/AndroidManifest.xml` has no networking permissions; M3/M4 helpers need
-  none.
+- [x] Android manifest permissions: `INTERNET` and `ACCESS_NETWORK_STATE` are
+  declared in `app/AndroidManifest.xml` for live network status and future
+  online multiplayer.
+- [ ] Runtime networking prerequisites: no network/socket/TLS code ships yet;
+  M3/M4 helpers need none.
 - [ ] Wine/Bionic networking: DNS without a hardcoded `/etc/resolv.conf`
   assumption; IPv4/IPv6 `getaddrinfo`; system/bundled CA certificate store for
   HTTPS/TLS (store logins, patchers, cloud saves, matchmaking APIs).
@@ -269,6 +282,24 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
 - Ergonomics: `.exe`/`.msi` installer launcher, shortcut creation, Wine prefix
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
+
+## App UI screens (2027-01-01, model/UI ready)
+
+`src/app-ui/` adds three original single-UID screens in `libpocketnt_ui.so`.
+Default launch still renders the Vulkan triangle and report; tap the triangle,
+press Back/Menu, or use `--es screen ui|home|setup|desktop`. Live in the UI:
+Home empty state with SAF note, auto-tuned starter card, per-game settings
+sheet (Box64 default / FEX on 4 KB only, driver, resolution, FPS 30/45/60/120,
+upscaling Off/FSR, controller layout); Setup pinned list matching
+`config/upstreams.json`, auto-check/channel toggles, SHA-256 status, honest
+rollback `Not installed yet`; desktop shell with taskbar, Start menu,
+shortcuts, dark/light theme, app-private `C:\` File Explorer, live HUD
+(`page_size`, `cpu_gate`, GPU/driver, RAM, `android_surface`, battery, network,
+thermal), and diagnostic bundle export. Safe Mode state, backups,
+SHA-256 pack verify, auto-tune tiers, and thermal guard are model/UI only.
+Waiting on M3/M4/M5: game launch, SAF import, rollback packs, translator/
+driver application, controller input. Host tests only (`ui_model_check`, 163
+checks); not yet viewed on a device. See [ROADMAP.md](ROADMAP.md).
 
 ## PocketNT v0.5.6 Feature Parity Target
 
@@ -427,13 +458,15 @@ no app crash record; an app crash or a second failure still fails.
 
 CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
 `cpu_gate_check`, `device_report_check`, `m3_bootstrap_check`,
-`bcn_decode_check`, `mem_budget_check`, `shader_cache_check`), `arm64-v8a`
+`bcn_decode_check`, `mem_budget_check`, `shader_cache_check`,
+`ui_model_check`), `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored
 `lib/*/*.so` entries at 16 KB data offsets), Turnip hooks in the APK, app
 library size under 102,400 B with no libc++ dependency, and probe JSON
-validation. Milestone 3 app-private bootstrap and `wine-preloader` 16 KB
-replacement/bypass are host-tested only; no device run exists.
+validation. Milestone 3 app-private bootstrap, `wine-preloader` 16 KB
+replacement/bypass, and the app UI screens are host-tested only; the UI has
+not been viewed on a device and no device run exists.
 
 Needs a real phone:
 

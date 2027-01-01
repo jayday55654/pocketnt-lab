@@ -20,6 +20,10 @@ real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
   trademarks, icons, or wallpapers.
 - Upstream pins live in `config/upstreams.json`; the weekly upstream watcher
   only reports. It never commits, merges, or pushes an unverified bump.
+- `config/upstreams.json` has an advisory-only entry for `everettjf/PocketNT`
+  (GPL-3.0, note: "feature-parity reference only — do not copy code"). The
+  weekly watcher flags new PocketNT releases for feature review only; PocketNT
+  is never a dependency and no code or binary is imported from it.
 
 ## Verified stack pins (2026-12-31)
 
@@ -33,6 +37,7 @@ real x86_64 and i386 `.exe` stdout runs on an ARM64 Android phone.
 | Controllers/audio/IME | SDL3 | `release-3.4.22` (target 3.4.x; SHA not yet pinned) | Zlib | M5 |
 | Vulkan ICDs | Mesa Turnip / PanVK | advisory: Mesa 26.2+ / 27.0-devel | MIT | M2/M4 |
 | Kernel sync | GameNative `ntsync-android` | advisory: `v0.2.0` (no GitHub Releases) | LGPL-3.0 | M3 kernel-gated |
+| Feature reference | `everettjf/PocketNT` | advisory watch: `v0.5.7` (feature-parity reference only — do not copy code) | GPL-3.0 | advisory only |
 
 2026 stack targets: DXVK 3.2+ (low-VRAM eviction, Wayland pacing),
 VKD3D-Proton 3.2 (new dxil-spirv, `VK_EXT_descriptor_heap` when supported),
@@ -127,10 +132,11 @@ wallpapers, and no copied PocketNT GPL-3.0 code.
   creation, Wine prefix backup/reset, and per-app overrides (Box64 vs FEX,
   Turnip/PanVK/system Vulkan, crash fallback).
 
-## In-app "Updates & Components" settings (future, safe)
+## In-app "Updates & Components" settings (UI model ready; install waits on M3/M4)
 
-Document and later implement Settings -> **Updates & Components**. Never
-auto-execute unsigned code.
+The Setup & Updates screen and its state model ship in `src/app-ui/` (`libpocketnt_ui.so`).
+Component download/install, SHA-256-verified packs, and rollback slots still wait on
+M3/M4. Never auto-execute unsigned code.
 
 - **Auto-check toggle:** on launch, daily Wi-Fi only, or manual.
 - **Channel picker:** Stable (default) or Preview/Nightly.
@@ -146,8 +152,11 @@ auto-execute unsigned code.
 
 ## Online Multiplayer & Networking checklist (M3/M5)
 
-- [ ] **Android manifest/runtime prerequisites:** `INTERNET` and
-      `ACCESS_NETWORK_STATE` permissions when the runtime ships in-app.
+- [x] **Android manifest permissions:** `INTERNET` and `ACCESS_NETWORK_STATE`
+      are declared in `app/AndroidManifest.xml` for live network status and
+      future online multiplayer.
+- [ ] **Runtime networking prerequisites:** DNS/socket/TLS checks below remain
+      open until the runtime ships in-app.
 - [ ] **Wine/Bionic networking checks:** DNS resolution under Android without a
       hardcoded `/etc/resolv.conf` assumption; IPv4/IPv6 `getaddrinfo`
       behavior; system and bundled CA certificate store for HTTPS/TLS (store
@@ -205,6 +214,72 @@ to system Vulkan without hiding the exact error.
    11-style shell and Updates & Components settings with SHA-256 verification
    and rollback. License notes: Oboe Apache-2.0, SDL3 Zlib; shell assets are
    original (no Microsoft trademarks or copied GPL-3.0 code).
+
+## App UI screens (model/UI ready, no runtime execution)
+
+Three original single-UID screens live in `src/app-ui/` (`libpocketnt_ui.so`)
+in the same APK. The default launch keeps the native Vulkan swapchain triangle
+and JSON device report unchanged; tap the triangle, press Back/Menu, or launch
+with `am start -n com.pocketnt.lab/android.app.NativeActivity --es screen ui`
+(`home`, `setup`, `desktop` also accepted) to open the UI. State, `C:\`
+(`<data>/drive_c`), backups, and diagnostics stay in app-private storage;
+shared storage (`/sdcard`) is never read or executed.
+
+### Live today (UI/model, host-tested)
+- **Home / Game Library:** empty state with the SAF picker notice (never
+  execute from `/sdcard`), auto-tuned starter profile card, game list when
+  metadata exists, and a per-game quick settings sheet (`Box64 v0.4.6` default
+  and `FEX-2612.1` only on 4 KB with a passing CPU gate, driver
+  `Auto/Turnip/PanVK/System`, resolution, `30/45/60/120` FPS cap, `Off/FSR`
+  upscaling, controller layout). Settings persist in `<data>/ui-state.cfg`.
+- **Setup & Updates:** pinned versions embedded from `config/upstreams.json`
+  (`proton-11.0-3-20261229`, `Box64 v0.4.6`, `FEX-2612.1`, `DXVK v3.2.1`,
+  `VKD3D-Proton v3.2`, `SDL3 release-3.4.22`, plus advisory rows), auto-check
+  (`Launch/Wi-Fi Daily/Manual`) and channel (`Stable/Preview`) toggles,
+  mandatory SHA-256 status, and an honest `Rollback: Not installed yet` slot.
+- **Windows 11-style desktop shell (original layout):** centered bottom
+  taskbar (Start, pinned items, clock, battery/network/thermal), Start menu,
+  desktop shortcuts, dark/light theme toggle, File Explorer for app-private
+  `C:\` (`<data>/drive_c`), and a live Performance / Task Manager HUD reading
+  real `page_size`, `cpu_gate`, GPU/driver, RAM, `android_surface`, battery,
+  network, and thermal values from the device report and Android.
+
+### Waiting on M3/M4/M5 (not faked)
+- No `.exe`/`.msi` launches. Add and SAF import are placeholders until M3.
+  Translator, driver, resolution, FPS, and upscaling choices are stored profile
+  data only; they do not drive Wine, Box64, FEX, DXVK, or Vulkan yet.
+- Rollback has no downloaded slot; component packs report no verified packs
+  installed until verified delivery exists.
+- The UI renders in host tests only (`ui_model_check`); it still needs a
+  visual check on a real phone.
+
+## Stability, Scalability & Standout UX (UI model ready; runtime waits on M3/M4)
+
+| Feature | UI model/screens today | Waiting on |
+| --- | --- | --- |
+| Safe Mode crash recovery + last-known-good profile per game + diagnostic bundle export | Crash counter; safe profile (System Vulkan, software BCn, 720p, 30 FPS, Box64, safe flags); last-known-good restore; one-tap app-private JSON bundle (raw device report + last crash log, no personal data) | Real game-process crash capture and automatic pre-launch fallback (M3) |
+| Modular SHA-256-verified component packs + auto-tuned starter profiles | Pack manifest parser, 64-hex SHA-256 check, file hash verify; starter tiers from device RAM, GPU family, page size, CPU gate, BCn (6-8 GB budget to 12-16 GB flagship) | Pack download/install and runtime use (M3/M4) |
+| One-tap save & Wine prefix backup/restore slot per game | Real app-private copy/restore of `<data>/games/<id>/saves` and `drive_c`; reports when a slot has no data | Wine prefix creation (M3); SAF export/import |
+| Smart Thermal & Battery Guard | Android thermal status + battery poll; advisory 720p/45 FPS or 720p/30 FPS step-down in the effective profile and HUD | Automatic step-down on a running game (M3/M4) |
+| Per-game controller/touch layouts + compat hint slot | `Touch/Xbox/PlayStation/Backbone/8BitDo` saved per game; advisory hint slot | SDL3/Android controller input (M5); hints are not compatibility promises |
+| Advisory `everettjf/PocketNT` watch | GPL-3.0 advisory entry with `watch_releases`; weekly watcher files new releases with feature highlights | Human review only; zero copied code |
+
+## Auto-Update Priority & Safe PR Rule
+
+- `scripts/check-upstreams.py` and `.github/workflows/upstream-watch.yml`
+  highlight release notes mentioning CPU translation speedups/dynarec boosts,
+  16 KB page-size fixes, Vulkan/DXVK/VKD3D-Proton performance or crash fixes,
+  NTSync, frame pacing, shader-cache improvements, networking/online
+  multiplayer (UDP/TCP latency, socket stability, DNS/IPv6/TLS/CA certs,
+  Wi-Fi/5G reconnects), and controller/USB/Bluetooth connection fixes.
+- **NEVER auto-merge to `main`.** The watcher only creates or updates one
+  tracking issue; it never commits, merges, or pushes a bump.
+- Any future version bump must first pass 4/4 main CI (`verify`, `android`,
+  `emulator`, `emulator-16k`), 16 KB ELF/APK alignment (`so-align`,
+  `probe-align`, `apk-align`), and the M3 smoke checks (`POCKETNT_M3_OK_X64`,
+  `POCKETNT_M3_OK_I386`) on an ARM64 phone before merge.
+- PocketNT stays strictly advisory-only: feature specs, zero copied GPL-3.0
+  code, no dependency, and no automatic code or binary import.
 
 ## Honest boundaries
 

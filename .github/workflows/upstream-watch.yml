@@ -29,6 +29,7 @@ jobs:
 
           data = json.loads(Path("upstream-results.json").read_text(encoding="utf-8"))
           results = data["results"]
+          update_statuses = ("UPDATE_AVAILABLE", "ADVISORY_UPDATE")
           lines = [
               "# Upstream component check",
               "",
@@ -57,31 +58,60 @@ jobs:
                   fh.write(summary)
           print(summary)
 
-          updates = [item for item in results if item["status"] == "UPDATE_AVAILABLE"]
+          updates = [item for item in results if item["status"] in update_statuses]
           if updates:
               body = [
-                  "The weekly upstream check found component updates. This issue is updated in place; no bump is committed automatically.",
+                  "The weekly upstream check found component updates. This issue is updated in place; no bump is committed, merged, or pushed automatically.",
                   "",
                   f"Checked at `{data['generated_at']}` against `config/upstreams.json`.",
                   "",
                   "## Outdated components",
                   "",
-                  "| Component | Pinned tag | Latest tag | Release notes |",
-                  "| --- | --- | --- | --- |",
+                  "| Component | Pinned tag | Latest tag | Kind | Release notes |",
+                  "| --- | --- | --- | --- | --- |",
               ]
               for item in updates:
+                  kind = "advisory reference only" if item.get("advisory") else "pinned component"
                   body.append(
-                      f"| {item['name']} (`{item['repo']}`) | `{item['pinned_tag']}` | `{item['latest_tag']}` | {item['latest_release_url']} |"
+                      f"| {item['name']} (`{item['repo']}`) | `{item['pinned_tag']}` | `{item['latest_tag']}` | {kind} | {item['latest_release_url']} |"
                   )
               body.extend(
                   [
                       "",
+                      "## Priority release notes",
+                      "",
+                      "Highlighted topics: CPU translation/dynarec speedups, 16 KB page-size fixes, Vulkan/DXVK/VKD3D-Proton performance or crash fixes, NTSync, frame pacing, shader-cache improvements, networking/online multiplayer (UDP/TCP latency, socket stability, DNS/IPv6/TLS/CA certs, Wi-Fi/5G reconnects), and controller/USB/Bluetooth connection fixes.",
+                      "",
+                  ]
+              )
+              for item in updates:
+                  flags = item.get("priority_flags") or []
+                  kind = (
+                      " (advisory: feature-parity reference only - do not copy code; feature specs only)"
+                      if item.get("advisory")
+                      else ""
+                  )
+                  flag_text = ", ".join(flags) if flags else "no priority keywords"
+                  body.append(f"- **{item['name']}**: {flag_text}{kind}")
+                  for highlight in item.get("priority_highlights") or []:
+                      body.append(f"  - {highlight}")
+              body.extend(
+                  [
+                      "",
+                      "## Safe PR rule (strict CI gate)",
+                      "",
+                      "- NEVER auto-merge to `main`. A human opens and reviews any bump PR.",
+                      "- Any future version bump must first pass 4/4 main CI jobs (`verify`, `android`, `emulator`, `emulator-16k`), 16 KB ELF/APK alignment (`so-align`, `probe-align`, `apk-align`), and the M3 smoke checks (`POCKETNT_M3_OK_X64` and `POCKETNT_M3_OK_I386`) on an ARM64 phone before merge.",
+                      "- Keep `everettjf/PocketNT` strictly advisory-only: feature specs and ideas only, zero copied GPL-3.0 code, no dependency, and no automatic code or binary import.",
+                      "- Never commit binaries, `.exe`, `.dll`, `.wcp`, rootfs images, APKs, or build outputs.",
+                      "",
                       "## Update checklist",
                       "",
-                      "- [ ] Verify the new tag and commit SHA; bump `pinned_tag` and `pinned_sha` in `config/upstreams.json`.",
-                      "- [ ] Rebuild and verify affected artifacts in temp/build directories; never commit binaries, `.exe`, `.dll`, `.wcp`, or build outputs.",
-                      "- [ ] Run all 4 main CI jobs (`verify`, `android`, `emulator`, `emulator-16k`) and the M3 Bionic smoke tests on a device.",
-                      "- [ ] Merge only if every check is green. Never auto-merge or auto-push unverified upstream bumps.",
+                      "- [ ] Review the highlighted release notes and decide whether a pin bump is useful.",
+                      "- [ ] Verify the new tag and commit SHA; bump `pinned_tag` and `pinned_sha` in `config/upstreams.json` only after review.",
+                      "- [ ] Rebuild and verify affected artifacts in temp/build directories.",
+                      "- [ ] Pass all 4 main CI jobs (`verify`, `android`, `emulator`, `emulator-16k`), 16 KB alignment, and M3 smoke checks before merge.",
+                      "- [ ] Never auto-merge or auto-push unverified upstream bumps.",
                   ]
               )
               if failures:

@@ -46,6 +46,10 @@ if [ -x scripts/parse-game-crash.sh ]; then
   fi
 fi
 
+if [ -f tests/check-upstreams-test.py ]; then
+  python3 tests/check-upstreams-test.py
+fi
+
 MISSING_TOOL=0
 for tool in cmake ninja; do
   if command -v "$tool" >/dev/null 2>&1; then

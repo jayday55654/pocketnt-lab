@@ -69,6 +69,13 @@ Tests:
 - `shader_cache_check` (31 checks): SHA-256 vectors, version/GPU/driver-keyed
   fingerprints, app-private cache path and entry hashes, shared-storage
   rejection, and cache directory creation.
+- `ui_model_check` (163 checks): UI model vs `config/upstreams.json`, profiles
+  (Box64 default, FEX on 4 KB only, driver/resolution/FPS/upscaling), config
+  persistence, safe-mode crash recovery and last-known-good, backups, explorer,
+  diagnostics JSON (validated with Python `json`), SHA-256 pack verification,
+  auto-tune tiers, thermal/battery guard, 5x7 host render, taps/navigation and
+  landscape layout. Also `tests/check-upstreams-test.py` (50 checks) runs in
+  `smoke-check.sh`.
 
 ## Native builds and APKs
 
@@ -162,8 +169,8 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 
 | Job | What it does |
 | --- | --- |
-| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh`, host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (8 tests) |
-| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
+| `verify` | `bash -n` on all scripts, `ci-check.sh modes`, `smoke-check.sh` (includes `tests/check-upstreams-test.py`), host CMake build (pinned zstd v1.5.7 FetchContent), `ctest` (9 tests) |
+| `android` | NDK r27c build (`arm64-v8a`), 16 KB LOAD alignment check, debug APK build (includes `libpocketnt_m3_bootstrap.so` and `libpocketnt_ui.so`), APK zip entry 16 KB alignment check, app lib size/no-libc++ check, APK icon check; uploads `pocketnt-lab-debug-apk` |
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
 
@@ -269,20 +276,30 @@ storage, validates and copies the Box64 PE DLLs, and validates/copies
 `m3-box64-wow64.reg`. `scripts/run-m3-device-smoke.sh` remains the adb runner.
 The `wine-preloader` 16 KB rebuild fix and the bootstrap replacement/bypass
 fallback are documented in [src/translator/README.md](../src/translator/README.md).
-The app manifest keeps no `INTERNET`/`ACCESS_NETWORK_STATE` permissions until
-networking code is added; the M3/M4 helpers need none.
+The app manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for the live
+network status in the desktop HUD and future online multiplayer; no runtime
+networking code exists yet, and the M3/M4 helpers need none.
 
 ## Upstream watcher
 
 `config/upstreams.json` pins every core component (repo, tag, verified 40-char
-SHA or null, license, milestone, channel) plus advisory manual entries for Mesa
-26.2+/27.0-devel (Turnip/PanVK) and `ntsync-android`. `scripts/check-upstreams.py`
-uses only the Python 3 standard library, reads the manifest, and checks each
-non-advisory repo against GitHub Releases (`GITHUB_TOKEN` is used when set). It
-prints a Markdown table, or JSON with `--json`; it writes `has_updates`,
-`has_check_failures`, and `update_count` to `GITHUB_OUTPUT`. API/network errors
-are logged as exact HTTP errors and shown as `CHECK_FAILED`, never as up to
-date. Exit status is non-zero only for malformed config.
+SHA or null, license, milestone, channel) plus advisory entries for Mesa
+26.2+/27.0-devel (Turnip/PanVK) and `ntsync-android` (manual tracking) and
+`everettjf/PocketNT` (`v0.5.7`, GPL-3.0, `advisory: true`,
+`watch_releases: true`, note `feature-parity reference only — do not copy code`).
+`scripts/check-upstreams.py` uses only the Python 3 standard library, reads
+the manifest, and checks each non-advisory repo against GitHub Releases
+(`GITHUB_TOKEN` is used when set); advisory entries with `watch_releases` are
+checked for new releases (`ADVISORY_UPDATE`/`ADVISORY_UP_TO_DATE`) and manual
+advisory entries stay `ADVISORY`. It prints a Markdown table, or JSON with
+`--json`; it writes `has_updates`, `has_check_failures`, and `update_count` to
+`GITHUB_OUTPUT`. API/network errors are logged as exact HTTP errors and shown
+as `CHECK_FAILED`, never as up to date. Exit status is non-zero only for
+malformed config. Release notes are classified into priority flags (CPU
+translation/dynarec, 16 KB page size, Vulkan/DXVK/VKD3D-Proton, NTSync, frame
+pacing, shader cache, networking/online multiplayer, controller/USB/Bluetooth)
+with up to 5 highlight lines (<=160 chars) in `priority_flags`/
+`priority_highlights`.
 
 ```sh
 python3 scripts/check-upstreams.py
@@ -293,9 +310,10 @@ python3 scripts/check-upstreams.py --json
 `workflow_dispatch` with `contents: read` and `issues: write`. When updates
 exist, it creates or updates one open issue titled `Upstream Component Updates
 Available` with the `upstream-update` label, old vs new tags, release links,
-and a checklist (bump pin -> run 4/4 CI + M3 smoke -> merge only if green).
-When all entries are up to date, it does nothing. It never commits, merges,
-or pushes.
+priority release-note highlights, and a checklist (bump pin -> run 4/4 CI +
+16 KB alignment + M3 smoke -> human merge only if green). When all entries are
+up to date, it does nothing. It never commits, merges, or pushes; auto-merge
+is forbidden. PocketNT stays advisory-only (zero copied GPL-3.0 code).
 
 ## Real-device probe (manual)
 

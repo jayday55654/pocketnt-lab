@@ -1,14 +1,20 @@
+#include <android/input.h>
+#include <android/keycodes.h>
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "cpu_gate.h"
 #include "m3_bootstrap.h"
 #include "page_guard.hpp"
+#include "ui_android.h"
+#include "ui_model.h"
+#include "ui_render.h"
 #include "vk_caps.h"
 
 namespace {
@@ -69,10 +75,20 @@ struct State {
   PocketntCpuGate cpu{};
   PocketntVkSurface* surface = nullptr;
   char surface_report[384] = {};
+  char report_json[2048] = {};
+  int report_len = 0;
   int surface_rc = -1;
   bool ready = false;
   bool drawn = false;
   bool m3_checked = false;
+  bool ui_mode = false;
+  bool intent_checked = false;
+  bool touch_tracking = false;
+  int touch_down_x = -1;
+  int touch_down_y = -1;
+  int ui_w = 0;
+  int ui_h = 0;
+  PocketntUiState* ui = nullptr;
 };
 
 void stop_surface(State* st) {
@@ -91,16 +107,19 @@ void store_surface_result(State* st, const char* report, int rc) {
 
 void log_device_report(State* st) {
   if (!st || !st->ready) return;
-  char json[2048] = {};
   int len = pocketnt_report_json(
-      json, sizeof(json), &st->caps, &st->cpu, pocketnt_vk_abi_bits(), 16384,
-      1, "SKIP app does not run offscreen triangle", -1, "not checked by app",
+      st->report_json, sizeof(st->report_json), &st->caps, &st->cpu,
+      pocketnt_vk_abi_bits(), 16384, 1,
+      "SKIP app does not run offscreen triangle", -1, "not checked by app",
       -1, st->surface_report, st->surface_rc);
   if (len < 0) {
+    st->report_json[0] = '\0';
+    st->report_len = 0;
     __android_log_print(ANDROID_LOG_WARN, "PocketNT",
                         "report JSON failed: %d", len);
     return;
   }
+  st->report_len = len;
   const int chunk = 800;
   int off = 0;
   bool first = true;
@@ -110,7 +129,7 @@ void log_device_report(State* st) {
     __android_log_print(ANDROID_LOG_INFO, "PocketNT",
                         first ? "PocketNT report: %.*s"
                               : "PocketNT report+: %.*s",
-                        n, json + off);
+                        n, st->report_json + off);
     off += n;
     first = false;
   }
@@ -239,6 +258,260 @@ bool render_status(android_app* app) {
   return ANativeWindow_unlockAndPost(app->window) == 0;
 }
 
+void copy_text(char* dst, size_t cap, const char* src) {
+  if (dst && cap) snprintf(dst, cap, "%s", src ? src : "");
+}
+
+void fill_ui_device(android_app* app, State* st) {
+  if (!st || !st->ui) return;
+  PocketntUiDevice& d = st->ui->device;
+  memset(&d, 0, sizeof(d));
+  d.ready = 1;
+  copy_text(d.abi, sizeof(d.abi), pocketnt_vk_abi_name());
+  d.abi_bits = pocketnt_vk_abi_bits();
+  d.page_size = st->caps.host_page_bytes;
+  d.requires_16k_shim = st->caps.requires_16k_shim;
+  d.is_arm64 = st->cpu.is_arm64;
+  d.cpu_gate_ok = st->cpu.gate_ok;
+  copy_text(d.cpu_gate, sizeof(d.cpu_gate), st->cpu.status);
+  copy_text(d.cpu_missing, sizeof(d.cpu_missing), st->cpu.missing);
+  d.vk_status = st->caps.status;
+  copy_text(d.vk_status_text, sizeof(d.vk_status_text),
+            pocketnt_vk_status_text(st->caps.status));
+  copy_text(d.provider, sizeof(d.provider), st->caps.provider);
+  copy_text(d.gpu_family, sizeof(d.gpu_family),
+            st->caps.gpu_family[0] ? st->caps.gpu_family : "unknown");
+  copy_text(d.driver, sizeof(d.driver), st->caps.driver);
+  copy_text(d.device, sizeof(d.device), st->caps.device);
+  copy_text(d.vendor, sizeof(d.vendor), st->caps.vendor);
+  d.vendor_id = st->caps.vendor_id;
+  d.api_major = st->caps.api_major;
+  d.api_minor = st->caps.api_minor;
+  d.api_patch = st->caps.api_patch;
+  d.android_surface = st->caps.android_surface;
+  d.single_process = st->caps.single_process;
+  d.bcn = st->caps.bcn;
+  d.software = st->caps.software;
+  d.turnip_installed = st->caps.turnip_installed;
+  d.battery_pct = -1;
+  d.thermal_status = -1;
+  d.network_state = -1;
+  copy_text(d.app_version, sizeof(d.app_version), "0.2.0");
+  if (app && app->activity) {
+    pocketnt_ui_android_fill_runtime(app->activity, &d);
+  }
+  copy_text(st->ui->device_report_json, sizeof(st->ui->device_report_json),
+            st->report_json);
+}
+
+bool ensure_ui(android_app* app, State* st) {
+  if (st->ui) return true;
+  st->ui = static_cast<PocketntUiState*>(calloc(1, sizeof(PocketntUiState)));
+  if (!st->ui) return false;
+  const char* dir = (app && app->activity) ? app->activity->internalDataPath
+                                           : nullptr;
+  pocketnt_ui_state_init(st->ui, dir);
+  int loaded = pocketnt_ui_state_load(st->ui);
+  if (loaded < 0) {
+    __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                        "ui: config corrupt, defaults restored");
+  }
+  if (dir && dir[0]) {
+    snprintf(st->ui->last_crash_log_path,
+             sizeof(st->ui->last_crash_log_path), "%s/logs/last-crash.log",
+             dir);
+  }
+  fill_ui_device(app, st);
+  pocketnt_ui_refresh_explorer(st->ui);
+  __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                      "ui: ready games=%d loaded=%d", st->ui->game_count,
+                      loaded == 0 ? 1 : 0);
+  return true;
+}
+
+bool render_ui(android_app* app) {
+  auto* st = static_cast<State*>(app->userData);
+  if (!st || !app->window || !st->ready) return true;
+  if (!ensure_ui(app, st)) return true;
+  if (ANativeWindow_setBuffersGeometry(app->window, 0, 0,
+                                      WINDOW_FORMAT_RGBA_8888) != 0) {
+    return false;
+  }
+  ANativeWindow_Buffer b;
+  if (ANativeWindow_lock(app->window, &b, nullptr) != 0) return false;
+  if (!b.bits || b.stride <= 0 || b.width <= 0 || b.height <= 0) {
+    ANativeWindow_unlockAndPost(app->window);
+    return false;
+  }
+  const int w = b.width, h = b.height, stride = b.stride;
+  uint32_t* frame =
+      static_cast<uint32_t*>(malloc(static_cast<size_t>(w) * h * 4));
+  if (!frame) {
+    ANativeWindow_unlockAndPost(app->window);
+    return false;
+  }
+  fill_ui_device(app, st);
+  if (st->ui->explorer_open) pocketnt_ui_refresh_explorer(st->ui);
+  PocketntUiCanvas canvas{w, h, frame};
+  if (pocketnt_ui_render(st->ui, &canvas) != 0) {
+    free(frame);
+    ANativeWindow_unlockAndPost(app->window);
+    return false;
+  }
+  auto* px = static_cast<uint32_t*>(b.bits);
+  const int fmt = b.format;
+  for (int y = 0; y < h; ++y) {
+    uint32_t* row = px + y * stride;
+    const uint32_t* src = frame + static_cast<size_t>(y) * w;
+    for (int x = 0; x < w; ++x) {
+      row[x] = pack_color(src[x] & 0xFFFFFFu, fmt);
+    }
+  }
+  free(frame);
+  st->ui_w = w;
+  st->ui_h = h;
+  st->drawn = ANativeWindow_unlockAndPost(app->window) == 0;
+  return st->drawn;
+}
+
+bool enter_ui(android_app* app, State* st, const char* how, int screen) {
+  if (!st || !app->window ) return false;
+  if (!ensure_ui(app, st)) return false;
+  stop_surface(st);
+  st->ui_mode = true;
+  st->touch_tracking = false;
+  st->ui->screen = (screen >= 0 && screen <= 2) ? screen
+                                                : POCKETNT_UI_SCREEN_HOME;
+  st->ui->sheet_game = -1;
+  st->ui->start_menu_open = 0;
+  st->ui->explorer_open = 0;
+  st->ui->hud_open = 0;
+  st->ui->exit_requested = 0;
+  fill_ui_device(app, st);
+  pocketnt_ui_refresh_explorer(st->ui);
+  __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                      "ui: opened by %s screen=%d", how, st->ui->screen);
+  return render_ui(app);
+}
+
+void exit_ui(android_app* app, State* st) {
+  st->ui_mode = false;
+  st->touch_tracking = false;
+  __android_log_print(ANDROID_LOG_INFO, "PocketNT",
+                      "ui: closed - back to Vulkan view");
+  if (!app->window) return;
+  if (st->caps.status == 0 && start_surface(app, st)) {
+    st->drawn = true;
+    log_device_report(st);
+  } else {
+    st->drawn = render_status(app);
+  }
+}
+
+void maybe_intent_ui(android_app* app, State* st) {
+  if (!st || !st->ready || st->intent_checked) return;
+  st->intent_checked = true;
+  if (!app->activity || !app->window) return;
+  int req = pocketnt_ui_android_requested_screen(app->activity);
+  if (req >= 0) enter_ui(app, st, "intent", req);
+}
+
+void apply_ui_tap(android_app* app, State* st, int x, int y) {
+  if (!st || !st->ui || st->ui_w <= 0 || st->ui_h <= 0) return;
+  int changed = pocketnt_ui_tap(st->ui, st->ui_w, st->ui_h, x, y);
+  if (st->ui->exit_requested) {
+    exit_ui(app, st);
+    return;
+  }
+  if (changed) {
+    if (pocketnt_ui_state_save(st->ui) != 0) {
+      __android_log_print(ANDROID_LOG_WARN, "PocketNT",
+                          "ui: state save failed");
+    }
+    render_ui(app);
+  }
+}
+
+int32_t handle_input(android_app* app, AInputEvent* event) {
+  auto* st = static_cast<State*>(app->userData);
+  if (!st || !st->ready) return 0;
+  int32_t type = AInputEvent_getType(event);
+  if (type == AINPUT_EVENT_TYPE_MOTION) {
+    int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+    int x = static_cast<int>(AMotionEvent_getX(event, 0));
+    int y = static_cast<int>(AMotionEvent_getY(event, 0));
+    if (!st->ui_mode) {
+      if (action == AMOTION_EVENT_ACTION_UP && app->window) {
+        enter_ui(app, st, "tap", POCKETNT_UI_SCREEN_HOME);
+        return 1;
+      }
+      return action == AMOTION_EVENT_ACTION_DOWN ? 1 : 0;
+    }
+    if (action == AMOTION_EVENT_ACTION_DOWN) {
+      st->touch_down_x = x;
+      st->touch_down_y = y;
+      st->touch_tracking = true;
+      return 1;
+    }
+    if (action == AMOTION_EVENT_ACTION_UP && st->touch_tracking) {
+      st->touch_tracking = false;
+      int dx = x - st->touch_down_x, dy = y - st->touch_down_y;
+      if (dx > -24 && dx < 24 && dy > -24 && dy < 24) {
+        apply_ui_tap(app, st, x, y);
+      }
+      return 1;
+    }
+    if (action == AMOTION_EVENT_ACTION_CANCEL) {
+      st->touch_tracking = false;
+      return 1;
+    }
+    return 1;
+  }
+  if (type == AINPUT_EVENT_TYPE_KEY) {
+    if (AKeyEvent_getAction(event) != AKEY_EVENT_ACTION_DOWN) {
+      return st->ui_mode ? 1 : 0;
+    }
+    int32_t key = AKeyEvent_getKeyCode(event);
+    if (!st->ui_mode) {
+      if (key == AKEYCODE_BACK || key == AKEYCODE_MENU ||
+          key == AKEYCODE_DPAD_CENTER || key == AKEYCODE_ENTER) {
+        enter_ui(app, st, "key", POCKETNT_UI_SCREEN_HOME);
+        return 1;
+      }
+      return 0;
+    }
+    if (key == AKEYCODE_BACK) {
+      if (st->ui->start_menu_open) {
+        st->ui->start_menu_open = 0;
+      } else if (st->ui->explorer_open) {
+        st->ui->explorer_open = 0;
+      } else if (st->ui->hud_open) {
+        st->ui->hud_open = 0;
+      } else if (st->ui->sheet_game >= 0) {
+        st->ui->sheet_game = -1;
+      } else if (st->ui->screen != POCKETNT_UI_SCREEN_HOME) {
+        st->ui->screen = POCKETNT_UI_SCREEN_HOME;
+      } else {
+        exit_ui(app, st);
+        return 1;
+      }
+      render_ui(app);
+      return 1;
+    }
+    if (key == AKEYCODE_MENU) {
+      st->ui->screen = POCKETNT_UI_SCREEN_DESKTOP;
+      st->ui->start_menu_open = !st->ui->start_menu_open;
+      st->ui->explorer_open = 0;
+      st->ui->hud_open = 0;
+      pocketnt_ui_refresh_explorer(st->ui);
+      render_ui(app);
+      return 1;
+    }
+    return 1;
+  }
+  return 0;
+}
+
 void handle_cmd(android_app* app, int32_t cmd) {
   auto* st = static_cast<State*>(app->userData);
   if (cmd == APP_CMD_INIT_WINDOW) {
@@ -292,14 +565,20 @@ void handle_cmd(android_app* app, int32_t cmd) {
       }
     }
     if (st && app->window) {
-      if (!(st->caps.status == 0 && start_surface(app, st))) {
-        st->drawn = render_status(app);
+      if (st->ui_mode) {
+        st->drawn = render_ui(app);
+      } else {
+        if (!(st->caps.status == 0 && start_surface(app, st))) {
+          st->drawn = render_status(app);
+        }
+        log_device_report(st);
+        maybe_intent_ui(app, st);
       }
-      log_device_report(st);
     }
   } else if (cmd == APP_CMD_TERM_WINDOW) {
     if (st) {
       stop_surface(st);
+      st->touch_tracking = false;
       st->drawn = false;
     }
   } else if (cmd == APP_CMD_WINDOW_RESIZED ||
@@ -307,6 +586,10 @@ void handle_cmd(android_app* app, int32_t cmd) {
              cmd == APP_CMD_WINDOW_REDRAW_NEEDED ||
              cmd == APP_CMD_GAINED_FOCUS || cmd == APP_CMD_RESUME) {
     if (!st) return;
+    if (st->ui_mode) {
+      if (app->window) st->drawn = render_ui(app);
+      return;
+    }
     if (st->surface) {
       char report[384] = {};
       int rc = pocketnt_vk_surface_render(st->surface, report,
@@ -348,16 +631,24 @@ void android_main(android_app* app) {
   State state;
   app->userData = &state;
   app->onAppCmd = handle_cmd;
+  app->onInputEvent = handle_input;
   while (!app->destroyRequested) {
     android_poll_source* source = nullptr;
     int events = 0;
-    const int timeout = (state.ready && !state.drawn && app->window) ? 100 : -1;
+    int timeout = -1;
+    if (state.ui_mode && app->window) {
+      timeout = 500;
+    } else if (state.ready && !state.drawn && app->window) {
+      timeout = 100;
+    }
     int ident = ALooper_pollOnce(timeout, nullptr, &events,
                                  reinterpret_cast<void**>(&source));
     if (ident >= 0) {
       if (source) source->process(app, source);
     } else if (ident == ALOOPER_POLL_TIMEOUT) {
-      if (state.ready && !state.drawn && app->window) {
+      if (state.ui_mode && app->window) {
+        state.drawn = render_ui(app);
+      } else if (state.ready && !state.drawn && app->window) {
         state.drawn = render_status(app);
       }
     } else if (ident != ALOOPER_POLL_WAKE) {
@@ -365,5 +656,9 @@ void android_main(android_app* app) {
     }
   }
   stop_surface(&state);
+  if (state.ui) {
+    free(state.ui);
+    state.ui = nullptr;
+  }
   app->userData = nullptr;
 }

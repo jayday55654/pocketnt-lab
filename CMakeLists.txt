@@ -37,6 +37,22 @@ add_library(pocketnt_m4 STATIC
 target_include_directories(pocketnt_m4 PUBLIC src/m4)
 target_link_libraries(pocketnt_m4 PRIVATE pocketnt_path_gate)
 if(ANDROID)
+  add_library(pocketnt_ui SHARED
+    src/app-ui/ui_model.cpp
+    src/app-ui/ui_render.cpp
+    src/app-ui/ui_android.cpp)
+else()
+  add_library(pocketnt_ui STATIC
+    src/app-ui/ui_model.cpp
+    src/app-ui/ui_render.cpp)
+endif()
+target_include_directories(pocketnt_ui PUBLIC src/app-ui)
+target_link_libraries(pocketnt_ui PRIVATE pocketnt_path_gate)
+if(ANDROID)
+  target_compile_options(pocketnt_ui PRIVATE -Os -g0 -ffunction-sections -fdata-sections)
+  target_link_options(pocketnt_ui PRIVATE -Wl,--gc-sections -Wl,--strip-debug)
+endif()
+if(ANDROID)
   add_library(pocketnt_m3_bootstrap SHARED
     src/m3-bootstrap/m3_bootstrap.cpp
     src/m3-bootstrap/m3_wcp.cpp)
@@ -97,8 +113,9 @@ if(ANDROID)
   set(native_app_glue_dir ${ANDROID_NDK}/sources/android/native_app_glue)
   add_library(pocketnt_app SHARED app/main.cpp ${native_app_glue_dir}/android_native_app_glue.c)
   target_include_directories(pocketnt_app PRIVATE ${native_app_glue_dir})
-  target_link_libraries(pocketnt_app PRIVATE pocketnt_gpu_vk pocketnt_cpu_gate pocketnt_kernel_shim pocketnt_m3_bootstrap android ${log-lib})
-  target_link_options(pocketnt_app PRIVATE "-u" "ANativeActivity_onCreate")
+  target_link_libraries(pocketnt_app PRIVATE pocketnt_gpu_vk pocketnt_cpu_gate pocketnt_kernel_shim pocketnt_m3_bootstrap pocketnt_ui android ${log-lib})
+  target_compile_options(pocketnt_app PRIVATE -Os -g0 -ffunction-sections -fdata-sections)
+  target_link_options(pocketnt_app PRIVATE "-u" "ANativeActivity_onCreate" -Wl,--gc-sections -Wl,--strip-debug)
 else()
   enable_testing()
   add_library(pocketnt_stub_icd SHARED tests/stub_icd.c)
@@ -149,4 +166,9 @@ else()
   add_executable(pocketnt_shader_cache_check tests/host_shader_cache_check.cpp)
   target_link_libraries(pocketnt_shader_cache_check PRIVATE pocketnt_m4)
   add_test(NAME shader_cache_check COMMAND pocketnt_shader_cache_check)
+  add_executable(pocketnt_ui_model_check tests/host_ui_model_check.cpp)
+  target_link_libraries(pocketnt_ui_model_check PRIVATE
+    pocketnt_ui pocketnt_path_gate)
+  add_test(NAME ui_model_check
+    COMMAND pocketnt_ui_model_check ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
