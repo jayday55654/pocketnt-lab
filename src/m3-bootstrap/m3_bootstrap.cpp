@@ -182,6 +182,11 @@ uint32_t rd32le(const unsigned char* p) {
          (static_cast<uint32_t>(p[3]) << 24);
 }
 
+uint64_t rd64le(const unsigned char* p) {
+  return static_cast<uint64_t>(rd32le(p)) |
+         (static_cast<uint64_t>(rd32le(p + 4)) << 32);
+}
+
 bool check_elf16k(const std::string& path, unsigned long* min_align_out,
                   std::string* why) {
   if (min_align_out) *min_align_out = 0;
@@ -270,6 +275,45 @@ bool check_elf16k(const std::string& path, unsigned long* min_align_out,
   return true;
 }
 
+struct PeSection {
+  uint32_t va;
+  uint32_t vsize;
+  uint32_t raw;
+  uint32_t raw_size;
+};
+
+bool pread_exact(int fd, void* buf, size_t len, unsigned long long off) {
+  unsigned char* p = static_cast<unsigned char*>(buf);
+  size_t got = 0;
+  while (got < len) {
+    ssize_t n = pread(fd, p + got, len - got, static_cast<off_t>(off + got));
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    got += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool pe_rva_to_offset(const std::vector<PeSection>& sections, uint32_t rva,
+                      uint32_t len, unsigned long long file_size,
+                      unsigned long long* out) {
+  for (const PeSection& s : sections) {
+    unsigned long long span = s.vsize > s.raw_size ? s.vsize : s.raw_size;
+    if (span == 0 || rva < s.va) continue;
+    unsigned long long delta = static_cast<unsigned long long>(rva) - s.va;
+    if (delta >= span) continue;
+    if (delta > s.raw_size || len > s.raw_size - delta) return false;
+    unsigned long long off = static_cast<unsigned long long>(s.raw) + delta;
+    if (off > file_size || len > file_size - off) return false;
+    if (out) *out = off;
+    return true;
+  }
+  return false;
+}
+
 bool validate_pe(const std::string& path, std::string* why) {
   int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) {
@@ -289,8 +333,8 @@ bool validate_pe(const std::string& path, std::string* why) {
     return false;
   }
   unsigned char dos[64];
-  if (pread(fd, dos, sizeof(dos), 0) != static_cast<ssize_t>(sizeof(dos)) ||
-      dos[0] != 'M' || dos[1] != 'Z') {
+  if (!pread_exact(fd, dos, sizeof(dos), 0) || dos[0] != 'M' ||
+      dos[1] != 'Z') {
     close(fd);
     *why = "missing MZ header";
     return false;
@@ -301,18 +345,123 @@ bool validate_pe(const std::string& path, std::string* why) {
     *why = "invalid PE header offset";
     return false;
   }
-  unsigned char sig[6];
-  if (pread(fd, sig, sizeof(sig), static_cast<off_t>(pe_off)) !=
-          static_cast<ssize_t>(sizeof(sig)) ||
-      sig[0] != 'P' || sig[1] != 'E' || sig[2] != 0 || sig[3] != 0) {
+  unsigned char coff[24];
+  if (!pread_exact(fd, coff, sizeof(coff), pe_off) || coff[0] != 'P' ||
+      coff[1] != 'E' || coff[2] != 0 || coff[3] != 0) {
     close(fd);
     *why = "missing PE signature";
     return false;
   }
-  unsigned int machine = rd16le(sig + 4);
-  close(fd);
-  if (machine != 0xA641 && machine != 0xA64E && machine != 0xAA64) {
+  unsigned int machine = rd16le(coff + 4);
+  unsigned int nsec = rd16le(coff + 6);
+  unsigned int opt_size = rd16le(coff + 20);
+  if (machine == 0xA641 || machine == 0xA64E || machine == 0xAA64) {
+    close(fd);
+    return true;
+  }
+  if (machine != 0x8664) {
+    close(fd);
     *why = "PE machine is not ARM64EC/ARM64X/ARM64";
+    return false;
+  }
+  // ARM64EC and ARM64X hybrid images keep PE machine 0x8664 (AMD64) and
+  // identify themselves through PE32+ Load Config CHPE metadata. A plain x64
+  // DLL has machine 0x8664 but no valid CHPE metadata and must be rejected.
+  if (opt_size < 240 || nsec == 0 || nsec > 96) {
+    close(fd);
+    *why = "x64 PE optional header invalid for ARM64EC";
+    return false;
+  }
+  unsigned long long sec_off =
+      static_cast<unsigned long long>(pe_off) + 24 + opt_size;
+  if (sec_off > size ||
+      static_cast<unsigned long long>(nsec) * 40 > size - sec_off) {
+    close(fd);
+    *why = "PE section table out of bounds";
+    return false;
+  }
+  unsigned char opt[240];
+  if (!pread_exact(fd, opt, sizeof(opt),
+                   static_cast<unsigned long long>(pe_off) + 24) ||
+      rd16le(opt) != 0x20B) {
+    close(fd);
+    *why = "x64 PE is not PE32+";
+    return false;
+  }
+  uint32_t num_dirs = rd32le(opt + 108);
+  uint64_t image_base = rd64le(opt + 24);
+  uint32_t size_of_image = rd32le(opt + 56);
+  if (num_dirs < 11 || image_base == 0 || size_of_image == 0) {
+    close(fd);
+    *why = "x64 PE image header invalid for ARM64EC";
+    return false;
+  }
+  uint32_t lc_rva = rd32le(opt + 192);
+  uint32_t lc_size = rd32le(opt + 196);
+  if (lc_rva == 0 || lc_size < 208) {
+    close(fd);
+    *why = "x64 PE Load Config directory missing";
+    return false;
+  }
+
+  std::vector<PeSection> sections;
+  sections.reserve(nsec);
+  for (unsigned int i = 0; i < nsec; ++i) {
+    unsigned char sh[40];
+    if (!pread_exact(fd, sh, sizeof(sh), sec_off + i * 40)) {
+      close(fd);
+      *why = "PE section table out of bounds";
+      return false;
+    }
+    PeSection s{};
+    s.vsize = rd32le(sh + 8);
+    s.va = rd32le(sh + 12);
+    s.raw_size = rd32le(sh + 16);
+    s.raw = rd32le(sh + 20);
+    sections.push_back(s);
+  }
+  unsigned long long lc_off = 0;
+  if (!pe_rva_to_offset(sections, lc_rva, 208, size, &lc_off)) {
+    close(fd);
+    *why = "x64 PE Load Config out of bounds";
+    return false;
+  }
+  unsigned char chpe_ptr_bytes[8];
+  if (!pread_exact(fd, chpe_ptr_bytes, sizeof(chpe_ptr_bytes),
+                   lc_off + 200)) {
+    close(fd);
+    *why = "x64 PE Load Config unreadable";
+    return false;
+  }
+  uint64_t chpe_va = rd64le(chpe_ptr_bytes);
+  if (chpe_va < image_base) {
+    close(fd);
+    *why = "x64 PE lacks ARM64EC/ARM64X CHPE metadata";
+    return false;
+  }
+  uint64_t chpe_rva64 = chpe_va - image_base;
+  if (chpe_rva64 >= size_of_image || chpe_rva64 > 0xFFFFFFFFULL) {
+    close(fd);
+    *why = "x64 PE CHPE metadata pointer out of image";
+    return false;
+  }
+  unsigned long long chpe_off = 0;
+  if (!pe_rva_to_offset(sections, static_cast<uint32_t>(chpe_rva64), 4, size,
+                        &chpe_off)) {
+    close(fd);
+    *why = "x64 PE CHPE metadata not mapped";
+    return false;
+  }
+  unsigned char version_bytes[4];
+  if (!pread_exact(fd, version_bytes, sizeof(version_bytes), chpe_off)) {
+    close(fd);
+    *why = "x64 PE CHPE metadata unreadable";
+    return false;
+  }
+  uint32_t chpe_version = rd32le(version_bytes);
+  close(fd);
+  if (chpe_version < 1 || chpe_version > 3) {
+    *why = "x64 PE has invalid CHPE metadata version";
     return false;
   }
   return true;

@@ -6,7 +6,7 @@ a real Vulkan triangle on screen through a `VK_KHR_android_surface` swapchain,
 runs an offscreen Vulkan triangle in the device probe, emits a machine-readable
 JSON device report, and tests driver selection and fallback paths.
 
-Milestone 1 and Milestone 2 are implemented. The `v0.3.0-alpha` Java shell adds
+Milestone 1 and Milestone 2 are implemented. The `v0.3.1-alpha` Java shell adds
 real Android functionality (one-tap 3-part Wine + Box64 runtime downloader in
 Setup & Checks with pinned public HTTPS URLs, SHA-256 verification before move,
 and automatic atomic `m3_bootstrap` staging; floating multitasking windows
@@ -50,9 +50,10 @@ Details: [docs/STATUS.md](docs/STATUS.md)
 
 ## App UI screens (model/UI ready)
 
-**Desktop visual shell (v0.3.0-alpha, native Android Java Views/Canvas):**
+**Desktop visual shell (v0.3.1-alpha, native Android Java Views/Canvas):**
 `PocketShellView.java`, `ShellDialog.java`, `PocketntActivity.java`,
-`ShellFiles.java`, `ProgramDownloader.java`, and `RuntimeDownloader.java` render the normal non-smoke
+`ShellFiles.java`, `BrowserOverlay.java`, `BrowserDownloader.java`,
+`ProgramDownloader.java`, and `RuntimeDownloader.java` render the normal non-smoke
 app launch as a fullscreen landscape shell. A deep navy load splash with an
 original pocketnt-lab emblem fades into a desktop with a procedural
 purple/indigo + magenta/orange wallpaper (no image blobs, no Microsoft or
@@ -77,10 +78,23 @@ HTTPS pages, no bundled binaries, 7-Zip SHA-256 pinned). Setup & Checks adds a
 single "Download & Set Up Runtime" strip above its 3-column checks grid for the
 one-tap M3 runtime downloader.
 
-`v0.3.0-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
+`v0.3.1-alpha` live wiring (verified on a local x86_64 Android 35 emulator;
 real-phone behavior still unverified):
+- **v0.3.1-alpha bug fixes:** (1) `m3_bootstrap` now validates ARM64EC hybrid
+  PE DLLs properly: COFF machine `0x8664` plus a valid PE32+ Load Config
+  `CHPEMetadataPointer` (CHPE metadata version 1..3) is accepted, matching
+  the real published `box64ec.dll` layout (machine `0x8664`, `.hexpthk` +
+  `.a64xrm`, Load Config at RVA `0x4d4d50`, CHPE metadata RVA `0x4d2830`),
+  while plain x64 DLLs without CHPE metadata are still rejected. The runtime
+  files did not need a republish. (2) Get Programs "Open site" now opens a
+  real floating in-app WebView **Browser** window inside the Desktop shell
+  (`BrowserOverlay.java`) with Back/Fwd/Reload, URL bar, drag/resize/min/max/
+  close; a `DownloadListener` saves `.exe`/`.msi`/`.zip` files into
+  app-private `downloads/` via `BrowserDownloader.java` with live progress %,
+  Cancel, and one "Install / Launch" button that enters the gated M3 launch
+  flow, with zero external OS browser or download-manager redirects.
 - **Floating multitasking windows:** Files, Setup & Checks, Get Programs,
-  Terminal / Console, and Launch Log open as real draggable, resizable,
+  Browser, Terminal / Console, and Launch Log open as real draggable, resizable,
   minimizable, maximizable, closable Canvas windows inside the Desktop;
   taskbar window buttons restore/minimize them, Task View shows open windows,
   and Alt+Tab cycles the in-app window stack. Window layout re-places safely
@@ -114,7 +128,8 @@ real-phone behavior still unverified):
   `tracked_not_downloaded`.
 - **Get Programs:** background HTTPS downloader with redirect handling, live
   progress %, cancel, and SHA-256 + byte-size verification before saving into
-  app-private `downloads/`. The pinned 7-Zip 25.01 x64 installer
+  app-private `downloads/`; "Open site" opens the in-app Browser window
+  (never Android's external browser). The pinned 7-Zip 25.01 x64 installer
   (`7z2501-x64.exe`, 1,643,509 B, SHA-256
   `78afa2a1c773caf3cf7edf62f857d2a8a5da55fb0fff5da416074c0d28b2b55f`) was
   downloaded and verified end to end on the emulator and shows "Ready to run"
@@ -295,13 +310,16 @@ line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
 non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
 `screen-desktop.png`) plus landscape PNG checks, `--es screen splash|start`
 captures `screen-splash.png` and `screen-start.png` from the Java shell with
-non-blank landscape checks, the `v0.3.0-alpha` shell multitasking smoke
-(floating Files/Setup/Programs/Terminal/Launch Log/File Search windows with
-maximize/restore, drag, resize, minimize/taskbar restore, Task View, Start menu
-All Apps, Trackpad Mouse Mode overlay controls, and
-`screen-files.png`, `screen-programs.png`, `screen-terminal.png`,
-`screen-launchlog.png`, `screen-windows.png`, `screen-taskview.png`,
-`screen-search.png`, `screen-startmenu.png`, `screen-trackpad.png`), and
+non-blank landscape checks, the `v0.3.1-alpha` shell multitasking smoke
+(floating Files/Setup/Programs/Browser/Terminal/Launch Log/File Search windows
+with maximize/restore, drag, resize, minimize/taskbar restore, Task View,
+Start menu All Apps, Trackpad Mouse Mode overlay controls, and
+`screen-files.png`, `screen-programs.png`, `screen-browser.png`,
+`screen-terminal.png`, `screen-launchlog.png`, `screen-windows.png`,
+`screen-taskview.png`, `screen-search.png`, `screen-startmenu.png`,
+`screen-trackpad.png`; the in-app Browser check taps Get Programs "Open site"
+and verifies `shell: browser open in_app=1 external_intent=0`, zero external
+`ACTION_VIEW` intent and `com.pocketnt.lab` still focused), and
 tap/Back/Menu UI enter and Back exit with the app alive and the screen drawn.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through

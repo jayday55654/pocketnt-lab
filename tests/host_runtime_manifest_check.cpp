@@ -235,11 +235,11 @@ int main(int argc, char** argv) {
 
   // Version bump and release/runtime workflow wiring.
   std::string manifest = read_file(root + "/app/AndroidManifest.xml");
-  check(has(manifest, "android:versionCode=\"5\"") &&
-            has(manifest, "android:versionName=\"0.3.0-alpha\""),
-        "AndroidManifest version 0.3.0-alpha code 5");
+  check(has(manifest, "android:versionCode=\"6\"") &&
+            has(manifest, "android:versionName=\"0.3.1-alpha\""),
+        "AndroidManifest version 0.3.1-alpha code 6");
   std::string main_cpp = read_file(root + "/app/main.cpp");
-  check(has(main_cpp, "\"0.3.0-alpha\""), "native shell reports 0.3.0-alpha");
+  check(has(main_cpp, "\"0.3.1-alpha\""), "native shell reports 0.3.1-alpha");
   runtime_wf =
       read_file(root + "/.github/workflows/m3-runtime-release.yml");
   check(has(runtime_wf, "m3-runtime-v1") &&
@@ -259,8 +259,107 @@ int main(int argc, char** argv) {
             has(runtime_wf, "actions/download-artifact@v4"),
         "runtime release workflow stages pinned CI artifacts and verifies public HTTP/checksums");
   std::string release_wf = read_file(root + "/.github/workflows/release.yml");
-  check(has(release_wf, "default: 'v0.3.0-alpha'"),
-        "release workflow default tag v0.3.0-alpha");
+  check(has(release_wf, "default: 'v0.3.1-alpha'"),
+        "release workflow default tag v0.3.1-alpha");
+
+  // v0.3.1-alpha BUG 1: ARM64EC hybrid box64ec.dll validation (machine
+  // 0x8664 + CHPE Load Config metadata) while rejecting plain x64 DLLs.
+  std::string boot = read_file(root + "/src/m3-bootstrap/m3_bootstrap.cpp");
+  check(has(boot, "machine == 0xA641") && has(boot, "machine == 0xAA64") &&
+            has(boot, "machine != 0x8664") && has(boot, "CHPE"),
+        "m3_bootstrap validates ARM64EC CHPE metadata for 0x8664");
+  check(has(boot, "rd32le(opt + 192)") && has(boot, "rd32le(opt + 196)") &&
+            has(boot, "lc_off + 200") &&
+            has(boot, "chpe_rva64 >= size_of_image"),
+        "m3_bootstrap reads PE32+ Load Config CHPEMetadataPointer safely");
+  check(has(boot, "x64 PE lacks ARM64EC/ARM64X CHPE metadata") &&
+            has(boot, "x64 PE has invalid CHPE metadata version"),
+        "m3_bootstrap rejects plain x64 DLLs without valid CHPE metadata");
+  std::string boot_test =
+      read_file(root + "/tests/host_m3_bootstrap_check.cpp");
+  check(has(boot_test, "make_arm64ec_pe") &&
+            has(boot_test, "ARM64EC machine 0x8664 with CHPE metadata accepted") &&
+            has(boot_test, "plain x64 DLL without CHPE metadata rejected"),
+        "host test covers real ARM64EC box64ec.dll header layout");
+
+  // v0.3.1-alpha BUG 2: floating in-app WebView Browser + DownloadListener,
+  // app-private downloads with progress/cancel/Install / Launch, zero OS redirects.
+  std::string browser_ui =
+      read_file(root + "/app/java/com/pocketnt/lab/BrowserOverlay.java");
+  check(!browser_ui.empty(), "BrowserOverlay.java exists");
+  check(has(browser_ui, "extends LinearLayout") &&
+            has(browser_ui, "new WebView(context)"),
+        "BrowserOverlay hosts a real WebView inside the shell");
+  check(has(browser_ui, "setDownloadListener") &&
+            has(browser_ui, "DownloadListener"),
+        "BrowserOverlay attaches a DownloadListener");
+  check(has(browser_ui, "shouldOverrideUrlLoading") &&
+            has(browser_ui, "blocked external scheme=") &&
+            has(browser_ui, "onBrowserExternalIntentBlocked") &&
+            has(ui, "browser: external_intent=0 blocked_scheme="),
+        "BrowserOverlay blocks external schemes and logs zero external intent");
+  check(has(browser_ui, "\"Back\"") && has(browser_ui, "\"Fwd\"") &&
+            has(browser_ui, "\"Reload\"") &&
+            has(browser_ui, "new EditText(context)"),
+        "BrowserOverlay has Back/Forward/Reload controls and URL bar");
+  check(has(browser_ui, "Install / Launch") && has(browser_ui, "Cancel") &&
+            has(browser_ui, "Downloading ") &&
+            has(browser_ui, "app-private downloads/"),
+        "BrowserOverlay download bar shows progress, Cancel and Install / Launch");
+  check(!has(browser_ui, "startActivity") &&
+            !has(browser_ui, "android.content.Intent") &&
+            !has(browser_ui, "new Intent") &&
+            !has(browser_ui, "DownloadManager"),
+        "BrowserOverlay has zero external OS intents or DownloadManager redirects");
+  std::string browser_dl =
+      read_file(root + "/app/java/com/pocketnt/lab/BrowserDownloader.java");
+  check(!browser_dl.empty(), "BrowserDownloader.java exists");
+  check(has(browser_dl, "downloads") && has(browser_dl, "\".part\"") &&
+            has(browser_dl, "renameTo") && has(browser_dl, "cancel"),
+        "BrowserDownloader streams to app-private downloads/ with cancel");
+  check(has(browser_dl, ".exe") && has(browser_dl, ".msi") &&
+            has(browser_dl, ".zip") && has(browser_dl, "onProgress"),
+        "BrowserDownloader captures .exe/.msi/.zip with live progress");
+  check(!has(browser_dl, "DownloadManager") &&
+            !has(browser_dl, "startActivity"),
+        "BrowserDownloader never redirects to OS download manager or browser");
+  std::string activity =
+      read_file(root + "/app/java/com/pocketnt/lab/PocketntActivity.java");
+  size_t br_start = activity.find("public void openInAppBrowser");
+  size_t br_end = br_start == std::string::npos ? std::string::npos
+      : activity.find("public void exitShell", br_start);
+  std::string open_method = br_start == std::string::npos ? ""
+      : activity.substr(br_start, br_end == std::string::npos ? 2000
+                                                             : br_end - br_start);
+  check(!open_method.empty() && has(open_method, "shellView.openInAppBrowser") &&
+            !has(open_method, "ACTION_VIEW") &&
+            !has(open_method, "startActivity"),
+        "Activity.openInAppBrowser uses only the in-app Browser window");
+  check(has(ui, "openBrowser") &&
+            has(ui, "shell: browser open in_app=1 external_intent=0 url=") &&
+            has(ui, "Windows.add(new WinInfo(\"browser\"") ||
+            has(ui, "new WinInfo(\"browser\", \"Browser\""),
+        "PocketShellView registers the floating Browser window and logs in_app");
+  check(!open_method.empty() &&
+            has(activity, "public void openWebPage") &&
+            has(activity.substr(activity.find("public void openWebPage")),
+                "openInAppBrowser(url)") &&
+            !has(activity.substr(activity.find("public void openWebPage"),
+                                 activity.find("public void exitShell",
+                                     activity.find("public void openWebPage"))
+                                     - activity.find("public void openWebPage")),
+                "shellDialog.openInAppPage"),
+        "Activity.openWebPage routes through the floating in-app Browser");
+  check(has(ui, "openProgramInApp") && has(ui, "host.openWebPage(url") &&
+            has(ui, "shell: program open in_app=1 id=") &&
+            !has(ui, "host.openUrl("),
+        "Get Programs official page calls in-app browser instead of OS browser");
+  std::string emu = read_file(root + "/tests/run-emulator.sh");
+  check(has(emu, "screen-browser.png") &&
+            has(emu, "shell: browser open in_app=1 external_intent=0") &&
+            has(emu, "shell: window open id=browser") &&
+            has(emu, "programs open id=chrome"),
+        "emulator smoke verifies floating in-app Browser with zero external intent");
 
   std::printf("runtime_manifest_check: %d checks, %d failures\n", checks,
               failures);

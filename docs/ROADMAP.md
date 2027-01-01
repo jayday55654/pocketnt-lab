@@ -67,7 +67,12 @@ tags were verified through the GitHub API on 2026-12-31.
    `src/m3-bootstrap/` (atomic `runtime/` + `prefix/` swap with rollback and
    16 KB preloader replacement). Manual SAF `.wcp` import stays as an offline
    fallback. The runtime assets are published publicly, not bundled; M3 stays
-   Blocked until a real ARM64 phone prints `.exe` stdout.
+   Blocked until a real ARM64 phone prints `.exe` stdout. v0.3.1-alpha fixes
+   ARM64EC PE validation in `m3_bootstrap` (real `box64ec.dll` uses machine
+   `0x8664` + CHPE Load Config metadata, which the old validator rejected with
+   `rc=-8`) and adds a floating in-app WebView Browser window in Get Programs
+   (Back/Fwd/Reload, URL bar, app-private `.exe`/`.msi`/`.zip` downloads with
+   progress/cancel and Install / Launch, zero external browser redirects).
 2. **Pluggable CPU translators.** Box64 v0.4.6 (`box64ec.dll` +
    `wowbox64.dll`, MIT) is the primary 16 KB-capable target. FEX-2612.1
    (`libarm64ecfex.dll` + `libwow64fex.dll`, MIT) is an optional fast backend on

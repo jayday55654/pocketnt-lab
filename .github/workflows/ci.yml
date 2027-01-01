@@ -115,6 +115,7 @@ jobs:
             build/apk-emu/screen-search.png
             build/apk-emu/screen-startmenu.png
             build/apk-emu/screen-trackpad.png
+            build/apk-emu/screen-browser.png
             build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
@@ -184,6 +185,7 @@ jobs:
             build/apk-emu/screen-search.png
             build/apk-emu/screen-startmenu.png
             build/apk-emu/screen-trackpad.png
+            build/apk-emu/screen-browser.png
             build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log

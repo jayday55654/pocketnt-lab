@@ -75,7 +75,7 @@ public class PocketShellView extends FrameLayout {
         String getShellInfo();
         void startSafPicker();
         int runM3Bootstrap();
-        void openUrl(String url);
+        void openInAppBrowser(String url);
         void exitShell();
         void logShell(String msg);
         void setShellSafeMode(boolean on);
@@ -119,6 +119,8 @@ public class PocketShellView extends FrameLayout {
 
     private final Host host;
     private final ShellCanvas canvas;
+    private BrowserOverlay browserOverlay;
+    private RectF browserOverlayRect = null;
     private final EditText searchEdit;
     private final EditText fileSearchEdit;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -248,6 +250,42 @@ public class PocketShellView extends FrameLayout {
         addView(fileSearchEdit, new LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
 
+        browserOverlay = new BrowserOverlay(context,
+                new BrowserOverlay.Callbacks() {
+                    @Override
+                    public void onBrowserLog(String msg) {
+                        host.logShell(msg == null ? "" : msg);
+                        canvas.appendConsole(msg == null ? "" : msg);
+                    }
+
+                    @Override
+                    public void onBrowserExternalIntentBlocked(String scheme) {
+                        host.logShell("browser: external_intent=0 blocked_scheme="
+                                + scheme);
+                    }
+
+                    @Override
+                    public void onBrowserDownloadAction(String path,
+                                                        String fileName) {
+                        if (path == null || path.isEmpty()) return;
+                        if (canvas.isWindowsExeName(fileName)) {
+                            canvas.launchExe(path, fileName);
+                        } else {
+                            long size = new File(path).length();
+                            String label = fileName == null || fileName.isEmpty()
+                                    ? new File(path).getName() : fileName;
+                            canvas.showInfoDialog("Browser download",
+                                    label + " saved to app-private downloads/ ("
+                                            + ShellFiles.formatSize(size)
+                                            + ").\n\nUse Files or File Search to open it. .exe/.msi files use the gated M3 launch flow.",
+                                    "Close");
+                        }
+                    }
+                });
+        browserOverlay.setVisibility(GONE);
+        addView(browserOverlay, new LayoutParams(LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT));
+
         this.logName = canvas.configure(screenKey, autoBoot, openStart, hudOn,
                 initialSearch == null ? "" : initialSearch);
         if (initialSearch != null && !initialSearch.isEmpty()) {
@@ -291,6 +329,16 @@ public class PocketShellView extends FrameLayout {
         canvas.postOpenWindowByName(name);
     }
 
+    public void openInAppBrowser(String url) {
+        final String target = url;
+        post(new Runnable() {
+            @Override
+            public void run() {
+                canvas.openBrowser(target);
+            }
+        });
+    }
+
     public void launchExeFromShortcut(String exePath) {
         canvas.postLaunchExe(exePath, exePath);
     }
@@ -300,6 +348,7 @@ public class PocketShellView extends FrameLayout {
     }
 
     public void handleBackKey() {
+        if (canvas.handleBrowserBackKey()) return;
         if (canvas.handleBack()) return;
         host.exitShell();
     }
@@ -417,6 +466,7 @@ public class PocketShellView extends FrameLayout {
                             int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         positionSearchEdit();
+        positionBrowserOverlay();
     }
 
     private void positionSearchEdit() {
@@ -425,6 +475,42 @@ public class PocketShellView extends FrameLayout {
         }
         if (fileSearchEdit.getVisibility() == VISIBLE) {
             positionEditIn(fileSearchEdit, canvas.getFileSearchBounds());
+        }
+    }
+
+    private void updateBrowserOverlay(RectF r) {
+        browserOverlayRect = r == null ? null : new RectF(r);
+        positionBrowserOverlay();
+    }
+
+    private void positionBrowserOverlay() {
+        if (browserOverlay == null) return;
+        RectF r = browserOverlayRect;
+        if (r == null) {
+            if (browserOverlay.getVisibility() != GONE) {
+                browserOverlay.setVisibility(GONE);
+            }
+            return;
+        }
+        int l = Math.round(r.left);
+        int t = Math.round(r.top);
+        int w = Math.round(r.width());
+        int h = Math.round(r.height());
+        LayoutParams lp = (LayoutParams) browserOverlay.getLayoutParams();
+        if (lp == null) {
+            lp = new LayoutParams(w, h);
+            browserOverlay.setLayoutParams(lp);
+        }
+        if (lp.leftMargin != l || lp.topMargin != t || lp.width != w
+                || lp.height != h) {
+            lp.leftMargin = l;
+            lp.topMargin = t;
+            lp.width = w;
+            lp.height = h;
+            browserOverlay.setLayoutParams(lp);
+        }
+        if (browserOverlay.getVisibility() != VISIBLE) {
+            browserOverlay.setVisibility(VISIBLE);
         }
     }
 
@@ -473,6 +559,7 @@ public class PocketShellView extends FrameLayout {
         ticksStarted = false;
         handler.removeCallbacks(minuteTick);
         handler.removeCallbacks(liveTick);
+        if (browserOverlay != null) browserOverlay.destroy();
         canvas.onDetached();
         super.onDetachedFromWindow();
     }
@@ -719,7 +806,7 @@ public class PocketShellView extends FrameLayout {
         boolean longPressFired = false;
         String draggingScaleKind = null;
 
-        // ---- Floating windows (v0.2.1-alpha; kept in v0.3.0-alpha) ----
+        // ---- Floating windows (v0.2.1-alpha; kept in v0.3.1-alpha) ----
         final ArrayList<WinInfo> windows = new ArrayList<>();
         String focusedWindow = "";
         String dragWinId = null;
@@ -788,7 +875,7 @@ public class PocketShellView extends FrameLayout {
         // ---- Get Programs downloads ----
         ProgramDownloader downloader = null;
 
-        // ---- M3 runtime downloader (v0.3.0-alpha) ----
+        // ---- M3 runtime downloader (v0.3.1-alpha) ----
         RuntimeDownloader runtimeDownloader = null;
         RuntimeDownloader.Manifest runtimeManifest = null;
         boolean runtimeManifestLogged = false;
@@ -824,6 +911,7 @@ public class PocketShellView extends FrameLayout {
         int programScroll = 0;
         int programMaxScroll = 0;
         final ArrayList<Object> programRows = new ArrayList<>();
+        final Map<String, String> lastProgramOpenLog = new HashMap<>();
 
         // ---- Start menu all-apps list ----
         final ArrayList<AppEntry> allApps = new ArrayList<>();
@@ -1325,7 +1413,7 @@ public class PocketShellView extends FrameLayout {
                             : " (" + kv(probe, "net_active_dns", "") + ")")
                     + "\nVulkan: " + info("gpu_family", "unknown") + " • "
                     + info("vk_status", "?")
-                    + "\nShell: " + info("version", "0.3.0-alpha");
+                    + "\nShell: " + info("version", "0.3.1-alpha");
             showDialog("Services / Status", body, "Open Setup & Checks",
                     "open_setup", "Close");
         }
@@ -1424,6 +1512,8 @@ public class PocketShellView extends FrameLayout {
             windows.add(new WinInfo("launchlog", "Launch Log", "monitor",
                     0xFF2D6CB5, 0xFF58D7EB));
             windows.add(new WinInfo("search", "File Search", "search",
+                    0xFF2D6CB5, 0xFF58D7EB));
+            windows.add(new WinInfo("browser", "Browser", "browser",
                     0xFF2D6CB5, 0xFF58D7EB));
         }
 
@@ -1563,11 +1653,85 @@ public class PocketShellView extends FrameLayout {
             invalidate();
         }
 
+        void openBrowser(String url) {
+            if (url == null) return;
+            String target = url.trim();
+            if (!target.startsWith("https://")
+                    && !target.startsWith("http://")) {
+                note("browser blocked url scheme");
+                return;
+            }
+            ensureWindowsPlaced();
+            WinInfo w = findWindow("browser");
+            if (w == null) return;
+            boolean wasOpen = w.open;
+            w.open = true;
+            w.minimized = false;
+            screen = SCREEN_DESKTOP;
+            panelBackScreen = SCREEN_DESKTOP;
+            startMenuOpen = false;
+            quickMenuOpen = false;
+            contextShortcut = -1;
+            contextDesktop = false;
+            dialog = null;
+            focusedWindow = "browser";
+            if (browserOverlay != null) browserOverlay.loadUrl(target);
+            host.logShell("shell: browser open in_app=1 external_intent=0 url="
+                    + target);
+            if (!wasOpen) {
+                note("window open id=browser");
+                logWindowRect(w);
+            } else {
+                note("window focused id=browser");
+            }
+            syncSearchEditState();
+            invalidate();
+        }
+
+        boolean handleBrowserBackKey() {
+            WinInfo w = findWindow("browser");
+            if (screen != SCREEN_DESKTOP || w == null || !w.open
+                    || w.minimized) return false;
+            if (!w.id.equals(focusedWindow)) return false;
+            if (dialog != null || startMenuOpen || quickMenuOpen
+                    || contextShortcut >= 0 || contextDesktop || trackpadMode) {
+                return false;
+            }
+            if (browserOverlay != null && browserOverlay.canGoBack()) {
+                return browserOverlay.goBack();
+            }
+            return false;
+        }
+
+        RectF browserOverlayRect() {
+            WinInfo w = findWindow("browser");
+            if (screen != SCREEN_DESKTOP || !bootDone || w == null || !w.open
+                    || w.minimized) return null;
+            if (!w.id.equals(focusedWindow)) return null;
+            if (dialog != null || startMenuOpen || quickMenuOpen
+                    || contextShortcut >= 0 || contextDesktop || altTabVisible
+                    || trackpadMode) {
+                return null;
+            }
+            RectF b = winBounds(w);
+            float th = winTitleH();
+            float edge = dp(10f);
+            float l = b.left + dp(2f);
+            float t = b.top + th + dp(2f);
+            float r = b.right - dp(2f) - edge;
+            float bot = b.bottom - dp(2f) - edge;
+            if (r - l < dp(40f) || bot - t < dp(40f)) return null;
+            return new RectF(l, t, r, bot);
+        }
+
         void closeWindow(String id) {
             WinInfo w = findWindow(id);
             if (w == null || !w.open) return;
             w.open = false;
             w.minimized = false;
+            if ("browser".equals(id) && browserOverlay != null) {
+                browserOverlay.onWindowClosed();
+            }
             if (id.equals(focusedWindow)) {
                 focusedWindow = "";
                 for (WinInfo o : windows) {
@@ -1627,7 +1791,8 @@ public class PocketShellView extends FrameLayout {
                             || "programs".equals(id)
                             || "terminal".equals(id)
                             || "launchlog".equals(id)
-                            || "search".equals(id)) {
+                            || "search".equals(id)
+                            || "browser".equals(id)) {
                         goScreen(SCREEN_DESKTOP);
                         openWindow(id, true, true);
                     } else {
@@ -4175,6 +4340,7 @@ public class PocketShellView extends FrameLayout {
                 } else {
                     drawSplash(c, 1f);
                 }
+                PocketShellView.this.updateBrowserOverlay(null);
                 return;
             }
 
@@ -4199,6 +4365,7 @@ public class PocketShellView extends FrameLayout {
             }
             drawWebDownloadToast(c);
             if (dialog != null) drawDialog(c);
+            PocketShellView.this.updateBrowserOverlay(browserOverlayRect());
         }
 
         void drawWallpaper(Canvas c) {
@@ -4266,7 +4433,7 @@ public class PocketShellView extends FrameLayout {
                     null, Shader.TileMode.CLAMP));
             c.drawRoundRect(new RectF(cx - barW / 2f, barY,
                     cx - barW / 6f, barY + dp(3f)), dp(1.5f), dp(1.5f), sp);
-            text(c, "v0.3.0-alpha  •  original Android shell  •  M3 Blocked",
+            text(c, "v0.3.1-alpha  •  original Android shell  •  M3 Blocked",
                     cx, H - insetB - dp(18f), 9.5f, 0xFF8C9ABD, regular,
                     Paint.Align.CENTER);
             c.restoreToCount(save);
@@ -5012,6 +5179,8 @@ public class PocketShellView extends FrameLayout {
                 drawLaunchLog(c, content);
             } else if ("search".equals(w.id)) {
                 drawSearch(c, content);
+            } else if ("browser".equals(w.id)) {
+                drawBrowserPlaceholder(c, content);
             }
             c.restore();
             if (!w.maximized) {
@@ -5025,6 +5194,17 @@ public class PocketShellView extends FrameLayout {
                 addHit(b.right - dp(40f), b.bottom - dp(40f), b.right,
                         b.bottom, "win_resize", 0, w.id);
             }
+        }
+
+        void drawBrowserPlaceholder(Canvas c, RectF content) {
+            fillRound(c, content.left + dp(2f), content.top + dp(2f),
+                    content.right - dp(2f), content.bottom - dp(2f), dp(6f),
+                    0xFF121627);
+            textEllipsis(c,
+                    "In-app Browser — open an official page from Get Programs",
+                    content.centerX(), content.centerY(),
+                    Math.max(dp(60f), content.width() - dp(24f)), 9.5f, C_DIM,
+                    regular, Paint.Align.CENTER);
         }
 
         void drawTrackpadPointer(Canvas c) {
@@ -7773,7 +7953,7 @@ public class PocketShellView extends FrameLayout {
             strokeRound(c, info, dp(10f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
             text(c, "ABOUT / ADVANCED", info.left + dp(11f), info.top + dp(16f),
                     9f, C_ACCENT, bold, Paint.Align.LEFT);
-            String facts = "PocketNT Lab " + info("version", "0.3.0-alpha")
+            String facts = "PocketNT Lab " + info("version", "0.3.1-alpha")
                     + "\nLandscape desktop • immersive fullscreen • cutout insets"
                     + "\nOriginal Canvas vector artwork • system fonts"
                     + "\nNo Microsoft icons or wallpapers. No copied PocketNT "
@@ -8407,6 +8587,14 @@ public class PocketShellView extends FrameLayout {
             if (!"program_checking".equals(btnKind)) {
                 addHit(action, btnKind, i, null);
             }
+            String openLogKey = p.id + ":" + Math.round(action.centerX())
+                    + "," + Math.round(action.centerY());
+            if (!openLogKey.equals(lastProgramOpenLog.get(p.id))) {
+                lastProgramOpenLog.put(p.id, openLogKey);
+                host.logShell("shell: programs open id=" + p.id
+                        + " cx=" + Math.round(action.centerX())
+                        + " cy=" + Math.round(action.centerY()));
+            }
             // Small secondary pin affordance stays out of the main action.
             if (("verified".equals(state) || installed)
                     && !pinned.contains(p.id)) {
@@ -8538,6 +8726,23 @@ public class PocketShellView extends FrameLayout {
                 RectF midB = new RectF(midL2, by, midR, by + btnH);
                 drawPillButton(c, midB, midLbl, false, true);
                 addHit(midB, "program_open", i, null);
+            }
+            RectF openB = null;
+            if (midLbl != null) {
+                openB = new RectF(midL2, by, midR, by + btnH);
+            } else if (!"downloading".equals(state)
+                    && !"verified".equals(state)) {
+                openB = rightB;
+            }
+            if (openB != null) {
+                String logKey = p.id + ":" + Math.round(openB.centerX())
+                        + "," + Math.round(openB.centerY());
+                if (!logKey.equals(lastProgramOpenLog.get(p.id))) {
+                    lastProgramOpenLog.put(p.id, logKey);
+                    host.logShell("shell: programs open id=" + p.id
+                            + " cx=" + Math.round(openB.centerX())
+                            + " cy=" + Math.round(openB.centerY()));
+                }
             }
             if ("downloading".equals(state) && job != null) {
                 float barL = textL;
@@ -8737,6 +8942,7 @@ public class PocketShellView extends FrameLayout {
                         "Close");
                 return;
             }
+            host.logShell("shell: program open in_app=1 id=" + p.id);
             host.logShell("shell: program page in-app id=" + p.id);
             host.openWebPage(url, p.name + " — official page");
         }
@@ -8831,8 +9037,8 @@ public class PocketShellView extends FrameLayout {
             ProgramEntry p = programs.get(h.index);
             if ("program_open".equals(h.kind)) {
                 if (p.officialUrl.startsWith("https://")) {
-                    host.logShell("shell: open official page " + p.id);
-                    host.openUrl(p.officialUrl);
+                    host.logShell("shell: program open in_app=1 id=" + p.id);
+                    host.openInAppBrowser(p.officialUrl);
                 }
             } else if ("program_pin".equals(h.kind)) {
                 togglePinnedProgram(p.id);
@@ -9330,7 +9536,7 @@ public class PocketShellView extends FrameLayout {
                     + " • Thermal: " + thermalText(thermalStatus) + "\n"
                     + "Network: " + networkName + "\n"
                     + "M3: " + info("m3_status", "M3 BUNDLE MISSING") + "\n"
-                    + "Version: " + info("version", "0.3.0-alpha");
+                    + "Version: " + info("version", "0.3.1-alpha");
             showDialog("Device report", body, "Open Setup & Checks",
                     "open_setup", "Close");
         }

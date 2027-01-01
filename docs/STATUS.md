@@ -12,7 +12,7 @@ M3 -> M4 -> M5 blueprint, Windows 11-style shell, updates, and networking.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` (live status: GitHub Actions) |
 | 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | All four jobs green on `main` (live status: GitHub Actions; see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` has a `preloader-16k` job that rebuilds ONLY `loader/preloader.c` from pinned GameNative/proton-wine `ad1a826e` with NDK r27c and `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies PT_LOAD `0x4000`, installs it into the extracted audit tree, ships it as `bundle/wine-preloader-16k`; manual run `53092395251` passed both jobs and audited `total=35 pass=35 fail=0` (main CI does not run this manual workflow); `scripts/run-m3-device-smoke.sh` verifies and installs `bundle/wine-preloader-16k`. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) and non-executing launch contract `m3_launch` are gated and host-tested (`m3_bootstrap_check` 84 checks, `m3_launch_check` 50 checks, app-private paths, no `HODLL64`, exact Wow64 keys, named-pipe flags `0x0008000b`); launch session wiring (`src/m5/launch_session.*`, `launch_session_check` 61 checks) prepares audio/network/input plus DXVK/VKD3D hook env, GPU-keyed shader-cache path, and budget caps behind the bundle/runtime gate and can spawn only an app-private `.exe` on ARM64 with a passing CPU gate (compiled/wired, pending real ARM64 phone test); no on-device run. No stubs. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` has a `preloader-16k` job that rebuilds ONLY `loader/preloader.c` from pinned GameNative/proton-wine `ad1a826e` with NDK r27c and `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies PT_LOAD `0x4000`, installs it into the extracted audit tree, ships it as `bundle/wine-preloader-16k`; manual run `53092395251` passed both jobs and audited `total=35 pass=35 fail=0` (main CI does not run this manual workflow); `scripts/run-m3-device-smoke.sh` verifies and installs `bundle/wine-preloader-16k`. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) and non-executing launch contract `m3_launch` are gated and host-tested (`m3_bootstrap_check` 89 checks, `m3_launch_check` 50 checks, app-private paths, no `HODLL64`, exact Wow64 keys, named-pipe flags `0x0008000b`); launch session wiring (`src/m5/launch_session.*`, `launch_session_check` 61 checks) prepares audio/network/input plus DXVK/VKD3D hook env, GPU-keyed shader-cache path, and budget caps behind the bundle/runtime gate and can spawn only an app-private `.exe` on ARM64 with a passing CPU gate (compiled/wired, pending real ARM64 phone test); no on-device run. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Partial (helpers only) | Standalone host-tested helpers in `src/m4/`: software BCn decode BC1-BC7 (BC6H/BC7 included, `bcn_decode_check` 124 checks), GPU/compat metadata (`gpu_compat_check` 54 checks: adapter/vendor/driver, DxDiag-style 32-bit VRAM tier, older-Vulkan fallback flags, 256-color/D3D8/D3D9 flags with zero-copy presentation and D3D9 frame pacing, wired to BCn and memory budget), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. Helpers feed the launch session env only (DXVK/VKD3D DLL overrides when present, GPU-keyed cache path, budget caps); no DXVK/D3D11 renderer or Vulkan integration yet |
 | 5 | Oboe audio and controller/touch input | Partial (helpers + launch wiring only) | No Oboe/SDL3 audio linked (`integration=0`). Compact host-tested input layer (`input_layer_check` 46 checks) normalizes Android/SDL3 gamepad buttons/axes (ready for Windows.Gaming.Input-style pass-through) and trackpad mouse mode (tap=click, long-press=right-click, 1-finger scroll, 2-finger zoom). Host-tested probes and stub (`m5_readiness_check` 49 checks) detect AAudio/OpenSL ES/SDL3 libraries, report 48000 Hz / 192-frame (4 ms) config, track simulated underruns, and run clean init/teardown. Loopback TCP/UDP probe adds two queued UDP sends, ephemeral port reporting, localhost DNS, and IPv4/IPv6 dual-stack state. Launch session wiring (`launch_session_check` 61 checks) feeds audio, network, and input into the gated M3 launch flow; compiled/wired, pending real ARM64 phone test. No live controller/SDL3/audio connection yet |
 
@@ -30,6 +30,43 @@ normalization/trackpad helper and launch session wiring that prepares the
 audio stub, network readiness, and input state; there is no live Oboe/SDL3
 audio or controller connection yet. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
 is independent of the translator.
+
+**v0.3.1-alpha bug fixes (M3 still Blocked):**
+- **BUG 1 `m3_bootstrap rc=-8` fixed:** the published `box64ec.dll` (SHA-256
+  `2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110`,
+  5,315,584 B) is a valid ARM64EC/ARM64X hybrid PE: COFF machine `0x8664`,
+  PE32+ (`0x20B`), 14 sections including `.hexpthk`/`.a64xrm`, Load Config
+  directory RVA `0x4d4d50` size `0x138`, `CHPEMetadataPointer` at Load Config
+  +200 = `0x1804d2830` (RVA `0x4d2830`), CHPE metadata version `1`.
+  `wowbox64.dll` is machine `0xAA64`. The old `validate_pe` accepted only
+  `0xA641`/`0xA64E`/`0xAA64`, so a valid ARM64EC hybrid returned
+  `POCKETNT_M3_ERR_BAD_BINARY = -8`. `validate_pe` now accepts those machines
+  and for `0x8664` requires PE32+ optional header (>=240 B, magic `0x20B`,
+  >=11 data directories, nonzero image base/size), a valid Load Config
+  directory, a mapped section table, a `CHPEMetadataPointer` VA inside the
+  mapped image, and CHPE metadata version 1..3; plain x64 DLLs without CHPE
+  metadata are rejected. Runtime files needed no republish. `m3_bootstrap_check`
+  passes 89 checks (host test covers the real ARM64EC header layout and
+  plain-x64/no-Load-Config/bad-CHPE rejection); the real published `box64ec.dll`
+  and `wowbox64.dll` stage successfully (`rc=0`) on the host.
+- **BUG 2 floating in-app Browser and downloader:** Get Programs and Chrome
+  official pages no longer launch Android's external browser. `PocketntActivity`
+  (`openInAppBrowser` / `openWebPage`) routes to the Desktop shell, which opens
+  a real floating `Browser` window (`BrowserOverlay.java`, a `LinearLayout`
+  hosting a real `WebView` plus Back/Fwd/Reload, URL bar and Go) inside the
+  shell with drag/resize/min/max/close. A `DownloadListener` captures
+  `.exe`/`.msi`/`.zip` downloads into app-private `downloads/` through
+  `BrowserDownloader.java` (`.part` then rename, live progress %, Cancel) and
+  shows a single "Install / Launch" button that enters the gated M3 launch
+  flow when the runtime is ready. Non-http(s) schemes are blocked inside the
+  WebView with zero external OS intents and no DownloadManager redirect. The
+  emulator smoke opens Get Programs, taps the first row action (Google Chrome)
+  to open its official page, verifies `shell: browser open in_app=1
+  external_intent=0 url=`, `shell: window open id=browser`, `browser: load
+  url=`, zero external `ACTION_VIEW` intent and `com.pocketnt.lab` still
+  focused, checks Browser maximize/restore/close, and saves
+  `screen-browser.png`; `runtime_manifest_check` passes 95 checks (static
+  wiring checks for both fixes).
 
 **v0.3.0-alpha one-tap setup, Chrome/Downloads and unified install flow (M3
 still Blocked):** Setup & Checks has a plain-English first-run card that
@@ -65,7 +102,7 @@ VKD3D-Proton v3.2 and SDL3 release-3.4.22 are listed honestly as
 `m3-runtime-v1` release assets are live with HTTP 200 without auth and match
 `SHA256SUMS.txt`. On the x86_64 emulator the CPU gate is n/a, so bootstrap
 stays skipped and reports that honestly; no binary is bundled in the APK and no
-`.exe` stdout is claimed. Host `runtime_manifest_check` passes 75 checks. M3
+`.exe` stdout is claimed. Host `runtime_manifest_check` passes 95 checks. M3
 remains **Blocked** until a real ARM64 phone prints x64/i386 `.exe` stdout.
 
 **v0.3.0-alpha shell UX:** The Quick guide is plain-English onboarding with a
@@ -247,7 +284,7 @@ Status: **Blocked**. Prep work only; no on-device `.exe` run exists.
   so the Vulkan triangle and JSON report path are untouched.
 - Local host check: the extractor parsed the real ignored `.wcp` (2,253
   entries, 899,460,680 bytes) with zero errors; `m3_bootstrap_check` passes
-  84 checks.
+  89 checks (including the real ARM64EC header layout test).
 - `wine-preloader` (`0x1000`, the only 4 KB ELF of 35): manual
   `m3-bionic-bundle.yml` now rebuilds ONLY `loader/preloader.c` at `ad1a826e`
   with NDK r27c and
@@ -393,6 +430,14 @@ ISO, trademarks, icons, wallpapers, or copied PocketNT GPL-3.0 code. Full plan:
 - Ergonomics: `.exe`/`.msi` installer launcher, shortcut creation, Wine prefix
   backup/reset, per-app overrides (Box64 vs FEX, Turnip/PanVK/system, crash
   fallback). See [ROADMAP.md](ROADMAP.md) for in-app Updates & Components.
+
+## Visual shell v0.3.1-alpha (native Android Java)
+
+`v0.3.1-alpha` (versionCode 6) keeps the `v0.3.0-alpha` one-tap setup,
+Chrome/Downloads and unified install flow and fixes the real-device
+`m3_bootstrap rc=-8` ARM64EC rejection plus replaces external browser launches
+with the floating in-app WebView Browser/downloader described above. M3 stays
+**Blocked**; no `.exe` stdout is claimed.
 
 ## Visual shell v0.3.0-alpha (native Android Java)
 
@@ -749,12 +794,12 @@ negotiation, 4 KB ICD, `/sdcard` ICD, corrupt Turnip ZIP).
 no app crash record; an app crash or a second failure still fails.
 
 CI-verified: host `ctest` (`vk_host_check`, `icd_loader_check`,
-`cpu_gate_check`, `device_report_check`, `m3_bootstrap_check` 84 checks,
+`cpu_gate_check`, `device_report_check`, `m3_bootstrap_check` 89 checks,
 `m3_launch_check` 50 checks, `gpu_compat_check` 54 checks,
 `input_layer_check` 46 checks, `m5_readiness_check` 49 checks,
 `launch_session_check` 61 checks, `get_programs_check` 80 checks,
 `bcn_decode_check` 124 checks, `mem_budget_check`, `shader_cache_check`,
-`runtime_manifest_check` 75 checks, `ui_model_check` 239 checks),
+`runtime_manifest_check` 95 checks, `ui_model_check` 239 checks),
 `check-upstreams-test.py`, `arm64-v8a`
 NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 `pocketnt_probe` binary, APK zip entry 16 KB alignment (`apk-align`: stored

@@ -47,6 +47,7 @@ SHELL_TASKVIEW_PNG="${SHELL_TASKVIEW_PNG:-build/apk-emu/screen-taskview.png}"
 SHELL_SEARCH_PNG="${SHELL_SEARCH_PNG:-build/apk-emu/screen-search.png}"
 SHELL_STARTMENU_PNG="${SHELL_STARTMENU_PNG:-build/apk-emu/screen-startmenu.png}"
 SHELL_TRACKPAD_PNG="${SHELL_TRACKPAD_PNG:-build/apk-emu/screen-trackpad.png}"
+SHELL_BROWSER_PNG="${SHELL_BROWSER_PNG:-build/apk-emu/screen-browser.png}"
 UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
 UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
 UI_SETTLE="${UI_SETTLE:-2}"
@@ -99,7 +100,7 @@ write_summary() {
     if [ -s "$UI_LOG" ]; then
       grep -E '^(ui screen check ok|ui landscape check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-guide.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, screen-search.png, screen-startmenu.png, screen-trackpad.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, screen-guide.png, screen-splash.png, screen-start.png, screen-files.png, screen-programs.png, screen-terminal.png, screen-launchlog.png, screen-windows.png, screen-taskview.png, screen-search.png, screen-startmenu.png, screen-trackpad.png, screen-browser.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -534,6 +535,12 @@ quickmenu_trackpad_xy() {
     sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
 }
 
+program_open_xy() {
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E "shell: programs open id=$1 cx=[0-9]+ cy=[0-9]+" | tail -n 1 |
+    sed -nE 's/.*cx=([0-9]+) cy=([0-9]+).*/\1 \2/p' || true
+}
+
 trackpad_ctl_xy() {
   adb logcat -d -s PocketNT:I 2>/dev/null |
     grep -E 'shell: trackpad overlay ' | tail -n 1 |
@@ -767,6 +774,98 @@ run_shell_multitasking_smoke() {
   fi
   sleep 1
   if ! smoke_png "Get Programs floating window" "$SHELL_PROGRAMS_PNG"; then return 1; fi
+
+  # 6b. Tap "Open site" in Get Programs: must open the floating in-app
+  # WebView Browser inside com.pocketnt.lab, with zero external OS intent.
+  if ! wait_for_pocketnt_log 'shell: programs open id=chrome cx=[0-9]+ cy=[0-9]+' 15 >/dev/null; then
+    ui_log "FAIL: $label: Get Programs did not log Open site button coordinates"
+    dump_ui_diag "$label programs open button"
+    return 1
+  fi
+  read -r cx cy <<<"$(program_open_xy chrome)"
+  if [ -z "${cx:-}" ] || [ -z "${cy:-}" ]; then
+    ui_log "FAIL: $label: Get Programs Open site coordinates missing"
+    return 1
+  fi
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: browser open in_app=1 external_intent=0 url=https://' 15 >/dev/null; then
+    ui_log "FAIL: $label: In-app Browser window did not open from Get Programs Open site"
+    dump_ui_diag "$label browser open"
+    return 1
+  fi
+  if ! wait_for_pocketnt_log 'shell: window open id=browser' 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser floating window was not registered"
+    return 1
+  fi
+  if ! wait_for_pocketnt_log 'browser: load url=https://' 10 >/dev/null; then
+    ui_log "FAIL: $label: In-app WebView did not start loading the official page"
+    return 1
+  fi
+  wait_for_pocketnt_log 'browser: page finished url=' 8 >/dev/null || true
+  sleep 1
+  if ! verify_app_healthy "$label in-app browser" "$pid"; then
+    dump_ui_diag "$label browser focus"
+    return 1
+  fi
+  if ! adb shell dumpsys activity activities 2>/dev/null |
+       grep -E 'ResumedActivity|topResumedActivity' |
+       grep -q 'com.pocketnt.lab'; then
+    ui_log "FAIL: $label: external activity took focus after Open site (OS redirect)"
+    dump_ui_diag "$label browser external redirect"
+    return 1
+  fi
+  if adb logcat -d 2>/dev/null | grep -E 'START u0 \{act=android.intent.action.VIEW' |
+       grep -qE 'http'; then
+    ui_log "FAIL: $label: external ACTION_VIEW intent was sent for an official page"
+    return 1
+  fi
+  if ! adb logcat -d -s PocketNT:I 2>/dev/null |
+       grep -q 'shell: browser open in_app=1 external_intent=0'; then
+    ui_log "FAIL: $label: missing in-app browser zero-external-intent marker"
+    return 1
+  fi
+  if ! smoke_png "In-app Browser floating window" "$SHELL_BROWSER_PNG"; then return 1; fi
+  ui_log "ok: $label in-app Browser opened inside com.pocketnt.lab with zero external intent"
+
+  # Maximize, restore, then close the Browser window through its title bar.
+  rect="$(rect_line browser)"
+  parse_rect "$rect"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  mx=$((rx + rw - $(px_dp 46 "$d")))
+  my=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=browser maximized' 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser maximize did not fire at $mx,$my"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line browser)"
+  parse_rect "$rect"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  mx=$((rx + rw - $(px_dp 46 "$d")))
+  my=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=browser restored' 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser restore from maximize did not fire"
+    return 1
+  fi
+  sleep 1
+  rect="$(rect_line browser)"
+  parse_rect "$rect"
+  rx=$RX; ry=$RY; rw=$RW; rh=$RH
+  cx=$((rx + rw - $(px_dp 18 "$d")))
+  cy=$((ry + $(px_dp 15 "$d")))
+  adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
+  if ! wait_for_pocketnt_log 'shell: window state id=browser closed' 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser close button did not close the window"
+    return 1
+  fi
+  if ! verify_app_healthy "$label after browser close" "$pid"; then
+    dump_ui_diag "$label browser close"
+    return 1
+  fi
+  sleep 1
   read -r cx cy <<<"$(sc_xy terminal)"
   adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
   if ! wait_for_pocketnt_log 'shell: window open id=terminal' 10 >/dev/null; then
@@ -887,7 +986,7 @@ run_shell_multitasking_smoke() {
     dump_ui_diag "$label end"
     return 1
   fi
-  ui_log "ok: shell multitasking smoke passed (Files, drag, resize, maximize, minimize, taskbar restore, Setup, Programs, Terminal, Launch Log, Task View, File Search, Start menu, Trackpad overlay)"
+  ui_log "ok: shell multitasking smoke passed (Files, drag, resize, maximize, minimize, taskbar restore, Setup, Programs, in-app Browser, Terminal, Launch Log, Task View, File Search, Start menu, Trackpad overlay)"
   return 0
 }
 

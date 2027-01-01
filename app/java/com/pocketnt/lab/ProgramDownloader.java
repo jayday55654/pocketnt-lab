@@ -280,7 +280,7 @@ public class ProgramDownloader {
                     conn.setConnectTimeout(20000);
                     conn.setReadTimeout(30000);
                     conn.setRequestProperty("User-Agent",
-                            "PocketNT-Lab/0.3.0-alpha");
+                            "PocketNT-Lab/0.3.1-alpha");
                     int code = conn.getResponseCode();
                     if (code != 200) {
                         throw new IOException("HTTP " + code);

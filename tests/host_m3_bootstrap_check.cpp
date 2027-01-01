@@ -220,6 +220,50 @@ std::vector<uint8_t> make_pe(uint16_t machine) {
   return pe;
 }
 
+// Mirrors the published box64ec.dll header layout: ARM64EC hybrid uses COFF
+// machine 0x8664 (AMD64) plus PE32+ Load Config CHPEMetadataPointer -> CHPE
+// metadata version 1, with .hexpthk/.a64xrm sections.
+std::vector<uint8_t> make_arm64ec_pe(uint32_t chpe_version, bool with_chpe_ptr,
+                                    bool with_load_config) {
+  std::vector<uint8_t> pe(0x6000, 0);
+  pe[0] = 'M';
+  pe[1] = 'Z';
+  putle32(pe.data() + 0x3c, 0x78);
+  pe[0x78] = 'P';
+  pe[0x79] = 'E';
+  putle16(pe.data() + 0x7c, 0x8664);
+  putle16(pe.data() + 0x7e, 4);
+  putle16(pe.data() + 0x8C, 0xF0);
+  putle16(pe.data() + 0x8E, 0x2022);
+  uint8_t* opt = pe.data() + 0x78 + 24;
+  putle16(opt, 0x20B);
+  putle64(opt + 24, 0x180000000ULL);
+  putle32(opt + 56, 0x5000);
+  putle32(opt + 108, 16);
+  putle32(opt + 112 + 10 * 8, with_load_config ? 0x2000 : 0);
+  putle32(opt + 112 + 10 * 8 + 4, with_load_config ? 0x138 : 0);
+  struct Sec { const char* name; uint32_t va, vs, raw, rs; };
+  const Sec secs[4] = {{".text", 0x1000, 0x100, 0x400, 0x200},
+                       {".rdata", 0x2000, 0x800, 0x600, 0x800},
+                       {".hexpthk", 0x3000, 0x100, 0xE00, 0x200},
+                       {".a64xrm", 0x4000, 0x80, 0x1000, 0x200}};
+  uint8_t* sh = opt + 0xF0;
+  for (int i = 0; i < 4; ++i) {
+    std::memcpy(sh + i * 40, secs[i].name, std::strlen(secs[i].name));
+    putle32(sh + i * 40 + 8, secs[i].vs);
+    putle32(sh + i * 40 + 12, secs[i].va);
+    putle32(sh + i * 40 + 16, secs[i].rs);
+    putle32(sh + i * 40 + 20, secs[i].raw);
+  }
+  // .rdata raw 0x600 starts at RVA 0x2000 (Load Config).
+  putle32(pe.data() + 0x600, 0x138);
+  putle64(pe.data() + 0x600 + 200,
+          with_chpe_ptr ? 0x180000000ULL + 0x2400 : 0ULL);
+  // CHPE metadata at RVA 0x2400 -> raw 0xA00, version 1.
+  putle32(pe.data() + 0xA00, chpe_version);
+  return pe;
+}
+
 const char kRegCustom[] =
     "REGEDIT4\r\n"
     "\r\n"
@@ -235,6 +279,8 @@ struct BundleOptions {
   bool replacement_16k = true;
   uint16_t box64_machine = 0xA641;
   uint16_t wow_machine = 0xAA64;
+  bool box64_arm64ec_chpe = false;
+  bool box64_arm64ec_bad_chpe = false;
   bool bad_reg = false;
   bool include_box64 = true;
 };
@@ -268,7 +314,13 @@ void make_bundle(const std::string& dir, const BundleOptions& opts) {
   std::filesystem::create_directories(dir);
   write_bytes(dir + "/proton-11.0-3-arm64ec.wcp", make_wcp(opts));
   if (opts.include_box64) {
-    write_bytes(dir + "/box64ec.dll", make_pe(opts.box64_machine));
+    if (opts.box64_arm64ec_chpe) {
+      write_bytes(dir + "/box64ec.dll", make_arm64ec_pe(1, true, true));
+    } else if (opts.box64_arm64ec_bad_chpe) {
+      write_bytes(dir + "/box64ec.dll", make_arm64ec_pe(0, false, true));
+    } else {
+      write_bytes(dir + "/box64ec.dll", make_pe(opts.box64_machine));
+    }
   }
   write_bytes(dir + "/wowbox64.dll", make_pe(opts.wow_machine));
   write_text(dir + "/m3-box64-wow64.reg",
@@ -640,6 +692,52 @@ void test_stage(const std::string& tmp) {
   rc = pocketnt_m3_bootstrap_stage(fail_data.c_str(), badmach_bundle.c_str(),
                                    4096, &rf);
   check(rc == POCKETNT_M3_ERR_BAD_BINARY, "stage: wrong PE machine rejected");
+
+  // Real ARM64EC layout: machine 0x8664 + valid CHPE metadata accepted.
+  BundleOptions arm64ec = defaults;
+  arm64ec.box64_arm64ec_chpe = true;
+  std::string arm64ec_bundle = tmp + "/bundle-arm64ec";
+  make_bundle(arm64ec_bundle, arm64ec);
+  std::string data_arm64ec = tmp + "/data-arm64ec";
+  PocketntM3BootstrapReport ra{};
+  rc = pocketnt_m3_bootstrap_stage(data_arm64ec.c_str(),
+                                   arm64ec_bundle.c_str(), 4096, &ra);
+  if (rc != POCKETNT_M3_OK) {
+    std::fprintf(stderr, "debug arm64ec stage rc=%d error=%s\n", rc,
+                 ra.error);
+  }
+  check(rc == POCKETNT_M3_OK && ra.ok == 1,
+        "stage: ARM64EC machine 0x8664 with CHPE metadata accepted");
+  check(read_bytes(data_arm64ec +
+                       "/m3/runtime/lib/wine/aarch64-windows/box64ec.dll",
+                   &data_bytes) &&
+            data_bytes == make_arm64ec_pe(1, true, true),
+        "stage: ARM64EC box64ec.dll bytes installed");
+
+  // Plain x64 (0x8664 without CHPE metadata) and bad CHPE rejected.
+  BundleOptions plainx64 = defaults;
+  plainx64.box64_machine = 0x8664;
+  std::string plainx64_bundle = tmp + "/bundle-plainx64";
+  make_bundle(plainx64_bundle, plainx64);
+  rc = pocketnt_m3_bootstrap_stage(fail_data.c_str(),
+                                   plainx64_bundle.c_str(), 4096, &rf);
+  check(rc == POCKETNT_M3_ERR_BAD_BINARY,
+        "stage: plain x64 DLL without CHPE metadata rejected");
+  BundleOptions badchpe = defaults;
+  badchpe.box64_arm64ec_bad_chpe = true;
+  std::string badchpe_bundle = tmp + "/bundle-badchpe";
+  make_bundle(badchpe_bundle, badchpe);
+  rc = pocketnt_m3_bootstrap_stage(fail_data.c_str(), badchpe_bundle.c_str(),
+                                   4096, &rf);
+  check(rc == POCKETNT_M3_ERR_BAD_BINARY,
+        "stage: x64 DLL with missing/invalid CHPE metadata rejected");
+  BundleOptions no_lc = defaults;
+  no_lc.box64_machine = 0x8664;
+  std::string no_lc_bundle = tmp + "/bundle-nolc";
+  make_bundle(no_lc_bundle, no_lc);
+  check(pocketnt_m3_bootstrap_stage(fail_data.c_str(), no_lc_bundle.c_str(),
+                                    4096, &rf) == POCKETNT_M3_ERR_BAD_BINARY,
+        "stage: x64 DLL with no Load Config rejected");
 
   rc = pocketnt_m3_bootstrap_stage("/sdcard/pocketnt", bundle.c_str(), 4096,
                                    &rf);

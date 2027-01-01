@@ -723,43 +723,32 @@ public class PocketntActivity extends NativeActivity
         }
     }
 
+    /**
+     * Opens an official page in the floating in-app WebView Browser window.
+     * Never launches Android's external browser or another OS activity.
+     */
     @Override
-    public void openUrl(String url) {
-        if (url == null || !url.startsWith("https://")) return;
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No browser available for official page",
-                    Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Could not open official page",
-                    Toast.LENGTH_SHORT).show();
+    public void openInAppBrowser(String url) {
+        if (url == null) return;
+        final String target = url.trim();
+        if (!target.startsWith("https://") && !target.startsWith("http://")) {
+            Log.i("PocketNT", "shell: browser blocked scheme url=" + target);
+            return;
+        }
+        Log.i("PocketNT", "shell: browser request in_app=1 external_intent=0 url="
+                + target);
+        if (shellView != null) {
+            shellView.openInAppBrowser(target);
         }
     }
 
     @Override
     public void openWebPage(final String url, final String title) {
         if (url == null || !url.startsWith("https://")) return;
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (shellDialog == null || shellView == null) return;
-                shellDialog.openInAppPage(url, title,
-                        new ShellDialog.WebCapture() {
-                            @Override
-                            public void onDownloadCaptured(String durl,
-                                                           String name) {
-                                Log.i("PocketNT", "shell: web download captured name="
-                                        + name);
-                                if (shellView != null) {
-                                    shellView.onWebDownloadCaptured(durl, name);
-                                }
-                            }
-                        });
-            }
-        });
+        if (title != null && !title.isEmpty()) {
+            Log.i("PocketNT", "shell: web page request in_app=1 title=" + title);
+        }
+        openInAppBrowser(url);
     }
 
     @Override
