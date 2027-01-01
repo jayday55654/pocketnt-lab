@@ -219,7 +219,7 @@ public class BrowserOverlay extends LinearLayout {
         ws.setMediaPlaybackRequiresUserGesture(true);
         ws.setSafeBrowsingEnabled(true);
         ws.setUserAgentString(ws.getUserAgentString()
-                + " PocketNT-Lab/0.3.1-alpha");
+                + " PocketNT-Lab/0.3.2-alpha");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 

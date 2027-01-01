@@ -149,6 +149,9 @@ struct LaunchSession {
   char env_dxvk_config[192] = {};
   char env_pipe_flags[32] = {};
   char env_socket_dir_mode[16] = {};
+  char prefix_reg_path[POCKETNT_SESSION_PATH_MAX] = {};
+  char tmp_dir[POCKETNT_SESSION_PATH_MAX] = {};
+  char env_home[POCKETNT_SESSION_PATH_MAX] = {};
 
   char status[POCKETNT_SESSION_MSG_MAX] = {};
   char setup_prompt_text[POCKETNT_SESSION_MSG_MAX] = {};

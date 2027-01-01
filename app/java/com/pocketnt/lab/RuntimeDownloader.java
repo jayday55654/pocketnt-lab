@@ -329,7 +329,7 @@ public class RuntimeDownloader {
                     c.setConnectTimeout(20000);
                     c.setReadTimeout(30000);
                     c.setRequestProperty("User-Agent",
-                            "PocketNT-Lab/0.3.1-alpha");
+                            "PocketNT-Lab/0.3.2-alpha");
                     c.setRequestProperty("Accept-Encoding", "identity");
                     int code = c.getResponseCode();
                     if (code != 200) {

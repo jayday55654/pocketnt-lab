@@ -531,6 +531,27 @@ A real ARM64 proof sets `POCKETNT_ARM64_BIN`, `MARS_TEST_ARM64_EXE`, and
 sends ARM64/ARM64EC/ARM64X PEs to the ARM64 engine and plain x64/x86 PEs to
 Wine+Box64.
 
+## S22 M3 shortest path: Termux-native runner (`scripts/m3-termux-run.sh`)
+
+The full step-by-step plan is in [M3-SHORTEST-PATH.md](M3-SHORTEST-PATH.md).
+On the Galaxy S22 inside Termux (with the Termux:X11 app installed):
+
+```sh
+pkg install -y git python curl tar zstd xz-utils clang lld llvm-mingw-w64 x11-repo
+pkg install -y libx11 libxext termux-x11-nightly libc++
+cd pocketnt-lab && git checkout v0.3.2-alpha
+./scripts/m3-termux-run.sh            # add --no-gui to skip Notepad
+```
+
+The runner is self-contained (no PC, no adb, no root): pinned SHA-256 runtime
+downloads, `.wcp` + `prefixPack.txz` extraction, prefix staging, pinned-source
+`libandroid-sysvshm.so` build, LLVM-MinGW `hello_x64.exe` / `hello_i386.exe`
+compilation, `wine reg import`, strict marker assertions
+(`POCKETNT_M3_OK_X64`, `POCKETNT_M3_OK_I386`), then `termux-x11 :0` and
+`wine notepad.exe`. Logs stay in `~/pocketnt-m3/logs/<timestamp>/`. This
+runner has not been executed on a phone yet; Milestone 3 stays Blocked until
+real S22 logs show both markers.
+
 ## Milestone 3 spike evidence (historical)
 
 ## Superseded: standalone Bionic Bin/FEX spike (2026-12-31)

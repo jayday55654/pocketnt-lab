@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -171,6 +172,11 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
             plan.pipe_flags_env);
   std::snprintf(out->env_socket_dir_mode, sizeof(out->env_socket_dir_mode),
                 "%04o", out->socket_dir_mode);
+  copy_text(out->prefix_reg_path, sizeof(out->prefix_reg_path),
+            plan.prefix_reg_path);
+  copy_text(out->tmp_dir, sizeof(out->tmp_dir), plan.tmp_dir);
+  std::string home_dir = join_path(out->data_dir, "m3/home");
+  copy_text(out->env_home, sizeof(out->env_home), home_dir.c_str());
 
   m4::GpuCompatInput gi{};
   gi.adapter_name = cfg.adapter_name;
@@ -319,6 +325,8 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     std::string log_path = join_path(out->run_dir, "last-launch.log");
     copy_text(out->stdout_log, sizeof(out->stdout_log), log_path.c_str());
   }
+  if (out->tmp_dir[0]) mkdir(out->tmp_dir, 0700);
+  if (out->env_home[0]) mkdir(out->env_home, 0700);
   pid_t pid = fork();
   if (pid == 0) {
     if (out->stdout_log[0]) {
@@ -329,6 +337,8 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
         if (fd > 2) close(fd);
       }
     }
+    if (out->env_home[0]) setenv("HOME", out->env_home, 1);
+    if (out->tmp_dir[0]) setenv("TMPDIR", out->tmp_dir, 1);
     setenv("WINEPREFIX", out->env_wineprefix, 1);
     setenv("WINELOADER", out->env_wineloader, 1);
     setenv("WINESERVER", out->env_wineserver, 1);
@@ -336,6 +346,8 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     setenv("POCKETNT_M3_SOCKET_DIR_MODE", out->env_socket_dir_mode, 1);
     if (out->env_winedlloverrides[0]) {
       setenv("WINEDLLOVERRIDES", out->env_winedlloverrides, 1);
+    } else {
+      setenv("WINEDLLOVERRIDES", "mscoree,mshtml=", 1);
     }
     if (out->env_dxvk_state_cache[0]) {
       setenv("DXVK_STATE_CACHE_PATH", out->env_dxvk_state_cache, 1);
@@ -346,6 +358,25 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     if (out->software_bcn) setenv("POCKETNT_SOFTWARE_BCN", "1", 1);
     if (out->older_vulkan_fallback) {
       setenv("POCKETNT_VK_LEGACY", "1", 1);
+    }
+    /* Import the strict Wow64 registry before the first .exe so Wine loads
+     * box64ec.dll / wowbox64.dll. On a fresh prefix this also lets Wine run
+     * wineboot once. Output stays in last-launch.log. */
+    if (out->registry_valid && out->prefix_reg_path[0] &&
+        is_regular_file(out->prefix_reg_path)) {
+      pid_t rpid = fork();
+      if (rpid == 0) {
+        char* rargv[5] = {
+            const_cast<char*>(out->wine_path), const_cast<char*>("reg"),
+            const_cast<char*>("import"), out->prefix_reg_path, nullptr};
+        execv(out->wine_path, rargv);
+        _exit(127);
+      }
+      if (rpid > 0) {
+        int st = 0;
+        while (waitpid(rpid, &st, 0) < 0 && errno == EINTR) {
+        }
+      }
     }
     char* argv[3] = {const_cast<char*>(out->wine_path),
                      const_cast<char*>(out->exe_path), nullptr};

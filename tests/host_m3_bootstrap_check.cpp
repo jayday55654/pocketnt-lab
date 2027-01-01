@@ -572,6 +572,29 @@ void test_stage(const std::string& tmp) {
         "stage: wineserver executable");
   check(path_exists(runtime + "/bin/wine-preloader"),
         "stage: 4 KB preloader symlink present");
+  char dev_target[64] = {};
+  ssize_t dev_n = readlink((data + "/m3/prefix/dosdevices/c:").c_str(),
+                           dev_target, sizeof(dev_target) - 1);
+  check(dev_n > 0 &&
+            std::string(dev_target, static_cast<size_t>(dev_n)) == "../drive_c",
+        "stage: prefix dosdevices/c: links to ../drive_c");
+  char z_target[64] = {};
+  ssize_t z_n = readlink((data + "/m3/prefix/dosdevices/z:").c_str(),
+                         z_target, sizeof(z_target) - 1);
+  check(z_n > 0 && std::string(z_target, static_cast<size_t>(z_n)) == "/",
+        "stage: prefix dosdevices/z: links to /");
+  check(read_bytes(data + "/m3/prefix/drive_c/windows/system32/ntdll.dll",
+                   &data_bytes) &&
+            std::string(data_bytes.begin(), data_bytes.end()) == "ntdll-pe",
+        "stage: prefix system32 gets ntdll.dll");
+  check(read_bytes(data + "/m3/prefix/drive_c/windows/system32/box64ec.dll",
+                   &data_bytes) &&
+            data_bytes == make_pe(0xA641),
+        "stage: prefix system32 gets box64ec.dll");
+  check(read_bytes(data + "/m3/prefix/drive_c/windows/system32/wowbox64.dll",
+                   &data_bytes) &&
+            data_bytes == make_pe(0xAA64),
+        "stage: prefix system32 gets wowbox64.dll");
 
   // Auto gate: no bundle, CPU gate off, env disable, then staged bundle.
   std::string auto_data = tmp + "/auto-data";

@@ -180,7 +180,7 @@ public class BrowserDownloader {
                     c.setRequestProperty("User-Agent",
                             userAgent == null || userAgent.isEmpty()
                                     ? "Mozilla/5.0 (Linux; Android) "
-                                    + "PocketNT-Lab/0.3.1-alpha" : userAgent);
+                                    + "PocketNT-Lab/0.3.2-alpha" : userAgent);
                     c.setRequestProperty("Accept", "*/*");
                     if (referer != null && !referer.isEmpty()) {
                         c.setRequestProperty("Referer", referer);

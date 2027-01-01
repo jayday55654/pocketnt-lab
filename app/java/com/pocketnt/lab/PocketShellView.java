@@ -806,7 +806,7 @@ public class PocketShellView extends FrameLayout {
         boolean longPressFired = false;
         String draggingScaleKind = null;
 
-        // ---- Floating windows (v0.2.1-alpha; kept in v0.3.1-alpha) ----
+        // ---- Floating windows (v0.2.1-alpha; kept in v0.3.2-alpha) ----
         final ArrayList<WinInfo> windows = new ArrayList<>();
         String focusedWindow = "";
         String dragWinId = null;
@@ -875,7 +875,7 @@ public class PocketShellView extends FrameLayout {
         // ---- Get Programs downloads ----
         ProgramDownloader downloader = null;
 
-        // ---- M3 runtime downloader (v0.3.1-alpha) ----
+        // ---- M3 runtime downloader (v0.3.2-alpha) ----
         RuntimeDownloader runtimeDownloader = null;
         RuntimeDownloader.Manifest runtimeManifest = null;
         boolean runtimeManifestLogged = false;
@@ -1413,7 +1413,7 @@ public class PocketShellView extends FrameLayout {
                             : " (" + kv(probe, "net_active_dns", "") + ")")
                     + "\nVulkan: " + info("gpu_family", "unknown") + " • "
                     + info("vk_status", "?")
-                    + "\nShell: " + info("version", "0.3.1-alpha");
+                    + "\nShell: " + info("version", "0.3.2-alpha");
             showDialog("Services / Status", body, "Open Setup & Checks",
                     "open_setup", "Close");
         }
@@ -4433,7 +4433,7 @@ public class PocketShellView extends FrameLayout {
                     null, Shader.TileMode.CLAMP));
             c.drawRoundRect(new RectF(cx - barW / 2f, barY,
                     cx - barW / 6f, barY + dp(3f)), dp(1.5f), dp(1.5f), sp);
-            text(c, "v0.3.1-alpha  •  original Android shell  •  M3 Blocked",
+            text(c, "v0.3.2-alpha  •  original Android shell  •  M3 Blocked",
                     cx, H - insetB - dp(18f), 9.5f, 0xFF8C9ABD, regular,
                     Paint.Align.CENTER);
             c.restoreToCount(save);
@@ -7953,7 +7953,7 @@ public class PocketShellView extends FrameLayout {
             strokeRound(c, info, dp(10f), Math.max(1f, dp(0.7f)), 0x1BFFFFFF);
             text(c, "ABOUT / ADVANCED", info.left + dp(11f), info.top + dp(16f),
                     9f, C_ACCENT, bold, Paint.Align.LEFT);
-            String facts = "PocketNT Lab " + info("version", "0.3.1-alpha")
+            String facts = "PocketNT Lab " + info("version", "0.3.2-alpha")
                     + "\nLandscape desktop • immersive fullscreen • cutout insets"
                     + "\nOriginal Canvas vector artwork • system fonts"
                     + "\nNo Microsoft icons or wallpapers. No copied PocketNT "
@@ -9536,7 +9536,7 @@ public class PocketShellView extends FrameLayout {
                     + " • Thermal: " + thermalText(thermalStatus) + "\n"
                     + "Network: " + networkName + "\n"
                     + "M3: " + info("m3_status", "M3 BUNDLE MISSING") + "\n"
-                    + "Version: " + info("version", "0.3.1-alpha");
+                    + "Version: " + info("version", "0.3.2-alpha");
             showDialog("Device report", body, "Open Setup & Checks",
                     "open_setup", "Close");
         }

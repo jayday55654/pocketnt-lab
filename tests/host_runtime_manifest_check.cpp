@@ -235,11 +235,11 @@ int main(int argc, char** argv) {
 
   // Version bump and release/runtime workflow wiring.
   std::string manifest = read_file(root + "/app/AndroidManifest.xml");
-  check(has(manifest, "android:versionCode=\"6\"") &&
-            has(manifest, "android:versionName=\"0.3.1-alpha\""),
-        "AndroidManifest version 0.3.1-alpha code 6");
+  check(has(manifest, "android:versionCode=\"7\"") &&
+            has(manifest, "android:versionName=\"0.3.2-alpha\""),
+        "AndroidManifest version 0.3.2-alpha code 7");
   std::string main_cpp = read_file(root + "/app/main.cpp");
-  check(has(main_cpp, "\"0.3.1-alpha\""), "native shell reports 0.3.1-alpha");
+  check(has(main_cpp, "\"0.3.2-alpha\""), "native shell reports 0.3.2-alpha");
   runtime_wf =
       read_file(root + "/.github/workflows/m3-runtime-release.yml");
   check(has(runtime_wf, "m3-runtime-v1") &&
@@ -259,8 +259,8 @@ int main(int argc, char** argv) {
             has(runtime_wf, "actions/download-artifact@v8"),
         "runtime release workflow stages pinned CI artifacts and verifies public HTTP/checksums");
   std::string release_wf = read_file(root + "/.github/workflows/release.yml");
-  check(has(release_wf, "default: 'v0.3.1-alpha'"),
-        "release workflow default tag v0.3.1-alpha");
+  check(has(release_wf, "default: 'v0.3.2-alpha'"),
+        "release workflow default tag v0.3.2-alpha");
 
   // v0.3.1-alpha BUG 1: ARM64EC hybrid box64ec.dll validation (machine
   // 0x8664 + CHPE Load Config metadata) while rejecting plain x64 DLLs.
@@ -360,6 +360,35 @@ int main(int argc, char** argv) {
             has(emu, "shell: window open id=browser") &&
             has(emu, "programs open id=chrome"),
         "emulator smoke verifies floating in-app Browser with zero external intent");
+
+  // v0.3.2-alpha M3 launch path fixes + S22 Termux shortest-path runner.
+  std::string launch_src = read_file(root + "/src/m5/launch_session.cpp");
+  check(has(launch_src, "setenv(\"HOME\"") &&
+            has(launch_src, "setenv(\"TMPDIR\"") &&
+            has(launch_src, "\"reg\"") && has(launch_src, "\"import\"") &&
+            has(launch_src, "out->prefix_reg_path"),
+        "launch session sets HOME/TMPDIR and imports the Wow64 registry before the .exe");
+  check(has(boot, "stage_prefix_pe") && has(boot, "dosdevices") &&
+            has(boot, "box64ec.dll") && has(boot, "wow64win.dll"),
+        "m3_bootstrap stages prefix dosdevices and core PE/translator files");
+  std::string path_doc = read_file(root + "/docs/M3-SHORTEST-PATH.md");
+  check(has(path_doc, "135f060") &&
+            has(path_doc, "scripts/m3-termux-run.sh") &&
+            has(path_doc, "POCKETNT_M3_OK_X64") &&
+            has(path_doc, "Termux:X11"),
+        "shortest-path plan doc covers the S22 Termux lane and markers");
+  std::string termux = read_file(root + "/scripts/m3-termux-run.sh");
+  check(has(termux, "POCKETNT_M3_OK_X64") &&
+            has(termux, "POCKETNT_M3_OK_I386") &&
+            has(termux, "android_sysvshm.c") &&
+            has(termux, "d64750d46671bd463253d261db74d582d7351ab202530deec44e85e329f48fed") &&
+            has(termux, "sha256sum") && has(termux, "termux-x11") &&
+            !has(termux, "HODLL64="),
+        "Termux S22 runner pins runtime/source hashes, builds sysvshm, runs markers and Termux:X11");
+  check(has(path_doc, "v0.3.2-alpha") &&
+            has(read_file(root + "/.github/workflows/release.yml"),
+                "v0.3.2-alpha"),
+        "plan doc and release notes name v0.3.2-alpha");
 
   std::printf("runtime_manifest_check: %d checks, %d failures\n", checks,
               failures);

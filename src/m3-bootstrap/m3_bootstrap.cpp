@@ -628,6 +628,58 @@ int pocketnt_m3_elf_is_16k(const char* path, unsigned long* align_out) {
   return ok ? 1 : 0;
 }
 
+namespace {
+
+/* Best-effort prefix staging for Wine, matching scripts/run-m3-device-smoke.sh:
+ * DOS device links plus the core PE files and Box64 translator DLLs in
+ * system32/syswow64. Missing optional files are skipped so a minimal bundle
+ * still stages. This function copies files only; it never executes anything. */
+void stage_prefix_pe(const std::string& runtime_dir,
+                     const std::string& prefix_dir, const std::string& box64,
+                     const std::string& wow) {
+  const std::string dosdev = prefix_dir + "/dosdevices";
+  const std::string sys32 = prefix_dir + "/drive_c/windows/system32";
+  const std::string syswow = prefix_dir + "/drive_c/windows/syswow64";
+  mkdir_p(dosdev);
+  mkdir_p(sys32);
+  mkdir_p(syswow);
+  auto link_dev = [&](const char* name, const char* target) {
+    std::string p = dosdev + "/" + name;
+    struct stat lst {};
+    if (lstat(p.c_str(), &lst) == 0) {
+      if (S_ISLNK(lst.st_mode)) {
+        char buf[128] = {};
+        ssize_t n = readlink(p.c_str(), buf, sizeof(buf) - 1);
+        if (n > 0 && std::string(buf, static_cast<size_t>(n)) == target) {
+          return;
+        }
+      }
+      remove_tree(p);
+    }
+    if (symlink(target, p.c_str()) != 0) {
+      /* best effort */
+    }
+  };
+  link_dev("c:", "../drive_c");
+  link_dev("z:", "/");
+  std::string err;
+  auto copy_opt = [&](const std::string& src, const std::string& dst) {
+    if (!is_regular_file(src)) return;
+    copy_file(src, dst, 0644, kMaxDllBytes, nullptr, &err);
+  };
+  const std::string win_arch = runtime_dir + "/lib/wine/aarch64-windows/";
+  const std::string i386_arch = runtime_dir + "/lib/wine/i386-windows/";
+  copy_opt(box64, sys32 + "/box64ec.dll");
+  copy_opt(wow, sys32 + "/wowbox64.dll");
+  const char* core[] = {"ntdll.dll", "reg.exe", "wow64.dll", "wow64win.dll"};
+  for (const char* name : core) {
+    copy_opt(win_arch + name, sys32 + "/" + name);
+  }
+  copy_opt(i386_arch + "ntdll.dll", syswow + "/ntdll.dll");
+}
+
+}  // namespace
+
 int pocketnt_m3_bootstrap_stage(const char* data_dir, const char* bundle_dir,
                                 long host_page_bytes,
                                 PocketntM3BootstrapReport* report) {
@@ -841,6 +893,10 @@ int pocketnt_m3_bootstrap_stage(const char* data_dir, const char* bundle_dir,
   }
   if (had_reg) remove_tree(reg_old);
   if (had_runtime) remove_tree(old_dir);
+
+  // Prefix staging is best effort: never roll back a valid runtime/reg install
+  // when an optional prefix file is missing.
+  stage_prefix_pe(runtime_dir, prefix_dir, box64, wow);
 
   copy_text(report->runtime_dir, sizeof(report->runtime_dir), runtime_dir);
   copy_text(report->prefix_dir, sizeof(report->prefix_dir), prefix_dir);

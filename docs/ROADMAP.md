@@ -73,6 +73,13 @@ tags were verified through the GitHub API on 2027-01-01.
    `rc=-8`) and adds a floating in-app WebView Browser window in Get Programs
    (Back/Fwd/Reload, URL bar, app-private `.exe`/`.msi`/`.zip` downloads with
    progress/cancel and Install / Launch, zero external browser redirects).
+   v0.3.2-alpha adds the S22 shortest-path runner `scripts/m3-termux-run.sh`
+   and plan `docs/M3-SHORTEST-PATH.md` (Termux + Termux:X11 lane: pinned
+   runtime download, prefix staging, `libandroid-sysvshm.so` build from pinned
+   source, LLVM-MinGW `hello_x64`/`hello_i386` real stdout proof, Notepad on
+   Termux:X11), plus app launch fixes: `m3_bootstrap` stages prefix
+   `dosdevices` + core PE/Box64 files and `session_launch` sets
+   `HOME`/`TMPDIR` and imports `m3-box64-wow64.reg` before the `.exe`.
 2. **Pluggable CPU translators.** Box64 v0.4.6 (`box64ec.dll` +
    `wowbox64.dll`, MIT) is the primary 16 KB-capable target. FEX-2612.1
    (`libarm64ecfex.dll` + `libwow64fex.dll`, MIT) is an optional fast backend on

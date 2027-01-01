@@ -31,6 +31,32 @@ audio stub, network readiness, and input state; there is no live Oboe/SDL3
 audio or controller connection yet. No stubs or placeholders exist. The CPU gate in `src/cpu-gate/`
 is independent of the translator.
 
+**v0.3.2-alpha M3 launch path fixes and S22 shortest-path runner (M3 still
+Blocked):**
+- `src/m3-bootstrap/m3_bootstrap.cpp` now stages the Wine prefix best-effort
+  after the atomic runtime/registry swap: `dosdevices/c:` -> `../drive_c`,
+  `dosdevices/z:` -> `/`, `box64ec.dll` + `wowbox64.dll` and core PE files
+  (`ntdll.dll`, `reg.exe`, `wow64.dll`, `wow64win.dll`, plus i386 `ntdll.dll`
+  into `syswow64`) in `system32`/`syswow64`. Files are only copied, never
+  executed.
+- `src/m5/launch_session.cpp` now sets `HOME` (`<data>/m3/home`) and `TMPDIR`
+  (`<data>/m3/tmp`), defaults `WINEDLLOVERRIDES=mscoree,mshtml=`, and runs
+  `wine reg import <prefix>/m3-box64-wow64.reg` before spawning the target
+  `.exe`, so Wine loads the Box64 translators. Host tests cover the new prefix
+  staging (`m3_bootstrap_check`) and wiring (`runtime_manifest_check`); no
+  on-device run yet.
+- New `scripts/m3-termux-run.sh`: one-command Termux runner for the S22 (no PC,
+  no adb). Downloads the four pinned runtime files with exact size + SHA-256,
+  extracts `.wcp` + `prefixPack.txz`, installs `wine-preloader-16k`, builds
+  `libandroid-sysvshm.so` from pinned GameNative/proton-wine source
+  (`android_sysvshm.c` sha256 `d64750d4...`), compiles `hello_x64.exe` /
+  `hello_i386.exe` with Termux LLVM-MinGW, runs the real `.exe` markers, then
+  launches Notepad on Termux:X11. New `docs/M3-SHORTEST-PATH.md` gives the
+  step-by-step plan from `135f060` to a real Windows app on the S22.
+- `v0.3.2-alpha` is versionCode 7 (manifest, native shell, release notes,
+  User-Agent strings). M3 stays **Blocked** until the S22 run prints
+  `POCKETNT_M3_OK_X64` and `POCKETNT_M3_OK_I386`.
+
 **v0.3.1-alpha bug fixes (M3 still Blocked):**
 - **BUG 1 `m3_bootstrap rc=-8` fixed:** the published `box64ec.dll` (SHA-256
   `2130271cb1ebec2992fc2e722609ee5a7df4c3bf1f518a34472e5f4f53a8f110`,
