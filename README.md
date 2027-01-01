@@ -167,8 +167,11 @@ emulator images with 4 KB and 16 KB pages. The emulator tests check the status
 line, the `PocketNT cpu:` gate line (reports `n/a` on `x86_64`), the on-screen
 `VK_KHR_android_surface` swapchain triangle line, `screen.png` pixels of the
 Vulkan triangle, 10 s alive check, SwiftShader offscreen triangle, five
-negative ICD/Turnip fallback cases, and the probe's `PocketNT report:` JSON
-line.
+negative ICD/Turnip fallback cases, the probe's `PocketNT report:` JSON
+line, and the UI smoke: `--es screen ui|home|setup|desktop` launches with
+non-blank PNG checks (`screen-ui.png`, `screen-home.png`, `screen-setup.png`,
+`screen-desktop.png`) plus tap/Back/Menu UI enter and Back exit with the app
+alive and the screen drawn.
 
 Still needs a real phone: Adreno stock Vulkan, a real Turnip ZIP through
 adrenotools and liblinkernsbypass, Mali/Xclipse/PowerVR drivers, PanVK opt-in,

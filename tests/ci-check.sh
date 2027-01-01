@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 modes | apk-icon <apk> | apk-align <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw>" >&2
+  echo "usage: $0 modes | apk-icon <apk> | apk-align <apk> | app-lib <so> | so-align <dir> | probe-align <file> | screen <raw> | ui-screen <png>" >&2
   exit 2
 }
 
@@ -345,6 +345,137 @@ print(f"screen output check ok: {w}x{h} format={fmt} "
 PY
 }
 
+check_ui_screen() {
+  local png="${1:-}"
+  if [ -z "$png" ] || [ ! -f "$png" ]; then
+    echo "FAIL: UI screenshot not found: ${png:-<none>}" >&2
+    return 1
+  fi
+  python3 - "$png" <<'PY'
+import struct
+import sys
+import zlib
+from collections import Counter
+
+path = sys.argv[1]
+try:
+    data = open(path, "rb").read()
+except OSError as exc:
+    sys.exit(f"FAIL: cannot read UI screenshot: {path}: {exc}")
+size = len(data)
+failures = []
+if size < 2048:
+    failures.append(f"file too small ({size} bytes)")
+if data[:8] != b"\x89PNG\r\n\x1a\n":
+    sys.exit(f"FAIL: UI screenshot is not a PNG: {path}")
+
+pos = 8
+width = height = depth = ctype = interlace = None
+idat = bytearray()
+while pos + 8 <= size:
+    length, = struct.unpack_from(">I", data, pos)
+    kind = data[pos + 4:pos + 8]
+    body = data[pos + 8:pos + 8 + length]
+    if len(body) != length:
+        sys.exit(f"FAIL: truncated PNG chunk in {path}")
+    if kind == b"IHDR":
+        width, height, depth, ctype, _comp, _filt, interlace = struct.unpack_from(
+            ">IIBBBBB", body, 0)
+    elif kind == b"IDAT":
+        idat += body
+    elif kind == b"IEND":
+        break
+    pos += 12 + length
+if width is None or height is None:
+    sys.exit(f"FAIL: PNG missing IHDR: {path}")
+if depth != 8 or ctype not in (2, 6) or interlace != 0:
+    sys.exit(f"FAIL: unsupported PNG format in {path}: "
+             f"depth={depth} color={ctype} interlace={interlace}")
+if width < 200 or height < 200:
+    failures.append(f"image too small ({width}x{height})")
+try:
+    raw = zlib.decompress(bytes(idat))
+except zlib.error as exc:
+    sys.exit(f"FAIL: cannot decompress PNG {path}: {exc}")
+
+bpp = 4 if ctype == 6 else 3
+stride = width * bpp
+expected = (stride + 1) * height
+if len(raw) != expected:
+    sys.exit(f"FAIL: PNG data size mismatch in {path}: "
+             f"{len(raw)} != {expected}")
+prev = bytearray(stride)
+step = max(1, min(width, height) // 240)
+pixels = []
+for y in range(height):
+    base = y * (stride + 1)
+    ftype = raw[base]
+    line = bytearray(raw[base + 1:base + 1 + stride])
+    if ftype == 0:
+        pass
+    elif ftype == 1:
+        for i in range(bpp, stride):
+            line[i] = (line[i] + line[i - bpp]) & 255
+    elif ftype == 2:
+        for i in range(stride):
+            line[i] = (line[i] + prev[i]) & 255
+    elif ftype == 3:
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            line[i] = (line[i] + ((a + prev[i]) >> 1)) & 255
+    elif ftype == 4:
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            p = a + b - c
+            pa = abs(p - a)
+            pb = abs(p - b)
+            pc = abs(p - c)
+            pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+            line[i] = (line[i] + pr) & 255
+    else:
+        sys.exit(f"FAIL: unsupported PNG filter {ftype} in {path}")
+    if y % step == 0:
+        for x in range(0, width, step):
+            o = x * bpp
+            pixels.append((line[o], line[o + 1], line[o + 2]))
+    prev = line
+
+samples = len(pixels)
+if samples == 0:
+    sys.exit(f"FAIL: no pixels decoded from {path}")
+counts = Counter(pixels)
+unique = len(counts)
+top_rgb, top_count = counts.most_common(1)[0]
+dominant = top_count / samples
+non_dominant = 1.0 - dominant
+lumas = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in pixels]
+mean = sum(lumas) / samples
+var = sum((v - mean) ** 2 for v in lumas) / samples
+std = var ** 0.5
+max_luma = max(lumas)
+if unique < 6:
+    failures.append(f"solid/flat frame: only {unique} distinct colors")
+if non_dominant < 0.02:
+    failures.append(f"blank frame: {dominant * 100:.1f}% of pixels "
+                    f"are one color 0x{top_rgb[0]:02X}{top_rgb[1]:02X}{top_rgb[2]:02X}")
+if mean < 8.0:
+    failures.append(f"too dark/blank: mean luminance {mean:.1f}")
+if std < 2.0:
+    failures.append(f"no pixel variance: luminance std {std:.1f}")
+if max_luma < 64.0:
+    failures.append(f"black frame: max luminance {max_luma:.0f}")
+if failures:
+    sys.exit("FAIL: UI screen check: " + "; ".join(failures))
+print(f"ui screen check ok: {path} {width}x{height} bytes={size} "
+      f"samples={samples} unique_colors={unique} "
+      f"dominant=0x{top_rgb[0]:02X}{top_rgb[1]:02X}{top_rgb[2]:02X}@{dominant * 100:.1f}% "
+      f"non_dominant={non_dominant * 100:.1f}% "
+      f"luma_mean={mean:.1f} luma_std={std:.1f} luma_max={max_luma:.0f}")
+PY
+}
+
 [ "$#" -ge 1 ] || usage
 case "$1" in
   modes)
@@ -374,6 +505,10 @@ case "$1" in
   screen)
     [ "$#" -eq 2 ] || usage
     check_screen "$2"
+    ;;
+  ui-screen)
+    [ "$#" -eq 2 ] || usage
+    check_ui_screen "$2"
     ;;
   *)
     usage

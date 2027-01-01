@@ -99,6 +99,11 @@ jobs:
             build/apk-emu/screen.png
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
+            build/apk-emu/screen-ui.png
+            build/apk-emu/screen-home.png
+            build/apk-emu/screen-setup.png
+            build/apk-emu/screen-desktop.png
+            build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
             build/apk-emu/vk-probe-negative.log
@@ -151,6 +156,11 @@ jobs:
             build/apk-emu/screen.png
             build/apk-emu/screen.raw
             build/apk-emu/screen-check.log
+            build/apk-emu/screen-ui.png
+            build/apk-emu/screen-home.png
+            build/apk-emu/screen-setup.png
+            build/apk-emu/screen-desktop.png
+            build/apk-emu/ui-smoke.log
             build/apk-emu/pocketnt-logcat.txt
             build/apk-emu/vk-probe.log
             build/apk-emu/vk-probe-negative.log

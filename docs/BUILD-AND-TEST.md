@@ -159,8 +159,23 @@ negative cases:
 Each case must return 0, print `PocketNT vk: status=0`, and pass the triangle
 through the system fallback driver.
 
+After the probe and negative cases, the script runs the UI smoke checks. It
+launches each UI screen cleanly with `--es screen ui`, `home`, `setup`, and
+`desktop`, waits for the `ui: opened by intent screen=N` and `ui: ready`
+logcat lines, waits 2 s, checks that the same app process is alive and focused
+with no crash buffer entry or `FATAL EXCEPTION`, and saves `screen-ui.png`,
+`screen-home.png`, `screen-setup.png`, and `screen-desktop.png`.
+`tests/ci-check.sh ui-screen <png>` decodes each PNG and rejects missing or
+empty files and solid, flat, or black frames (distinct colors, dominant color
+share, mean luminance, luminance std, and max luminance). The navigation smoke
+launches the default Vulkan view, then checks that a tap on the triangle, the
+Back key, and the Menu key open the UI (`ui: opened by ... screen=0`), that
+Back closes it (`ui: closed - back to Vulkan view`), and that the app stays
+alive and focused with a non-blank screen (`ui-screen` check) after each exit.
+
 Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
-`pocketnt-logcat.txt`, `vk-probe.log`, `vk-probe-negative.log`,
+`screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`,
+`ui-smoke.log`, `pocketnt-logcat.txt`, `vk-probe.log`, `vk-probe-negative.log`,
 `run-diagnostics.log`.
 
 ## CI jobs
@@ -174,9 +189,11 @@ Artifacts in `build/apk-emu`: `screen.png`, `screen.raw`, `screen-check.log`,
 | `emulator` | Android 35 `google_apis` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh`; uploads `emulator-screen` |
 | `emulator-16k` | Android 35 `google_apis_ps16k` `x86_64` emulator with SwiftShader, `tests/run-emulator.sh shim-yes`; uploads `emulator-16k-screen` |
 
-Both emulator artifacts include `screen.png` and the probe logs. CI caches NDK
-r27c under `~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build
-trees are not uploaded.
+Both emulator artifacts include `screen.png`, the UI screenshots
+(`screen-ui.png`, `screen-home.png`, `screen-setup.png`, `screen-desktop.png`),
+`ui-smoke.log`, and the probe logs. CI caches NDK r27c under
+`~/android-ndk-r27c` (key `android-ndk-r27c-linux-v1`). Raw build trees are not
+uploaded.
 
 `.github/workflows/m3-box64-pe.yml` is a manual `workflow_dispatch` workflow
 only; normal push and PR CI does not run it. It runs on `ubuntu-22.04-arm`,

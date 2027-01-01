@@ -29,10 +29,19 @@ NEG_LOG="${NEG_LOG:-build/apk-emu/vk-probe-negative.log}"
 BAD_ICD="${BAD_ICD:-build/apk-emu/libpocketnt_bad_icd.so}"
 BAD_ICD_4K="${BAD_ICD_4K:-build/apk-emu/libpocketnt_bad_icd_4k.so}"
 DIAG_LOG="${DIAG_LOG:-build/apk-emu/run-diagnostics.log}"
+UI_PNG="${UI_PNG:-build/apk-emu/screen-ui.png}"
+UI_HOME_PNG="${UI_HOME_PNG:-build/apk-emu/screen-home.png}"
+UI_SETUP_PNG="${UI_SETUP_PNG:-build/apk-emu/screen-setup.png}"
+UI_DESKTOP_PNG="${UI_DESKTOP_PNG:-build/apk-emu/screen-desktop.png}"
+UI_LOG="${UI_LOG:-build/apk-emu/ui-smoke.log}"
+UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
+UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
+UI_SETTLE="${UI_SETTLE:-2}"
 ALIVE_WAIT="${ALIVE_WAIT:-10}"
 : > "$VK_PROBE_LOG"
 : > "$NEG_LOG"
 : > "$DIAG_LOG"
+: > "$UI_LOG"
 
 status=""
 surface_result="not run"
@@ -40,6 +49,11 @@ screen_result="not run"
 alive_result="not run"
 vk_result="not run"
 negative_result="not run"
+ui_nav_result="not run"
+ui_ui_result="not run"
+ui_home_result="not run"
+ui_setup_result="not run"
+ui_desktop_result="not run"
 summary_written=0
 
 write_summary() {
@@ -59,10 +73,15 @@ write_summary() {
     echo "- App alive after ${ALIVE_WAIT}s: $alive_result"
     echo "- Vulkan offscreen triangle (probe): $vk_result"
     echo "- Negative ICD fallback: $negative_result"
+    echo "- UI navigation (tap/Back/Menu enter, Back exit): $ui_nav_result"
+    echo "- UI screens (--es screen): ui=$ui_ui_result home=$ui_home_result setup=$ui_setup_result desktop=$ui_desktop_result"
     if [ -s "$CHECK_LOG" ]; then
       echo "- Check output: \`$(tail -n 1 "$CHECK_LOG")\`"
     fi
-    echo "- Artifact files: screen.png, screen.raw, screen-check.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
+    if [ -s "$UI_LOG" ]; then
+      grep -E '^(ui screen check ok|ok: UI navigation smoke)' "$UI_LOG" | sed 's/^/- UI check: /' || true
+    fi
+    echo "- Artifact files: screen.png, screen.raw, screen-check.log, screen-ui.png, screen-home.png, screen-setup.png, screen-desktop.png, ui-smoke.log, pocketnt-logcat.txt, vk-probe.log, vk-probe-negative.log"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap write_summary EXIT
@@ -94,6 +113,273 @@ capture_artifacts() {
   adb exec-out screencap -p > "$PNG" 2>/dev/null || true
   [ -s "$PNG" ] || rm -f "$PNG"
   capture_diagnostics
+}
+
+ui_log() {
+  printf '%s\n' "$*" >> "$UI_LOG"
+  printf '%s\n' "$*"
+}
+
+app_pid() {
+  adb shell pidof com.pocketnt.lab 2>/dev/null | tr -d '\r' | awk '{print $1}' || true
+}
+
+app_focus() {
+  adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true
+}
+
+app_crash_detected() {
+  local crash log
+  crash="$(adb logcat -d -b crash -t 200 2>/dev/null || true)"
+  if grep -qE 'Cmdline: (com\.pocketnt\.lab|pocketnt)|Process: com\.pocketnt\.lab' <<<"$crash"; then
+    return 0
+  fi
+  log="$(adb logcat -d -s AndroidRuntime:E 2>/dev/null || true)"
+  if grep -A 2 'FATAL EXCEPTION' <<<"$log" | grep -qE 'Process: com\.pocketnt\.lab|com\.pocketnt\.lab'; then
+    return 0
+  fi
+  return 1
+}
+
+verify_app_healthy() {
+  local label="$1" expect_pid="${2:-}" pid focus
+  pid="$(app_pid)"
+  focus="$(app_focus)"
+  if [ -z "$pid" ]; then
+    ui_log "FAIL: $label: app process is gone"
+    return 1
+  fi
+  if [ -n "$expect_pid" ] && [ "$pid" != "$expect_pid" ]; then
+    ui_log "FAIL: $label: app restarted (pid $expect_pid -> $pid)"
+    return 1
+  fi
+  if ! grep -q 'com.pocketnt.lab' <<<"$focus" ||
+     grep -q 'Application Not Responding' <<<"$focus"; then
+    ui_log "FAIL: $label: app is not focused: $focus"
+    return 1
+  fi
+  if app_crash_detected; then
+    ui_log "FAIL: $label: crash or FATAL EXCEPTION in logcat"
+    return 1
+  fi
+  ui_log "ok: $label: app alive pid=$pid and focused"
+  return 0
+}
+
+wait_for_pocketnt_log() {
+  local pattern="$1" timeout="${2:-20}" line=""
+  for _ in $(seq 1 "$timeout"); do
+    line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E "$pattern" | tail -n 1 || true)"
+    if [ -n "$line" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+dump_ui_diag() {
+  {
+    echo "== UI diagnostic: $1 =="
+    date -u
+    echo "pid=$(app_pid)"
+    echo "focus=$(app_focus)"
+    adb logcat -d -b crash -t 80 2>/dev/null | tail -n 40 || true
+    adb logcat -d -s PocketNT:I AndroidRuntime:E 2>/dev/null | tail -n 80 || true
+  } >> "$UI_LOG" 2>&1 || true
+}
+
+screen_size_xy() {
+  local size w h
+  size="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -n 1 || true)"
+  if [ -z "$size" ]; then
+    size="1080x2400"
+  fi
+  w="${size%x*}"
+  h="${size#*x}"
+  printf '%s %s\n' "$w" "$h"
+}
+
+check_triangle_visible() {
+  local label="$1" attempts="${2:-10}" out=""
+  for _ in $(seq 1 "$attempts"); do
+    adb exec-out screencap > "$UI_TRIANGLE_RAW" 2>/dev/null || true
+    if out="$(./tests/ci-check.sh screen "$UI_TRIANGLE_RAW" 2>&1)"; then
+      ui_log "ok: $label: $out"
+      return 0
+    fi
+    sleep 1
+  done
+  ui_log "FAIL: $label: Vulkan triangle not visible"
+  [ -n "$out" ] && ui_log "$out"
+  return 1
+}
+
+check_nonblank_screen() {
+  local label="$1" out="" surface=""
+  adb exec-out screencap -p > "$UI_AFTER_EXIT_PNG" 2>/dev/null || true
+  if [ ! -s "$UI_AFTER_EXIT_PNG" ]; then
+    ui_log "FAIL: $label: screenshot missing or empty"
+    return 1
+  fi
+  if ! out="$(./tests/ci-check.sh ui-screen "$UI_AFTER_EXIT_PNG" 2>&1)"; then
+    ui_log "FAIL: $label: screen is blank or failed pixel variance check"
+    ui_log "$out"
+    return 1
+  fi
+  surface="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'surface: (PASS|FAIL)' | tail -n 1 || true)"
+  if [ -n "$surface" ]; then
+    ui_log "info: $label: $surface"
+  fi
+  ui_log "ok: $label: $out"
+  return 0
+}
+
+launch_default_view() {
+  local surface_line=""
+  adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ -z "$(app_pid)" ] && break
+    sleep 1
+  done
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity >/dev/null 2>&1 || true
+  for _ in $(seq 1 30); do
+    surface_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'surface: PASS provider=' | tail -n 1 || true)"
+    [ -n "$surface_line" ] && break
+    sleep 1
+  done
+  if [ -z "$surface_line" ]; then
+    ui_log "FAIL: default launch: missing surface: PASS line"
+    return 1
+  fi
+  ui_log "default launch: $surface_line"
+  sleep 2
+  return 0
+}
+
+nav_entry() {
+  local kind="$1" name="$2" w h line="" pattern='ui: opened by tap screen=0'
+  ui_log "== UI navigation ($kind): $name =="
+  adb logcat -c >/dev/null 2>&1 || true
+  case "$kind" in
+    tap)
+      read -r w h <<<"$(screen_size_xy)"
+      adb shell input tap $((w / 2)) $((h / 2)) >/dev/null 2>&1 || true
+      ;;
+    back-key)
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      pattern='ui: opened by key screen=0'
+      ;;
+    menu-key)
+      adb shell input keyevent 82 >/dev/null 2>&1 || true
+      pattern='ui: opened by key screen=0'
+      ;;
+  esac
+  if ! line="$(wait_for_pocketnt_log "$pattern" 15)"; then
+    ui_log "FAIL: $name: missing '$pattern'"
+    dump_ui_diag "$name enter"
+    return 1
+  fi
+  ui_log "ok: $name enter: $line"
+  sleep 1
+  if ! verify_app_healthy "$name after enter" ""; then
+    dump_ui_diag "$name after enter"
+    return 1
+  fi
+  adb logcat -c >/dev/null 2>&1 || true
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  if ! line="$(wait_for_pocketnt_log 'ui: closed - back to Vulkan view' 15)"; then
+    ui_log "FAIL: $name: missing 'ui: closed - back to Vulkan view'"
+    dump_ui_diag "$name exit"
+    return 1
+  fi
+  ui_log "ok: $name exit: $line"
+  sleep 1
+  if ! verify_app_healthy "$name after exit" ""; then
+    dump_ui_diag "$name after exit"
+    return 1
+  fi
+  if ! check_nonblank_screen "$name after exit"; then
+    dump_ui_diag "$name screen"
+    return 1
+  fi
+  return 0
+}
+
+run_ui_nav_smoke() {
+  ui_log "== UI navigation smoke: tap, Back key, Menu key enter; Back exits =="
+  if ! launch_default_view; then
+    dump_ui_diag "nav default launch"
+    return 1
+  fi
+  sleep 1
+  if ! verify_app_healthy "nav default view" ""; then
+    dump_ui_diag "nav default view"
+    return 1
+  fi
+  if ! check_triangle_visible "nav default view" 10; then
+    dump_ui_diag "nav default triangle"
+    return 1
+  fi
+  if ! nav_entry tap "tap triangle"; then return 1; fi
+  if ! nav_entry back-key "Back key"; then return 1; fi
+  if ! nav_entry menu-key "Menu key"; then return 1; fi
+  ui_log "ok: UI navigation smoke passed (tap, Back, Menu enter; Back exit; app alive and screen drawn)"
+  return 0
+}
+
+run_ui_intent_screen() {
+  local name="$1" expect_screen="$2" out_png="$3"
+  local label="--es screen $name"
+  local line="" ready_line="" pid="" check_out=""
+  ui_log "== UI screen launch: $label =="
+  adb shell am force-stop com.pocketnt.lab >/dev/null 2>&1 || true
+  for _ in $(seq 1 10); do
+    [ -z "$(app_pid)" ] && break
+    sleep 1
+  done
+  adb logcat -c >/dev/null 2>&1 || true
+  rm -f "$out_png"
+  adb shell am start -W -n com.pocketnt.lab/android.app.NativeActivity --es screen "$name" >/dev/null 2>&1 || true
+  if ! line="$(wait_for_pocketnt_log "ui: opened by intent screen=$expect_screen" 20)"; then
+    ui_log "FAIL: $label: missing 'ui: opened by intent screen=$expect_screen'"
+    dump_ui_diag "$label start"
+    return 1
+  fi
+  ui_log "ok: $label: $line"
+  ready_line="$(adb logcat -d -s PocketNT:I 2>/dev/null | grep -E 'ui: ready games=' | tail -n 1 || true)"
+  if [ -z "$ready_line" ]; then
+    ui_log "FAIL: $label: missing 'ui: ready' line"
+    dump_ui_diag "$label ready"
+    return 1
+  fi
+  ui_log "ok: $label: $ready_line"
+  pid="$(app_pid)"
+  sleep "$UI_SETTLE"
+  if ! verify_app_healthy "$label after ${UI_SETTLE}s" "$pid"; then
+    dump_ui_diag "$label alive"
+    return 1
+  fi
+  adb exec-out screencap -p > "$out_png" 2>/dev/null || true
+  if [ ! -s "$out_png" ]; then
+    ui_log "FAIL: $label: screenshot missing or empty: $out_png"
+    dump_ui_diag "$label screenshot"
+    return 1
+  fi
+  if ! check_out="$(./tests/ci-check.sh ui-screen "$out_png" 2>&1)"; then
+    ui_log "$check_out"
+    ui_log "FAIL: $label: PNG is blank or failed pixel variance check"
+    dump_ui_diag "$label variance"
+    return 1
+  fi
+  ui_log "$check_out"
+  if ! verify_app_healthy "$label after screenshot" "$pid"; then
+    dump_ui_diag "$label after screenshot"
+    return 1
+  fi
+  return 0
 }
 
 run_negative_case() {
@@ -413,5 +699,20 @@ if [ "$probe_rc" -ne 0 ]; then
   exit 1
 fi
 if [ "$negative_rc" -ne 0 ]; then
+  exit 1
+fi
+
+ui_rc=0
+if run_ui_nav_smoke; then
+  ui_nav_result="PASS"
+else
+  ui_nav_result="FAIL"
+  ui_rc=1
+fi
+if run_ui_intent_screen ui 0 "$UI_PNG"; then ui_ui_result="PASS"; else ui_ui_result="FAIL"; ui_rc=1; fi
+if run_ui_intent_screen home 0 "$UI_HOME_PNG"; then ui_home_result="PASS"; else ui_home_result="FAIL"; ui_rc=1; fi
+if run_ui_intent_screen setup 1 "$UI_SETUP_PNG"; then ui_setup_result="PASS"; else ui_setup_result="FAIL"; ui_rc=1; fi
+if run_ui_intent_screen desktop 2 "$UI_DESKTOP_PNG"; then ui_desktop_result="PASS"; else ui_desktop_result="FAIL"; ui_rc=1; fi
+if [ "$ui_rc" -ne 0 ]; then
   exit 1
 fi
