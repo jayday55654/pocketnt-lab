@@ -272,8 +272,8 @@ LOAD alignment of every ELF in the patched `.wcp` with `llvm-readelf` (every
 `PT_LOAD` `p_align` must be at least 16384 and a multiple of 16384). Failures
 are printed and recorded in full; no ELF is filtered out. The published `.wcp`
 has 35 ELFs: 34 pass with `0x4000` and the stock preloader is `0x1000`; with
-the rebuilt preloader installed the patched-tree gate is expected to report
-35/35 (not yet observed in a dispatched run from this workspace). The workflow
+the rebuilt preloader installed the patched-tree gate reported
+`# summary: total=35 pass=35 fail=0` in manual run `53092395251`. The workflow
 stages one clean bundle directory (`proton-11.0-3-arm64ec.wcp`, the two DLLs,
 the two `.exe` files, `m3-box64-wow64.reg`, `wine-preloader-16k` plus its
 `.readelf.txt`/`.sha256`, `sha256.txt`, `wcp-layout.txt`, `wcp-elf-align.txt`,

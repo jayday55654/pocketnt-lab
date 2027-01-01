@@ -12,7 +12,7 @@ M3 -> M4 -> M5 blueprint, Windows 11-style shell, updates, and networking.
 | --- | --- | --- | --- |
 | 1 | Vulkan capability prober, CPU/page-size check, offscreen triangle | Done | CI green on `main` (live status: GitHub Actions) |
 | 2 | Universal Vulkan ICD loader, fallback tests, on-screen `VK_KHR_android_surface` triangle, JSON device report | Done | All four jobs green on `main` (live status: GitHub Actions; see CI section). |
-| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` has a `preloader-16k` job that rebuilds ONLY `loader/preloader.c` from pinned GameNative/proton-wine `ad1a826e` with NDK r27c and `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies PT_LOAD `0x4000`, installs it into the extracted audit tree, ships it as `bundle/wine-preloader-16k`, and expects a 35/35 ELF audit once dispatched (main CI does not run this manual workflow); `scripts/run-m3-device-smoke.sh` verifies and installs `bundle/wine-preloader-16k`. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) and non-executing launch contract `m3_launch` are gated and host-tested (`m3_bootstrap_check` 84 checks, `m3_launch_check` 50 checks, app-private paths, no `HODLL64`, exact Wow64 keys, named-pipe flags `0x0008000b`); no on-device run. No stubs. |
+| 3 | CPU and runtime boundary: Wine (ARM64EC + new WoW64) with Windows PE translator DLLs (Box64 v0.4.6 primary, FEX PE DLLs secondary) | Blocked | Standalone Bionic `Bin/FEX` spike (`287b5b89`) is Superseded. Box64 v0.4.6 and FEX PE DLL spikes ran in ignored `build/`; neither built (missing LLVM-MinGW). Manual `m3-box64-pe.yml` builds the Box64 PE DLLs on `ubuntu-22.04-arm` (run `53020935202`, artifact only). Manual `m3-wine-smoke.yml` run `53027783920` (success) ran real x86_64/i386 console `.exe` files under Hangover 12.0-rc3 Wine with Box64 v0.4.6 PE DLLs on `ubuntu-22.04-arm`: exit 0 and exact stdout `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386`; Linux glibc host only. No Android/Bionic Wine host, no on-device `.exe` run. `cpu_gate_check` passed. Contract below; spike evidence in `BUILD-AND-TEST.md`. Bionic candidate audited, not integrated: GameNative `proton-wine` `ad1a826e` (release `proton-11.0-3-20261229` exists; host-page-aware, not 4 KB sub-page emulation; `.wcp` ships no CPU translator DLLs; no on-device run). Manual `m3-bionic-bundle.yml` has a `preloader-16k` job that rebuilds ONLY `loader/preloader.c` from pinned GameNative/proton-wine `ad1a826e` with NDK r27c and `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies PT_LOAD `0x4000`, installs it into the extracted audit tree, ships it as `bundle/wine-preloader-16k`; manual run `53092395251` passed both jobs and audited `total=35 pass=35 fail=0` (main CI does not run this manual workflow); `scripts/run-m3-device-smoke.sh` verifies and installs `bundle/wine-preloader-16k`. App-private staging module `src/m3-bootstrap/` (Zstd+tar `.wcp` extraction, Box64 DLL + `m3-box64-wow64.reg` checks, no shared storage, no execution) and non-executing launch contract `m3_launch` are gated and host-tested (`m3_bootstrap_check` 84 checks, `m3_launch_check` 50 checks, app-private paths, no `HODLL64`, exact Wow64 keys, named-pipe flags `0x0008000b`); no on-device run. No stubs. |
 | 4 | DXVK Windows PE DLLs, BCn fallback, caps | Partial (helpers only) | Standalone host-tested helpers in `src/m4/`: software BCn decode BC1-BC7 (BC6H/BC7 included, `bcn_decode_check` 124 checks), GPU/compat metadata (`gpu_compat_check` 54 checks: adapter/vendor/driver, DxDiag-style 32-bit VRAM tier, older-Vulkan fallback flags, 256-color/D3D8/D3D9 flags with zero-copy presentation and D3D9 frame pacing, wired to BCn and memory budget), RAM/VRAM budget cap heuristic, persistent shader cache path/hash helper. No DXVK/D3D11 code or Vulkan integration yet |
 | 5 | Oboe audio and controller/touch input | Partial (helpers only) | No Oboe audio yet. Compact host-tested input layer (`input_layer_check` 46 checks) normalizes Android/SDL3 gamepad buttons/axes (ready for Windows.Gaming.Input-style pass-through) and trackpad mouse mode (tap=click, long-press=right-click, 1-finger scroll, 2-finger zoom). No live controller/SDL3 connection yet |
 
@@ -192,9 +192,9 @@ Status: **Blocked**. Prep work only; no on-device `.exe` run exists.
   with NDK r27c and
   `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, verifies the
   output's `PT_LOAD` segments are `0x4000`, installs it into the audit tree,
-  and ships it as `bundle/wine-preloader-16k`; the patched-tree audit is
-  expected to report 35/35 (local NDK r27c compile check gives `0x4000`; the
-  manual workflow has not yet been observed here). The bootstrap also
+  and ships it as `bundle/wine-preloader-16k`; manual run `53092395251`
+  reported `# summary: total=35 pass=35 fail=0` with preloader `0x4000` (local
+  NDK r27c compile check also gives `0x4000`). The bootstrap also
   implements the fallback: on a 16 KB host it installs an optional validated
   `<bundle>/wine-preloader-16k` (`replaced-16k`) or removes the 4 KB preloader
   and its `bin/` symlink (`bypassed-4k`) so Wine's `preloader_exec()` falls
@@ -488,10 +488,11 @@ NDK r27c build with 16 KB LOAD alignment on every `.so` and on the `arm64-v8a`
 library size under 102,400 B with no libc++ dependency, and probe JSON
 validation. Tag-triggered `.github/workflows/release.yml` builds and attaches
 the arm64-v8a pre-release APK plus `SHA256SUMS` (not yet run without a tag).
-Milestone 3 app-private bootstrap, the non-executing launch contract, the
-manual `wine-preloader` 16 KB rebuild workflow (35/35 patched-tree target),
-and the app UI screens are host/CI-tested or workflow-defined only; no device
-run exists.
+Milestone 3 app-private bootstrap and the non-executing launch contract are
+host-tested only; the manual `wine-preloader` 16 KB rebuild workflow audited
+35/35 in run `53092395251`. The app UI screens passed both emulator jobs in run
+`53092379286`, including `screen-home.png`, `screen-setup.png`, and
+`screen-desktop.png` non-blank pixel checks; no real device run exists.
 
 Needs a real phone:
 

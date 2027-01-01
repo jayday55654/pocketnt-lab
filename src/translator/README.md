@@ -376,8 +376,9 @@ release); adding the page-size flags gives five `PT_LOAD` entries at `0x4000`
 with valid offset/vaddr congruence. The `bundle` job downloads that artifact,
 verifies every `PT_LOAD` is `0x4000`, installs it into the extracted audit tree
 as `lib/wine/aarch64-unix/wine-preloader`, then runs the full 35-ELF audit and
-ships it as `bundle/wine-preloader-16k` (so the patched-tree gate is expected
-to report 35/35; the main CI does not run this manual workflow).
+ships it as `bundle/wine-preloader-16k` (the patched-tree gate reported
+35/35 in manual run `53092395251`; the main CI does not run this manual
+workflow).
 `scripts/run-m3-device-smoke.sh` verifies and installs
 `bundle/wine-preloader-16k` before pushing. No Wine binary is committed here.
 

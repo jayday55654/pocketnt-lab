@@ -193,9 +193,10 @@ on-screen Vulkan triangle on a real GPU, the JSON device report from a phone
 (`scripts/pull-device-report.sh`), device UI readability, and long-run
 stability. Milestones 3 to 5 runtime features are not in this build. The M3
 app-private bootstrap module, the non-executing launch contract, the
-`wine-preloader` 16 KB rebuild workflow (35/35 patched-tree target) and
-replacement/bypass, and the app UI screens are host/CI-tested (the UI layout
-changes still need review on emulator screenshots/device). The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
+`wine-preloader` 16 KB rebuild workflow (manual run `53092395251` audited
+35/35) and replacement/bypass, and the app UI screens are host/CI-tested with
+emulator screenshot checks on both 4 KB and 16 KB images (still need a real
+device check). The manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` for live
 network status and future multiplayer; no online code runs yet.
 `config/upstreams.json` has an advisory-only entry for `everettjf/PocketNT`
 (GPL-3.0, feature-parity reference only - do not copy code).
