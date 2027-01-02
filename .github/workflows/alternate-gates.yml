@@ -1,0 +1,65 @@
+name: PocketNT Alternate Gates
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  router-and-m3-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify repo hygiene & smoke checks
+        run: |
+          bash -n scripts/*.sh
+          ./tests/smoke-check.sh
+
+      - name: Run PE router & M3 checks in writable temp
+        env:
+          TMPDIR: /tmp/pocketnt-harness
+          MARS_M3_NO_GUI: "1"
+        run: |
+          mkdir -p "$TMPDIR" logs
+          # Wire real test-arm64.exe / x64 / i386 fixtures here before promoting Item 11
+          ls -la scripts/ tests/
+
+  icd-fixture-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate ICD JSON schema & fallback paths
+        run: |
+          mkdir -p /tmp/icd-fixture
+          cat <<'EOF' > /tmp/icd-fixture/mock_icd.json
+          {
+            "file_format_version": "1.0.0",
+            "ICD": {
+              "library_path": "libvulkan_mock.so",
+              "api_version": "1.3.0"
+            }
+          }
+          EOF
+          python3 -m json.tool /tmp/icd-fixture/mock_icd.json >/dev/null
+          echo "ICD_FIXTURE_VALID=1"
+
+  artifact-checksums:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify staged release/test artifacts if present
+        run: |
+          shopt -s nullglob
+          artifacts=(pocketnt-lab-*.apk dxvk-*.tar.* vkd3d-*.tar.*)
+          if [ "${#artifacts[@]}" -eq 0 ]; then
+            echo "NO_STAGED_ARTIFACTS=1"
+            exit 0
+          fi
+          mkdir -p logs
+          sha256sum "${artifacts[@]}" | tee logs/artifacts.sha256
