@@ -82,12 +82,14 @@ if(ANDROID)
   add_library(pocketnt_m3_bootstrap SHARED
     src/m3-bootstrap/m3_bootstrap.cpp
     src/m3-bootstrap/m3_wcp.cpp
-    src/m3-bootstrap/m3_launch.cpp)
+    src/m3-bootstrap/m3_launch.cpp
+    src/m3-bootstrap/wow64_config.cpp)
 else()
   add_library(pocketnt_m3_bootstrap STATIC
     src/m3-bootstrap/m3_bootstrap.cpp
     src/m3-bootstrap/m3_wcp.cpp
-    src/m3-bootstrap/m3_launch.cpp)
+    src/m3-bootstrap/m3_launch.cpp
+    src/m3-bootstrap/wow64_config.cpp)
 endif()
 target_include_directories(pocketnt_m3_bootstrap PUBLIC src/m3-bootstrap)
 target_link_libraries(pocketnt_m3_bootstrap PRIVATE pocketnt_path_gate libzstd_static)
@@ -244,6 +246,10 @@ else()
   add_executable(pocketnt_gfx_runtime_check tests/host_gfx_runtime_check.cpp)
   target_link_libraries(pocketnt_gfx_runtime_check PRIVATE pocketnt_m4)
   add_test(NAME gfx_runtime_check COMMAND pocketnt_gfx_runtime_check)
+  add_executable(pocketnt_wow64_config_check tests/host_wow64_config_check.cpp)
+  target_link_libraries(pocketnt_wow64_config_check PRIVATE
+    pocketnt_m3_bootstrap pocketnt_path_gate libzstd_static)
+  add_test(NAME wow64_config_check COMMAND pocketnt_wow64_config_check)
   add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
   add_test(NAME runtime_manifest_check
     COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})
