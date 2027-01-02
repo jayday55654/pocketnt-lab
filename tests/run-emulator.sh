@@ -938,18 +938,42 @@ run_shell_multitasking_smoke() {
     dump_ui_diag "$label browser maximize rect"
     return 1
   fi
-  sleep 2
+  # WebView overlay can still be settling after maximize on slower/16 KB
+  # emulators; wait for it, then retry the restore tap with a bounded budget,
+  # detecting success by a real geometry change (not a logcat marker that can
+  # be evicted from a small buffer).
+  sleep 3
   browser_max_rect="$(rect_line browser)"
-  if ! tap_window_control_for_state browser restored max "$d"; then
+  parse_rect "$browser_max_rect"
+  browser_max_w=$RW
+  browser_max_h=$RH
+  restore_ok=0
+  for restore_attempt in 1 2 3 4 5 6; do
+    rect="$(rect_line browser)"
+    parse_rect "$rect"
+    rx=$RX; ry=$RY; rw=$RW; rh=$RH
+    if [ "$rw" -le 0 ] || [ "$rh" -le 0 ]; then
+      sleep 1
+      continue
+    fi
+    mx=$((rx + rw - $(px_dp 46 "$d")))
+    my=$((ry + $(px_dp 15 "$d")))
+    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+    for _ in $(seq 1 8); do
+      cur="$(rect_line browser)"
+      parse_rect "$cur"
+      if [ "$RW" -gt 0 ] && { [ "$RW" -ne "$browser_max_w" ] || [ "$RH" -ne "$browser_max_h" ]; }; then
+        restore_ok=1
+        break 2
+      fi
+      sleep 1
+    done
+    sleep 2
+  done
+  if [ "$restore_ok" -ne 1 ]; then
     ui_log "FAIL: $label: Browser restore from maximize did not fire"
-    ui_log "info: $label: last Browser rect='$TAP_LAST_RECT' tap=$TAP_LAST_X,$TAP_LAST_Y"
+    ui_log "info: $label: last Browser rect='$(rect_line browser)' tap=${mx:-0},${my:-0}"
     dump_ui_diag "$label browser restore"
-    return 1
-  fi
-  if ! wait_for_window_rect_change browser "$browser_max_rect" 10 >/dev/null; then
-    ui_log "FAIL: $label: Browser restored rect did not update"
-    ui_log "info: $label: last Browser rect='$(rect_line browser)'"
-    dump_ui_diag "$label browser restore rect"
     return 1
   fi
   sleep 2
@@ -1224,6 +1248,7 @@ adb shell input keyevent 82 || true
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put secure immersive_mode_confirmations confirmed || true
 adb logcat -c || true
+adb logcat -G 32M >/dev/null 2>&1 || true
 wait_for_android_services 120
 start_rc=0
 adb shell am start -W -n com.pocketnt.lab/.PocketntActivity --es mode smoke || start_rc=$?
