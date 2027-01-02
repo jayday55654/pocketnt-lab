@@ -52,6 +52,7 @@ UI_TRIANGLE_RAW="${UI_TRIANGLE_RAW:-build/apk-emu/ui-triangle.raw}"
 UI_AFTER_EXIT_PNG="${UI_AFTER_EXIT_PNG:-build/apk-emu/ui-after-exit.png}"
 UI_SETTLE="${UI_SETTLE:-2}"
 ALIVE_WAIT="${ALIVE_WAIT:-10}"
+UI_STATE_TIMEOUT="${UI_STATE_TIMEOUT:-45}"
 : > "$VK_PROBE_LOG"
 : > "$NEG_LOG"
 : > "$DIAG_LOG"
@@ -566,6 +567,98 @@ parse_rect() {
   fi
 }
 
+window_state_line() {
+  local id="$1" state="$2"
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -E "shell: window state id=$id $state" | tail -n 1 || true
+}
+
+window_state_count() {
+  local id="$1" state="$2"
+  adb logcat -d -s PocketNT:I 2>/dev/null |
+    grep -cE "shell: window state id=$id $state" || true
+}
+
+wait_for_window_state_after() {
+  local id="$1" state="$2" baseline="$3" timeout="${4:-8}" line="" count=0
+  for _ in $(seq 1 "$timeout"); do
+    line="$(window_state_line "$id" "$state")"
+    count="$(window_state_count "$id" "$state")"
+    if [ -n "$line" ] && [ "$count" -gt "$baseline" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+wait_for_window_rect_change() {
+  local id="$1" before="$2" timeout="${3:-10}" line=""
+  for _ in $(seq 1 "$timeout"); do
+    line="$(rect_line "$id")"
+    if [ -n "$line" ] && [ "$line" != "$before" ]; then
+      printf '%s\n' "$line"
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# Tap a window title-bar control and wait, with a bounded total timeout, for
+# the requested state transition. Each attempt re-reads the current window
+# rect so a stale geometry snapshot or a slow emulator frame cannot make the
+# test fail on a single timing point. Result details stay in TAP_LAST_*.
+tap_window_control_for_state() {
+  local id="$1" state="$2" control="$3" d="$4" timeout="${5:-$UI_STATE_TIMEOUT}"
+  local start now elapsed remaining rect rx ry rw rh tx ty baseline
+  local wait_seconds attempt=0 last_rect="" last_tx=0 last_ty=0
+  start=$SECONDS
+  while :; do
+    now=$SECONDS
+    elapsed=$((now - start))
+    remaining=$((timeout - elapsed))
+    if [ "$attempt" -gt 0 ] && [ "$remaining" -le 0 ]; then
+      break
+    fi
+    attempt=$((attempt + 1))
+    rect="$(rect_line "$id")"
+    parse_rect "$rect"
+    rx=$RX; ry=$RY; rw=$RW; rh=$RH
+    if [ "$rw" -le 0 ] || [ "$rh" -le 0 ]; then
+      sleep 1
+      continue
+    fi
+    case "$control" in
+      max) tx=$((rx + rw - $(px_dp 46 "$d"))) ;;
+      min) tx=$((rx + rw - $(px_dp 74 "$d"))) ;;
+      close) tx=$((rx + rw - $(px_dp 18 "$d"))) ;;
+      *) return 2 ;;
+    esac
+    ty=$((ry + $(px_dp 15 "$d")))
+    last_rect="$rect"
+    last_tx="$tx"
+    last_ty="$ty"
+    baseline="$(window_state_count "$id" "$state")"
+    adb shell input tap "$tx" "$ty" >/dev/null 2>&1 || true
+    wait_seconds=$((timeout - (SECONDS - start)))
+    [ "$wait_seconds" -gt 8 ] && wait_seconds=8
+    [ "$wait_seconds" -lt 1 ] && wait_seconds=1
+    if wait_for_window_state_after "$id" "$state" "$baseline" "$wait_seconds" >/dev/null; then
+      TAP_LAST_RECT="$rect"
+      TAP_LAST_X="$tx"
+      TAP_LAST_Y="$ty"
+      return 0
+    fi
+    sleep 1
+  done
+  TAP_LAST_RECT="${last_rect:-$(rect_line "$id")}"
+  TAP_LAST_X="$last_tx"
+  TAP_LAST_Y="$last_ty"
+  return 1
+}
+
 setup_launchlog_xy() {
   local rect="$1" d="$2" line bx by
   # v0.3.0-alpha Setup & Checks logs the real Launch Log button center as it
@@ -828,63 +921,41 @@ run_shell_multitasking_smoke() {
   ui_log "ok: $label in-app Browser opened inside com.pocketnt.lab with zero external intent"
 
   # Maximize, restore, then close the Browser window through its title bar.
-  # Wait for the new rect log before each tap and retry so slow emulators do
-  # not read a stale rect.
+  # Each transition uses a bounded retry loop that re-reads the current rect
+  # and waits for a new state log line. This absorbs slow WebView relayouts
+  # and stale geometry snapshots on busy emulators.
   sleep 1
-  max_ok=0
-  for attempt in 1 2 3; do
-    rect="$(rect_line browser)"
-    parse_rect "$rect"
-    rx=$RX; ry=$RY; rw=$RW; rh=$RH
-    mx=$((rx + rw - $(px_dp 46 "$d")))
-    my=$((ry + $(px_dp 15 "$d")))
-    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
-    if wait_for_pocketnt_log 'shell: window state id=browser maximized' 6 >/dev/null; then
-      max_ok=1; break
-    fi
-    sleep 1
-  done
-  if [ "$max_ok" -ne 1 ]; then
-    ui_log "FAIL: $label: Browser maximize did not fire at $mx,$my"
+  browser_rect_before="$(rect_line browser)"
+  if ! tap_window_control_for_state browser maximized max "$d"; then
+    ui_log "FAIL: $label: Browser maximize did not fire at $TAP_LAST_X,$TAP_LAST_Y"
+    ui_log "info: $label: last Browser rect='$TAP_LAST_RECT'"
+    dump_ui_diag "$label browser maximize"
+    return 1
+  fi
+  if ! wait_for_window_rect_change browser "$browser_rect_before" 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser maximized rect did not update"
+    ui_log "info: $label: last Browser rect='$(rect_line browser)'"
+    dump_ui_diag "$label browser maximize rect"
     return 1
   fi
   sleep 2
-  rest_ok=0
-  for attempt in 1 2 3; do
-    rect="$(rect_line browser)"
-    parse_rect "$rect"
-    rx=$RX; ry=$RY; rw=$RW; rh=$RH
-    mx=$((rx + rw - $(px_dp 46 "$d")))
-    my=$((ry + $(px_dp 15 "$d")))
-    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
-    if wait_for_pocketnt_log 'shell: window state id=browser restored' 8 >/dev/null; then
-      rest_ok=1; break
-    fi
-    sleep 1
-  done
-  if [ "$rest_ok" -ne 1 ]; then
+  browser_max_rect="$(rect_line browser)"
+  if ! tap_window_control_for_state browser restored max "$d"; then
     ui_log "FAIL: $label: Browser restore from maximize did not fire"
-    ui_log "info: $label: last Browser rect='$rect' tap=$mx,$my"
+    ui_log "info: $label: last Browser rect='$TAP_LAST_RECT' tap=$TAP_LAST_X,$TAP_LAST_Y"
     dump_ui_diag "$label browser restore"
     return 1
   fi
+  if ! wait_for_window_rect_change browser "$browser_max_rect" 10 >/dev/null; then
+    ui_log "FAIL: $label: Browser restored rect did not update"
+    ui_log "info: $label: last Browser rect='$(rect_line browser)'"
+    dump_ui_diag "$label browser restore rect"
+    return 1
+  fi
   sleep 2
-  close_ok=0
-  for attempt in 1 2 3; do
-    rect="$(rect_line browser)"
-    parse_rect "$rect"
-    rx=$RX; ry=$RY; rw=$RW; rh=$RH
-    cx=$((rx + rw - $(px_dp 18 "$d")))
-    cy=$((ry + $(px_dp 15 "$d")))
-    adb shell input tap "$cx" "$cy" >/dev/null 2>&1 || true
-    if wait_for_pocketnt_log 'shell: window state id=browser closed' 8 >/dev/null; then
-      close_ok=1; break
-    fi
-    sleep 1
-  done
-  if [ "$close_ok" -ne 1 ]; then
+  if ! tap_window_control_for_state browser closed close "$d" 20; then
     ui_log "FAIL: $label: Browser close button did not close the window"
-    ui_log "info: $label: last Browser rect='$rect' tap=$cx,$cy"
+    ui_log "info: $label: last Browser rect='$TAP_LAST_RECT' tap=$TAP_LAST_X,$TAP_LAST_Y"
     dump_ui_diag "$label browser close"
     return 1
   fi
