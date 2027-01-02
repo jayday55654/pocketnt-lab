@@ -8,6 +8,9 @@
 
 #include <android/native_window.h>
 #include <dlfcn.h>
+#ifndef VK_USE_PLATFORM_ANDROID_KHR
+#define VK_USE_PLATFORM_ANDROID_KHR 1
+#endif
 #include <vulkan/vulkan.h>
 
 #include <cstdio>
