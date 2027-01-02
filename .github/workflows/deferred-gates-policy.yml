@@ -1,0 +1,8 @@
+name: Deferred Gates Policy Check
+on: [pull_request, workflow_dispatch]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test -f docs/ci-closeout-note.md && test -f docs/waivers/deferred-gates-template.md && test -x scripts/pocketnt-update.sh && grep -q "1,4,5,10,11" scripts/pocketnt-update.sh
