@@ -81,7 +81,8 @@
       "size_bytes": 18671440,
       "sha256": "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No DXVK binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No DXVK binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/doitsujin/dxvk/releases/tag/v3.2.1"
     },
     {
       "id": "vkd3d-proton",
@@ -92,7 +93,8 @@
       "size_bytes": 5739576,
       "sha256": "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No VKD3D-Proton binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No VKD3D-Proton binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2"
     },
     {
       "id": "sdl3",
@@ -103,7 +105,8 @@
       "size_bytes": 1122074,
       "sha256": "a3daabbd35969c97dc2c684024bf0e21eb1f8692ac59f7032d48607d8b9cb0b",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No SDL3 binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No SDL3 binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22"
     }
   ]
 }

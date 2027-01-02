@@ -77,33 +77,36 @@
       "name": "DXVK v3.2.1",
       "role": "M4 D3D9/D3D10/D3D11 to Vulkan translation (host-tested helpers only)",
       "tag": "v3.2.1",
-      "url": "https://github.com/doitsujin/dxvk/releases/tag/v3.2.1",
-      "size_bytes": 0,
-      "sha256": "",
+      "url": "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz",
+      "size_bytes": 18671440,
+      "sha256": "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No DXVK binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No DXVK binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/doitsujin/dxvk/releases/tag/v3.2.1"
     },
     {
       "id": "vkd3d-proton",
       "name": "VKD3D-Proton v3.2",
       "role": "M4 D3D12 to Vulkan translation (not integrated)",
       "tag": "v3.2",
-      "url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2",
-      "size_bytes": 0,
-      "sha256": "",
+      "url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst",
+      "size_bytes": 5739576,
+      "sha256": "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No VKD3D-Proton binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No VKD3D-Proton binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2"
     },
     {
       "id": "sdl3",
       "name": "SDL3 release-3.4.22",
       "role": "M5 controller, hotplug, IME and audio tracking (not integrated)",
       "tag": "release-3.4.22",
-      "url": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22",
-      "size_bytes": 0,
-      "sha256": "",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22-win32-arm64.zip",
+      "size_bytes": 1122074,
+      "sha256": "a3daabbd35969c97dc2c684024bf0e21eb1f8692ac59f7032d48607d8b9cb0b",
       "status": "tracked_not_downloaded",
-      "note": "Advisory only. No SDL3 binary is bundled, downloaded or integrated yet."
+      "note": "Advisory only. No SDL3 binary is bundled, downloaded or integrated yet.",
+      "release_url": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22"
     }
   ]
 }
