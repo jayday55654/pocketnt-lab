@@ -499,6 +499,17 @@ atomically updates items 1, 5, or 11 in
 the auto-staged checklist change; other dirty files still fail the hygiene
 check.
 
+`scripts/mars-finish.sh` runs the S22 finish sequence in one report
+(`logs/mars-finish-<timestamp>.log`): repo parity and file presence audit,
+v0.3.2-alpha APK SHA-256 check, page size and Vulkan ICD probe, the
+`scripts/m3-termux-run.sh` run, the PE router ARM64 check
+(`MARS_TEST_ARM64_EXE`), and an atomic checklist update. Items 1, 5, and 11
+set `checked: true` only when their gates pass; item 12 only gets a subline
+note when the APK checksum matches. The M3 gate reads the markers from the
+runner's `hello_x64.log` and `hello_i386.log` files. Set `POCKETNT_APK_PATH`,
+`POCKETNT_LOG_DIR`, and `POCKETNT_CHECKLIST_FILE` to override the defaults.
+The script never commits or stages changes.
+
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
 git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
