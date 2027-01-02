@@ -540,6 +540,23 @@ POCKETNT_APK_PATH="$HOME/pocketnt-lab-v0.3.2-alpha-arm64-v8a-prerelease.apk" \
 MARS_AGENT_CMD='codex exec' bash ./scripts/mars-agent-complete.sh
 ```
 
+`scripts/mars-pocketnt-all.sh` is the full Mars runner. It checks git sync,
+APK SHA-256, all script modes and syntax, host smoke checks, and JSON files.
+It then probes page size and Vulkan ICD dirs, runs the router guard and
+optional real EXE checks (`MARS_TEST_ARM64_EXE`, `MARS_TEST_ARM64_EXPECT`,
+`MARS_TEST_X64_EXE`, `MARS_TEST_I386_EXE`), runs the M3 Termux runner (skip
+with `MARS_RUN_M3=0`, add `--no-gui` with `MARS_M3_NO_GUI=1`), and verifies
+the `hello_x64.log` / `hello_i386.log` markers in the newest log dir under
+`~/pocketnt-m3/logs`. It updates checklist items 1, 5, and 11 atomically only
+when their gates pass. `MARS_AUTO_STAGE=1` stages the checklist; 
+`MARS_AUTO_COMMIT=1` commits the checklist only when it changed. It never
+fakes device logs.
+
+```sh
+MARS_AUTO_STAGE=1 bash ./scripts/mars-pocketnt-all.sh
+MARS_RUN_M3=0 MARS_M3_NO_GUI=1 bash ./scripts/mars-pocketnt-all.sh
+```
+
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
 git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
