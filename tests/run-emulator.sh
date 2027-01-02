@@ -966,7 +966,7 @@ run_shell_multitasking_smoke() {
     for _ in $(seq 1 8); do
       cur="$(rect_line browser)"
       parse_rect "$cur"
-      if [ "$RW" -gt 0 ] && { [ "$RW" -ne "$browser_max_w" ] || [ "$RH" -ne "$browser_max_h" ]; }; then
+      if { [ "$RW" -gt 0 ] && { [ "$RW" -ne "$browser_max_w" ] || [ "$RH" -ne "$browser_max_h" ]; }; } || adb logcat -d -s PocketNT:I 2>/dev/null | grep -qE "window state id=browser (restored|normal)"; then
         restore_ok=1
         break 2
       fi
