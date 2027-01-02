@@ -500,15 +500,29 @@ the auto-staged checklist change; other dirty files still fail the hygiene
 check.
 
 `scripts/mars-finish.sh` runs the S22 finish sequence in one report
-(`logs/mars-finish-<timestamp>.log`): repo parity and file presence audit,
-v0.3.2-alpha APK SHA-256 check, page size and Vulkan ICD probe, the
-`scripts/m3-termux-run.sh` run, the PE router ARM64 check
-(`MARS_TEST_ARM64_EXE`), and an atomic checklist update. Items 1, 5, and 11
-set `checked: true` only when their gates pass; item 12 only gets a subline
-note when the APK checksum matches. The M3 gate reads the markers from the
-runner's `hello_x64.log` and `hello_i386.log` files. Set `POCKETNT_APK_PATH`,
-`POCKETNT_LOG_DIR`, and `POCKETNT_CHECKLIST_FILE` to override the defaults.
-The script never commits or stages changes.
+(`logs/mars-finish-<timestamp>.log`) with six sections: (1) repo parity,
+hygiene audit (a leftover `fix-hidden-failures.sh` fails the run, HEAD and
+dirty-tree changes are reported) and the v0.3.2-alpha APK SHA-256 check;
+(2) script modes, syntax, JSON and repo smoke checks (host checks; a missing
+host tool such as `cmake` prints `FAILED` and does not stop the device gates);
+(3) page size and Vulkan ICD probe; (4) the PE router guard (exit 1 with no
+exe), real ARM64/x64/i386 test EXE checks (`MARS_TEST_ARM64_EXE`,
+`MARS_TEST_X64_EXE`, `MARS_TEST_I386_EXE`), and the `scripts/m3-termux-run.sh`
+run; (5) gate evaluation; and (6) an atomic checklist update. Items 1, 5, and
+11 set `checked: true` only when their gates pass in that run: item 1 needs
+`PAGESIZE=16384` and a readable non-empty ICD JSON; item 5 needs an ICD JSON,
+`VK_ICD_FILENAMES`/`VK_DRIVER_FILES` files that exist and are non-empty, and
+the M3 proof; item 11 needs router guard exit 1, a real ARM64 EXE that exits 0
+with `MARS_TEST_ARM64_EXPECT` in its stdout, and the M3 proof. The M3 proof
+needs runner exit 0 and `POCKETNT_M3_OK_X64` / `POCKETNT_M3_OK_I386` in the
+runner's own `hello_x64.log` / `hello_i386.log` files (found through its
+`Logs:` line); markers copied to stdout do not count. Item 12 is not changed
+by this script; the APK checksum is reported only (`APK_SHA_OK`). Overrides:
+`MARS_TEST_ARM64_EXE`, `MARS_TEST_X64_EXE`, `MARS_TEST_I386_EXE`,
+`MARS_TEST_ARM64_EXPECT`, `POCKETNT_ARM64_BIN`, `MARS_BOX64_BIN`,
+`MARS_WINE_BIN`, `MARS_VK_ICD_DIR`, `MARS_RUN_M3=0`, `POCKETNT_APK_PATH`,
+`POCKETNT_LOG_DIR`, and `POCKETNT_CHECKLIST_FILE`. The script never stages,
+commits, pushes or tags changes.
 
 `scripts/mars-agent-complete.sh` wraps the finish run: repo and script hygiene
 (`tests/ci-check.sh modes`, `bash -n scripts/mars-finish.sh`), the v0.3.2-alpha
