@@ -489,10 +489,15 @@ The schema fields are listed in [STATUS.md](STATUS.md#device-report-json).
 
 `scripts/mars-master.sh` runs the Mars readiness checks: git hygiene (`HEAD`
 matches `origin/main`, clean tree), page size and Vulkan ICD probe, PE router
-guard plus optional test EXEs, and the gate summary. `scripts/run-mars-master.sh`
-is a thin wrapper for the same script. Termux on a Galaxy S22 uses the Turnip
-ICD from `mesa-vulkan-icd-freedreno`; all listed packages are in the Termux
-main repo. The script never modifies or stages the readiness checklist.
+guard plus optional test EXEs, the gate summary, and the checklist update.
+`scripts/run-mars-master.sh` is a thin wrapper for the same script. Termux on a
+Galaxy S22 uses the Turnip ICD from `mesa-vulkan-icd-freedreno`; all listed
+packages are in the Termux main repo. When a device gate passes, the script
+atomically updates items 1, 5, or 11 in
+`docs/pocketnt-game-readiness-checklist.json` and stages only that file
+(`MARS_AUTO_STAGE=0` disables the stage step). It never commits. A rerun allows
+the auto-staged checklist change; other dirty files still fail the hygiene
+check.
 
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
@@ -523,6 +528,9 @@ Expected gates on the S22 (4 KB page kernel): `item5_icd_env=1` when the
 freedreno JSON exists; `item1_16kb_icd=0` on 4 KB pages (it needs `PAGESIZE`
 16384 and a readable ICD JSON); `item11_real_arm64=0` until a real ARM64
 runner runs a real test EXE with exit 0 and prints `MARS_TEST_ARM64_EXPECT`.
+A passing gate sets `checked: true` for that item only and appends the report
+path to its `sublines`. If no gate passes, the checklist is unchanged and the
+log prints `CHECKLIST_SKIPPED`.
 For the small test stubs, `ARM64_EXE EXIT=2` means `POCKETNT_ARM64_BIN` is
 missing and `X64_EXE EXIT=3` means box64/wine is missing; neither is a pass
 claim. `MARS_TEST_ARM64_EXPECT` is unset by default and the stub run stays 0.

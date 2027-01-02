@@ -13,7 +13,7 @@
     { "id": "8", "label": "Add case-insensitive filesystem mapping & registry stubs", "category": "CPU & Kernel", "checked": false },
     { "id": "9", "label": "Route XAudio2 to AAudio and XInput to Android Gamepad APIs", "category": "CPU & Kernel", "checked": false },
     { "id": "10", "label": "Validate with console, x86 installer, D3D11, and XInput test apps", "category": "Testing", "checked": false },
-    { "id": "11", "label": "Dual-engine PE router with Termux/DroidDesk auto-detection", "sublines": ["Committed at 14af742; stub-verified, real binary test pending"], "category": "CPU & Kernel", "checked": false },
+    { "id": "11", "label": "Dual-engine PE router with Termux/DroidDesk auto-detection", "sublines": ["Stub-verified for ARM64/ARM64EC/ARM64X/x64/x86 and Termux/DroidDesk paths; real binary test pending"], "category": "CPU & Kernel", "checked": false },
     { "id": "12", "label": "Fix failure-hiding audit issues (smoke-check, run-emulator, m3 smoke, --help)", "sublines": ["Syntax & local smoke checks passed; device smoke test pending"], "category": "Testing", "checked": false }
   ]
 }
