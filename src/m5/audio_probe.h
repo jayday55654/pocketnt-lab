@@ -28,6 +28,14 @@ typedef struct PocketntAudioProbe {
   int underruns;      /* underrun events seen by a readiness stub session */
   char backend[24]; /* oboe-aaudio, oboe-opensles, sdl3, or none */
   char summary[192];
+  /* Item 9 wiring: AAudio stream request mapped from the default XAudio2
+   * mastering format through the xaudio2_aaudio layer. */
+  int aaudio_request_valid;
+  int aaudio_encoding;
+  int aaudio_channel_mask;
+  int aaudio_performance_mode;
+  int aaudio_frames_per_burst;
+  int aaudio_buffer_frames;
 } PocketntAudioProbe;
 
 /* Isolated init/teardown readiness stub for the planned Oboe/SDL3 path.

@@ -3,11 +3,13 @@
 #include "gpu_compat.h"
 #include "m3_launch.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 using pocketnt::m5::LaunchSession;
@@ -97,6 +99,18 @@ void stage_runtime(const std::string& data) {
 
 void stage_prefix(const std::string& data) {
   write_file(data + "/m3/prefix/m3-box64-wow64.reg", kValidReg);
+}
+
+std::string pe_with_machine(uint16_t machine) {
+  std::string pe(128, '\0');
+  pe[0] = 'M';
+  pe[1] = 'Z';
+  pe[0x3c] = 0x40;
+  pe[0x40] = 'P';
+  pe[0x41] = 'E';
+  pe[0x44] = static_cast<char>(machine & 0xff);
+  pe[0x45] = static_cast<char>((machine >> 8) & 0xff);
+  return pe;
 }
 
 }  // namespace
@@ -417,6 +431,137 @@ int main() {
             s.dxvk_hook == 0 && s.vkd3d_hook == 0 &&
             s.env_winedlloverrides[0] == '\0',
         "Safe Mode keeps ICD discovery but disables DXVK/VKD3D hooks");
+
+  // Item 6/7/8/9 wiring inside launch_session (prepare-only, no fork).
+  LaunchSessionConfig exe_cfg = cfg;
+  exe_cfg.exe_path = exe.c_str();
+  rc = pocketnt::m5::session_prepare(exe_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK &&
+            s.registry_stub_ok == 1 && s.page_map_ok == 1 &&
+            s.page_map_host_page_bytes == 16384 &&
+            s.page_map_guest_pages == 4356 &&
+            s.page_map_host_pages == 1089 &&
+            s.page_map_subpage_conflicts == 0,
+        "session wires registry stub and 16 KB/4 KB page map plan");
+  {
+    std::ifstream reg_in(data + "/m3/prefix/registry-stub.json");
+    std::string reg_text((std::istreambuf_iterator<char>(reg_in)),
+                         std::istreambuf_iterator<char>());
+    check(reg_text.find("box64ec.dll") != std::string::npos &&
+              reg_text.find("wowbox64.dll") != std::string::npos,
+          "session exports the registry stub JSON snapshot");
+  }
+  check(s.aaudio_request_valid == 1 && s.aaudio_encoding == 2 &&
+            s.aaudio_channel_mask == 3 && s.aaudio_buffer_frames == 192 &&
+            s.aaudio_frames_per_burst == 192 &&
+            (s.aaudio_performance_mode == 10 ||
+             s.aaudio_performance_mode == 12),
+        "session audio uses the XAudio2->AAudio mapped request");
+  check(s.wow64_is_32bit_x86 == 0 && s.wow64_target_class == 1 &&
+            s.wow64_ready == 0 &&
+            std::strcmp(s.wow64_amd64_translator, "box64ec.dll") == 0 &&
+            contains(s.wow64_status, "missing amd64 translator DLL"),
+        "x64 target without box64ec.dll reports missing translator");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  LaunchSessionConfig page4 = exe_cfg;
+  page4.host_page_bytes = 4096;
+  rc = pocketnt::m5::session_prepare(page4, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.page_map_ok == 1 &&
+            s.page_map_host_page_bytes == 4096 &&
+            s.page_map_guest_pages == 4353 &&
+            s.page_map_host_pages == 4353 &&
+            s.page_map_subpage_conflicts == 0,
+        "4 KB host maps each guest page one-to-one");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  // Stage translator DLLs in the runtime and test PE-machine routing.
+  std::string win_arch = data + "/m3/runtime/lib/wine/aarch64-windows";
+  write_file(win_arch + "/box64ec.dll", "MZ");
+  write_file(win_arch + "/wowbox64.dll", "MZ");
+  std::string x64_exe = data + "/drive_c/modern64.exe";
+  write_file(x64_exe, pe_with_machine(0x8664));
+  std::string x86_exe = data + "/drive_c/legacy32.exe";
+  write_file(x86_exe, pe_with_machine(0x014C));
+
+  LaunchSessionConfig x64_cfg = exe_cfg;
+  x64_cfg.exe_path = x64_exe.c_str();
+  rc = pocketnt::m5::session_prepare(x64_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.wow64_ready == 1 &&
+            s.wow64_is_32bit_x86 == 0 && s.wow64_target_class == 1 &&
+            std::strcmp(s.wow64_amd64_translator, "box64ec.dll") == 0 &&
+            std::strcmp(s.wow64_x86_translator, "wowbox64.dll") == 0 &&
+            s.env_hodll[0] == '\0',
+        "x64 PE target uses box64ec.dll amd64 translator");
+  check(!contains(s.status, "WOW64"), "x64 ready status has no WOW64 block");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  LaunchSessionConfig x86_cfg = x64_cfg;
+  x86_cfg.exe_path = x86_exe.c_str();
+  x86_cfg.allow_spawn = 1;
+  x86_cfg.is_arm64 = 1;
+  x86_cfg.cpu_gate_ok = 1;
+  rc = pocketnt::m5::session_prepare(x86_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.wow64_ready == 1 &&
+            s.wow64_is_32bit_x86 == 1 && s.wow64_target_class == 2 &&
+            s.spawn_ready == 1 && s.env_hodll[0] == '\0',
+        "i386 PE target with wowbox64.dll is spawn-ready without HODLL");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  LaunchSessionConfig x86_fb = x86_cfg;
+  x86_fb.wow64_i386_fallback = 1;
+  rc = pocketnt::m5::session_prepare(x86_fb, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK &&
+            std::strcmp(s.env_hodll, "wowbox64.dll") == 0 &&
+            !contains(s.env_hodll, "HODLL64"),
+        "explicit i386 fallback sets HODLL only for i386 targets");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  fs::remove(win_arch + "/wowbox64.dll");
+  rc = pocketnt::m5::session_prepare(x86_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.wow64_ready == 0 &&
+            s.spawn_ready == 0 &&
+            contains(s.status, "WOW64 X86 TRANSLATOR MISSING"),
+        "i386 target without wowbox64.dll is blocked in prepare");
+  rc = pocketnt::m5::session_launch(x86_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.spawned == 0 &&
+            s.spawn_ready == 0 &&
+            contains(s.status, "LAUNCH BLOCKED - WOW64 32-BIT TRANSLATOR MISSING"),
+        "session_launch blocks a 32-bit target when x86 translator is missing");
+  write_file(win_arch + "/wowbox64.dll", "MZ");
+
+  // Case-insensitive exe resolution inside the app-private data dir.
+  std::string case_real = data + "/drive_c/CaseGame.exe";
+  write_file(case_real, "MZ");
+  std::string case_wrong = data + "/drive_c/CASEGAME.exe";
+  LaunchSessionConfig case_cfg = cfg;
+  case_cfg.exe_path = case_wrong.c_str();
+  rc = pocketnt::m5::session_prepare(case_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK &&
+            std::string(s.exe_path) == case_real,
+        "wrong-case exe path resolves to the on-disk file");
+  pocketnt::m5::session_audio_teardown(&s);
+
+  // XInput state routed through Android key events into WinGI.
+  rc = pocketnt::m5::session_prepare(exe_cfg, &s);
+  pocketnt::input::XInputGamepad xi{};
+  xi.buttons = pocketnt::input::kXiA | pocketnt::input::kXiDpadUp;
+  xi.left_trigger = 128;
+  xi.thumb_ly = 16384;
+  pocketnt::m5::session_record_xinput_state(&s, xi);
+  check(s.xinput_events == 2 &&
+            (s.gamepad_buttons & pocketnt::input::kWinGiA) != 0 &&
+            (s.gamepad_buttons & pocketnt::input::kWinGiDpadUp) != 0 &&
+            std::fabs(s.win_gi.left_trigger - 128.0f / 255.0f) < 1e-4 &&
+            std::fabs(s.win_gi.left_y + 0.5f) < 1e-4,
+        "xinput state routes through android events into WinGI");
+  pocketnt::input::XInputGamepad xi_up{};
+  pocketnt::m5::session_record_xinput_state(&s, xi_up);
+  check(s.xinput_events == 4 &&
+            (s.gamepad_buttons & pocketnt::input::kWinGiA) == 0 &&
+            (s.gamepad_buttons & pocketnt::input::kWinGiDpadUp) == 0,
+        "xinput release events clear WinGI buttons");
+  pocketnt::m5::session_record_xinput_state(nullptr, xi);  // must not crash
 
   pocketnt::m5::session_audio_teardown(&s);
   std::error_code ec;

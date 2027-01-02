@@ -3,6 +3,7 @@
 
 #include "audio_probe.h"
 #include "input_layer.h"
+#include "xinput_android.h"
 
 /* Runtime launch session wiring for the Home/Desktop "Launch .exe" flow.
  *
@@ -60,6 +61,7 @@ struct LaunchSessionConfig {
   uint64_t total_ram_mb = 0;
   uint64_t available_ram_mb = 0;
   const char* vk_icd_dir = nullptr; /* optional Vulkan ICD search dir override */
+  int wow64_i386_fallback = 0; /* 1 = allow HODLL fallback for i386 targets */
 };
 
 struct LaunchSession {
@@ -113,6 +115,13 @@ struct LaunchSession {
   int audio_underruns = 0;
   int audio_teardown_ok = 0;
   char audio_backend[24] = {};
+  /* Item 9: XAudio2 -> AAudio stream request mapped in prepare_audio. */
+  int aaudio_request_valid = 0;
+  int aaudio_encoding = 0;
+  int aaudio_channel_mask = 0;
+  int aaudio_performance_mode = 0;
+  int aaudio_frames_per_burst = 0;
+  int aaudio_buffer_frames = 0;
 
   /* Network readiness (loopback TCP/UDP + DNS/dual-stack state). */
   int net_ready = 0;
@@ -132,6 +141,27 @@ struct LaunchSession {
   pocketnt::input::WinGiGamepadReading win_gi{};
   pocketnt::input::TrackpadState trackpad{};
   pocketnt::input::TrackpadEvent last_trackpad{};
+  pocketnt::input::XInputGamepad xinput_state{};
+  int xinput_events = 0;
+
+  /* Item 6: WOW64 translator plan for the target .exe. */
+  int wow64_ready = 0;
+  int wow64_is_32bit_x86 = 0;
+  int wow64_target_class = 0;
+  char wow64_status[128] = {};
+  char wow64_amd64_translator[32] = {};
+  char wow64_x86_translator[32] = {};
+  char env_hodll[32] = {};
+
+  /* Item 8: Wow64 registry values verified through RegistryStub. */
+  int registry_stub_ok = 0;
+
+  /* Item 7: page map plan for image/heap/stack on the host page size. */
+  int page_map_ok = 0;
+  int page_map_host_page_bytes = 0;
+  unsigned long long page_map_guest_pages = 0;
+  unsigned long long page_map_host_pages = 0;
+  unsigned long long page_map_subpage_conflicts = 0;
 
   /* App-private paths and prepared environment. */
   char data_dir[POCKETNT_SESSION_PATH_MAX] = {};
@@ -180,6 +210,11 @@ int session_audio_teardown(LaunchSession* out);
  * Windows.Gaming.Input-style pass-through. */
 void session_record_gamepad_key(LaunchSession* out, int android_keycode,
                                 int down);
+
+/* Feeds an XInput gamepad state change through the XInput -> Android key
+ * event mapping and updates the canonical GamepadState / WinGI reading. */
+void session_record_xinput_state(LaunchSession* out,
+                                 const pocketnt::input::XInputGamepad& state);
 
 /* Feeds Android pointer events into trackpad mouse mode. `action` uses the
  * masked Android MotionEvent values: 0=DOWN, 1=UP, 2=MOVE, 3=CANCEL.

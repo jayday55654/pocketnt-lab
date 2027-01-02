@@ -56,4 +56,11 @@ int xinput_to_android_key_events(const XInputGamepad& prev,
  * -1.0..1.0 with Y inverted for screen coordinates, triggers 0.0..1.0). */
 GamepadState xinput_to_gamepad_state(const XInputGamepad& in);
 
+/* Routes an XInput state change through the Android gamepad key event path
+ * (xinput_to_android_key_events -> gamepad_apply_android_key) and merges the
+ * canonical stick/trigger values into state. Returns the number of Android
+ * key events applied, or -1 for a bad state pointer. */
+int xinput_route_state(GamepadState* state, const XInputGamepad& prev,
+                       const XInputGamepad& cur);
+
 }  // namespace pocketnt::input

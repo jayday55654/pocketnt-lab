@@ -566,6 +566,12 @@ void test_stage(const std::string& tmp) {
   check(read_bytes(report.reg_path, &data_bytes) &&
             std::string(data_bytes.begin(), data_bytes.end()) == kRegCustom,
         "stage: reg file copied");
+  check(read_bytes(data + "/m3/prefix/registry-stub.json", &data_bytes) &&
+            std::string(data_bytes.begin(), data_bytes.end())
+                    .find("box64ec.dll") != std::string::npos &&
+            std::string(data_bytes.begin(), data_bytes.end())
+                    .find("wowbox64.dll") != std::string::npos,
+        "stage: registry stub snapshot written with Wow64 defaults");
   struct stat st {};
   check(stat((runtime + "/bin/wineserver").c_str(), &st) == 0 &&
             (st.st_mode & 0111) != 0,

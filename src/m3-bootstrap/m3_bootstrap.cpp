@@ -1,5 +1,7 @@
 #include "m3_bootstrap.h"
 #include "path_gate.hpp"
+#include "registry_stub.h"
+#include "wow64_config.h"
 
 #include <cerrno>
 #include <climits>
@@ -572,6 +574,67 @@ bool validate_reg(const std::string& path, std::string* why) {
   return true;
 }
 
+/* Item 8 wiring: parse the strict Wow64 .reg file into the RegistryStub so the
+ * bootstrap checks the Wow64 defaults through the same case-insensitive
+ * registry store the Win32 compatibility path uses, and can export a JSON
+ * snapshot for diagnostics. */
+bool load_reg_into_stub(const std::string& path,
+                        pocketnt::win32compat::RegistryStub* stub,
+                        std::string* why) {
+  if (!stub) return false;
+  int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    *why = "cannot open reg file";
+    return false;
+  }
+  struct stat st {};
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+      static_cast<unsigned long long>(st.st_size) > kMaxRegBytes) {
+    close(fd);
+    *why = "unexpected reg file size";
+    return false;
+  }
+  std::string data(static_cast<size_t>(st.st_size), '\0');
+  size_t got = 0;
+  while (got < data.size()) {
+    ssize_t n = read(fd, &data[got], data.size() - got);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      *why = "read failed";
+      return false;
+    }
+    if (n == 0) break;
+    got += static_cast<size_t>(n);
+  }
+  close(fd);
+  if (got != data.size() || data.find('\0') != std::string::npos) {
+    *why = "invalid reg file contents";
+    return false;
+  }
+  std::string section;
+  size_t pos = 0;
+  while (pos <= data.size()) {
+    size_t nl = data.find('\n', pos);
+    if (nl == std::string::npos) nl = data.size();
+    std::string line = trim_ascii(data.substr(pos, nl - pos));
+    if (!line.empty()) {
+      if (line.front() == '[' && line.back() == ']') {
+        section = line.substr(1, line.size() - 2);
+      } else if (!section.empty() && line.size() >= 4 && line[0] == '@' &&
+                 line[1] == '=' && line[2] == '"' && line.back() == '"') {
+        if (!stub->set_value(section, "", line.substr(3, line.size() - 4))) {
+          *why = "unrecognized registry key: " + section;
+          return false;
+        }
+      }
+    }
+    if (nl == data.size()) break;
+    pos = nl + 1;
+  }
+  return true;
+}
+
 }  // namespace
 
 int pocketnt_m3_path_is_app_private(const char* root, const char* path) {
@@ -843,9 +906,45 @@ int pocketnt_m3_bootstrap_stage(const char* data_dir, const char* bundle_dir,
     return fail_stage(POCKETNT_M3_ERR_BAD_REG,
                       "m3-box64-wow64.reg rejected: " + why);
   }
+
+  /* Item 6 wiring: derive the WOW64 translator plan for this host page size
+   * from the validated Box64 ARM64EC/hybrid DLLs, then require the bundle
+   * registry defaults to match the translators the plan selected. */
+  const pocketnt::wow64::Wow64Config wcfg =
+      pocketnt::wow64::build_wow64_config(
+          pocketnt::wow64::kPeX64, pocketnt::wow64::kBackendBox64,
+          static_cast<int>(host_page_bytes), 1, 1, 0);
+  if (!wcfg.ready || wcfg.amd64_translator != "box64ec.dll" ||
+      wcfg.x86_translator != "wowbox64.dll") {
+    return fail_stage(POCKETNT_M3_ERR_BAD_BINARY,
+                      "wow64 config rejected: " + wcfg.status);
+  }
+
+  /* Item 8 wiring: validate the Wow64 registry defaults through RegistryStub
+   * and persist a JSON snapshot next to the staged prefix. */
+  pocketnt::win32compat::RegistryStub reg_stub;
+  if (!load_reg_into_stub(reg, &reg_stub, &why)) {
+    return fail_stage(POCKETNT_M3_ERR_BAD_REG,
+                      "m3-box64-wow64.reg rejected by registry stub: " + why);
+  }
+  std::string stub_amd64;
+  std::string stub_x86;
+  if (!reg_stub.get_value("HKLM\\Software\\Microsoft\\Wow64\\amd64", "",
+                          &stub_amd64) ||
+      !reg_stub.get_value("HKLM\\Software\\Microsoft\\Wow64\\x86", "",
+                          &stub_x86) ||
+      stub_amd64 != wcfg.amd64_translator ||
+      stub_x86 != wcfg.x86_translator) {
+    return fail_stage(POCKETNT_M3_ERR_BAD_REG,
+                      "reg file does not match WOW64 translator config");
+  }
   if (!mkdir_p(prefix_dir)) {
     return fail_stage(POCKETNT_M3_ERR_IO,
                       "cannot create app-private prefix directory");
+  }
+  if (!reg_stub.save_json(prefix_dir + "/registry-stub.json")) {
+    return fail_stage(POCKETNT_M3_ERR_IO,
+                      "cannot write registry stub snapshot");
   }
   if (!copy_file(reg, reg_tmp, 0644, kMaxRegBytes, nullptr, &why)) {
     return fail_stage(POCKETNT_M3_ERR_IO, "copy reg file failed: " + why);

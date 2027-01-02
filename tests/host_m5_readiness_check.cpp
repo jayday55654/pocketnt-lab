@@ -42,8 +42,17 @@ int main() {
         "aaudio selects the Oboe AAudio backend first");
   check(std::strstr(audio.summary, "AAUDIO PLATFORM PRESENT") != nullptr,
         "aaudio summary names the platform");
+  check(audio.aaudio_request_valid == 1 && audio.aaudio_encoding == 2 &&
+            audio.aaudio_channel_mask == 3 &&
+            audio.aaudio_performance_mode == 12 &&
+            audio.aaudio_frames_per_burst == 192 &&
+            audio.aaudio_buffer_frames == 192,
+        "aaudio probe fills XAudio2->AAudio low-latency request");
 
   pocketnt_audio_probe_eval(0, 1, 1, &audio);
+  check(audio.aaudio_request_valid == 1 &&
+            audio.aaudio_performance_mode == 10,
+        "non-AAudio probe uses the none performance mode");
   check(std::strcmp(audio.backend, "oboe-opensles") == 0,
         "OpenSL ES is the Oboe fallback before SDL3");
   check(audio.aaudio == 0 && audio.opensles == 1 && audio.sdl3 == 1,

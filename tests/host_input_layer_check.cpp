@@ -1,4 +1,5 @@
 #include "input_layer.h"
+#include "xinput_android.h"
 
 #include <cmath>
 #include <cstdio>
@@ -188,6 +189,28 @@ int main() {
   check(trackpad_touch_move(nullptr, 1, 0, 0, 0, 0, 0, &ev) == 0,
         "null move safe");
   check(trackpad_tick(nullptr, 0, &ev) == 0, "null tick safe");
+
+  // XInput -> Android key events -> canonical GamepadState routing.
+  GamepadState xg;
+  gamepad_reset(&xg);
+  XInputGamepad prev{};
+  XInputGamepad cur{};
+  cur.buttons = kXiA | kXiDpadUp;
+  cur.left_trigger = 128;
+  cur.thumb_ly = 16384;
+  check(xinput_route_state(&xg, prev, cur) == 2,
+        "xinput route emits two android key events");
+  check((xg.buttons & kButtonA) && (xg.buttons & kButtonDpadUp),
+        "xinput route applies android button events");
+  check(near(xg.left_trigger, 128.0f / 255.0f) && near(xg.left_y, -0.5f),
+        "xinput route merges canonical axes and triggers");
+  XInputGamepad released{};
+  check(xinput_route_state(&xg, cur, released) == 2,
+        "xinput route emits two android release events");
+  check((xg.buttons & kButtonA) == 0 && (xg.buttons & kButtonDpadUp) == 0,
+        "xinput route clears released buttons");
+  check(xinput_route_state(nullptr, prev, cur) == -1,
+        "xinput route rejects null state");
 
   std::printf("input_layer_check: %d checks, %d failures\n", checks,
               failures);

@@ -12,11 +12,16 @@
 #include <string>
 #include <vector>
 
+#include "case_path.h"
 #include "gfx_runtime.h"
 #include "gpu_compat.h"
 #include "m3_launch.h"
 #include "net_probe.h"
+#include "page_map.h"
+#include "registry_stub.h"
 #include "shader_cache.h"
+#include "wow64_config.h"
+#include "xaudio2_aaudio.h"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -43,15 +48,127 @@ std::string join_path(const std::string& a, const std::string& b) {
   return s;
 }
 
+/* Reads the PE COFF machine field, or returns false for a non-PE file. */
+bool read_pe_machine(const std::string& path, uint16_t* out) {
+  if (!out) return false;
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  unsigned char dos[64];
+  if (std::fread(dos, 1, sizeof(dos), f) != sizeof(dos) || dos[0] != 'M' ||
+      dos[1] != 'Z') {
+    std::fclose(f);
+    return false;
+  }
+  uint32_t pe_off = static_cast<uint32_t>(dos[0x3c]) |
+                    (static_cast<uint32_t>(dos[0x3d]) << 8) |
+                    (static_cast<uint32_t>(dos[0x3e]) << 16) |
+                    (static_cast<uint32_t>(dos[0x3f]) << 24);
+  if (pe_off < 64 || std::fseek(f, static_cast<long>(pe_off), SEEK_SET) != 0) {
+    std::fclose(f);
+    return false;
+  }
+  unsigned char coff[6];
+  if (std::fread(coff, 1, sizeof(coff), f) != sizeof(coff) ||
+      std::memcmp(coff, "PE\0\0", 4) != 0) {
+    std::fclose(f);
+    return false;
+  }
+  *out = static_cast<uint16_t>(coff[4] | (coff[5] << 8));
+  std::fclose(f);
+  return true;
+}
+
+bool read_text_file(const std::string& path, std::string* out) {
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) return false;
+  std::string data;
+  char buf[4096];
+  size_t n = 0;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+    data.append(buf, n);
+    if (data.size() > 65536) {
+      std::fclose(f);
+      return false;
+    }
+  }
+  bool ok = !std::ferror(f);
+  std::fclose(f);
+  if (ok) *out = data;
+  return ok;
+}
+
+/* Item 8 wiring: parses the prefix .reg file into RegistryStub. */
+bool load_reg_into_stub(const std::string& path,
+                        win32compat::RegistryStub* stub) {
+  std::string data;
+  if (!stub || !read_text_file(path, &data) ||
+      data.find('\0') != std::string::npos) {
+    return false;
+  }
+  auto trim = [](const std::string& s) {
+    size_t b = 0;
+    size_t e = s.size();
+    while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' ||
+                     s[b] == '\n')) {
+      ++b;
+    }
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' ||
+                     s[e - 1] == '\r' || s[e - 1] == '\n')) {
+      --e;
+    }
+    return s.substr(b, e - b);
+  };
+  std::string section;
+  size_t pos = 0;
+  while (pos <= data.size()) {
+    size_t nl = data.find('\n', pos);
+    if (nl == std::string::npos) nl = data.size();
+    std::string line = trim(data.substr(pos, nl - pos));
+    if (!line.empty()) {
+      if (line.front() == '[' && line.back() == ']') {
+        section = line.substr(1, line.size() - 2);
+      } else if (!section.empty() && line.size() >= 4 && line[0] == '@' &&
+                 line[1] == '=' && line[2] == '"' && line.back() == '"') {
+        if (!stub->set_value(section, "", line.substr(3, line.size() - 4))) {
+          return false;
+        }
+      }
+    }
+    if (nl == data.size()) break;
+    pos = nl + 1;
+  }
+  return true;
+}
+
 void prepare_audio(LaunchSession* out) {
   PocketntAudioProbe probe{};
   pocketnt_audio_probe_run(&probe);
   out->audio_platform_ok = probe.platform_ok;
   out->audio_integration = 0;
   copy_text(out->audio_backend, sizeof(out->audio_backend), probe.backend);
-  int rc = pocketnt_audio_stub_init(
-      &out->audio_session, probe.backend, POCKETNT_AUDIO_DEFAULT_SAMPLE_RATE,
-      POCKETNT_AUDIO_DEFAULT_BUFFER_FRAMES);
+  /* Item 9 wiring: feed the default XAudio2 mastering format through the
+   * XAudio2 -> AAudio mapping and use the resulting request for the stub. */
+  XAudio2Format xfmt{};
+  xfmt.sample_rate_hz = static_cast<uint32_t>(POCKETNT_AUDIO_DEFAULT_SAMPLE_RATE);
+  xfmt.channels = 2;
+  xfmt.format = XAudio2SampleFormat::kPcm32Float;
+  xfmt.buffer_frames =
+      static_cast<uint32_t>(POCKETNT_AUDIO_DEFAULT_BUFFER_FRAMES);
+  AAudioStreamRequest req = map_xaudio2_to_aaudio(xfmt, probe.aaudio != 0);
+  int rate = POCKETNT_AUDIO_DEFAULT_SAMPLE_RATE;
+  int frames = POCKETNT_AUDIO_DEFAULT_BUFFER_FRAMES;
+  if (req.valid) {
+    out->aaudio_request_valid = 1;
+    out->aaudio_encoding = static_cast<int>(req.encoding);
+    out->aaudio_channel_mask = static_cast<int>(req.channel_mask);
+    out->aaudio_performance_mode = static_cast<int>(req.performance_mode);
+    out->aaudio_frames_per_burst = static_cast<int>(req.frames_per_burst);
+    out->aaudio_buffer_frames = static_cast<int>(req.buffer_frames);
+    rate = static_cast<int>(req.sample_rate_hz);
+    frames = static_cast<int>(req.buffer_frames);
+  }
+  int rc = pocketnt_audio_stub_init(&out->audio_session, probe.backend, rate,
+                                    frames);
   if (rc == 0) {
     out->audio_ready = 1;
     out->audio_open = out->audio_session.initialized;
@@ -130,8 +247,29 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
   prepare_net(out);
   prepare_input(out);
 
+  /* Item 8 wiring: if the exact target path is missing, resolve it
+   * case-insensitively within the app-private data dir. */
+  std::string resolved_exe;
+  const char* exe_for_plan = cfg.exe_path;
+  if (cfg.exe_path && cfg.exe_path[0] && !is_regular_file(cfg.exe_path) &&
+      cfg.data_dir && cfg.data_dir[0]) {
+    std::string root(cfg.data_dir);
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    std::string exe(cfg.exe_path);
+    if (exe.size() > root.size() &&
+        exe.compare(0, root.size(), root) == 0 && exe[root.size()] == '/') {
+      std::string rel = exe.substr(root.size());
+      std::string found;
+      std::string err;
+      if (win32compat::case_resolve_path(root, rel, &found, &err) == 0 &&
+          is_regular_file(found)) {
+        resolved_exe = found;
+        exe_for_plan = resolved_exe.c_str();
+      }
+    }
+  }
   PocketntM3LaunchPlan plan{};
-  int rc = pocketnt_m3_launch_plan_build(cfg.data_dir, cfg.exe_path,
+  int rc = pocketnt_m3_launch_plan_build(cfg.data_dir, exe_for_plan,
                                          cfg.host_page_bytes, &plan);
   out->plan_rc = rc;
   if (rc != POCKETNT_M3_LAUNCH_OK) {
@@ -180,6 +318,22 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
   copy_text(out->tmp_dir, sizeof(out->tmp_dir), plan.tmp_dir);
   std::string home_dir = join_path(out->data_dir, "m3/home");
   copy_text(out->env_home, sizeof(out->env_home), home_dir.c_str());
+
+  /* Item 8 wiring: verify the Wow64 registry defaults through RegistryStub
+   * and export a JSON snapshot when the values match. */
+  win32compat::RegistryStub reg_stub;
+  if (load_reg_into_stub(plan.prefix_reg_path, &reg_stub)) {
+    std::string v_amd64;
+    std::string v_x86;
+    if (reg_stub.get_value("HKLM\\Software\\Microsoft\\Wow64\\amd64", "",
+                           &v_amd64) &&
+        reg_stub.get_value("HKLM\\Software\\Microsoft\\Wow64\\x86", "",
+                           &v_x86) &&
+        v_amd64 == "box64ec.dll" && v_x86 == "wowbox64.dll") {
+      out->registry_stub_ok = 1;
+      reg_stub.save_json(join_path(out->prefix_dir, "registry-stub.json"));
+    }
+  }
 
   m4::GpuCompatInput gi{};
   gi.adapter_name = cfg.adapter_name;
@@ -247,6 +401,40 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
 
   std::string sys32 = join_path(
       plan.prefix_dir, "drive_c/windows/system32");
+
+  /* Item 6 wiring: classify the target .exe PE machine and build the WOW64
+   * plan from the translator DLLs present in the staged runtime/prefix. */
+  wow64::PeClass target_class = wow64::kPeX64;
+  if (plan.exe_path[0]) {
+    uint16_t machine = 0;
+    if (read_pe_machine(plan.exe_path, &machine)) {
+      target_class = wow64::classify_pe_machine(machine);
+      if (target_class == wow64::kPeUnknown) target_class = wow64::kPeX64;
+    }
+  }
+  const std::string win_arch =
+      join_path(plan.runtime_dir, "lib/wine/aarch64-windows");
+  int has_amd64 = (is_regular_file(join_path(win_arch, "box64ec.dll")) ||
+                   is_regular_file(join_path(sys32, "box64ec.dll")))
+                      ? 1
+                      : 0;
+  int has_x86 = (is_regular_file(join_path(win_arch, "wowbox64.dll")) ||
+                 is_regular_file(join_path(sys32, "wowbox64.dll")))
+                    ? 1
+                    : 0;
+  wow64::Wow64Config wcfg = wow64::build_wow64_config(
+      target_class, wow64::kBackendBox64, static_cast<int>(cfg.host_page_bytes),
+      has_amd64, has_x86, cfg.wow64_i386_fallback ? 1 : 0);
+  out->wow64_ready = wcfg.ready;
+  out->wow64_is_32bit_x86 = wcfg.is_32bit_x86;
+  out->wow64_target_class = static_cast<int>(target_class);
+  copy_text(out->wow64_status, sizeof(out->wow64_status), wcfg.status.c_str());
+  copy_text(out->wow64_amd64_translator, sizeof(out->wow64_amd64_translator),
+            wcfg.amd64_translator.c_str());
+  copy_text(out->wow64_x86_translator, sizeof(out->wow64_x86_translator),
+            wcfg.x86_translator.c_str());
+  copy_text(out->env_hodll, sizeof(out->env_hodll), wcfg.hodll_env.c_str());
+
   m4::GfxDllSet dlls = m4::scan_gfx_dlls(sys32);
   m4::GfxRuntimeConfig gfx = m4::build_gfx_runtime(
       dlls, cfg.safe_mode, out->vram_cap_mb, out->d3d9_frame_pacing_fps);
@@ -280,16 +468,65 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
   copy_text(out->env_vk_icd_filenames, sizeof(out->env_vk_icd_filenames),
             icd.env_value.c_str());
 
-  out->spawn_ready = (cfg.allow_spawn && cfg.is_arm64 && cfg.cpu_gate_ok &&
-                      plan.exe_path[0] && is_regular_file(plan.exe_path))
-                         ? 1
-                         : 0;
+  /* Item 7 wiring: plan the guest page map for the target image, a 16 MB
+   * heap, and a 1 MB stack on the host page size. */
+  shim::PageMap pmap(static_cast<uint32_t>(cfg.host_page_bytes), 4096u);
+  int pmap_ok = pmap.valid() ? 1 : 0;
+  if (pmap.valid()) {
+    uint64_t exe_bytes = 0;
+    if (plan.exe_path[0]) {
+      struct stat est {};
+      if (stat(plan.exe_path, &est) == 0 && S_ISREG(est.st_mode) &&
+          est.st_size > 0) {
+        exe_bytes = static_cast<uint64_t>(est.st_size);
+      }
+    }
+    if (exe_bytes == 0) exe_bytes = 64ULL * 1024ULL;
+    uint64_t image_bytes = pmap.round_up_to_host_page(exe_bytes);
+    if (image_bytes == 0) {
+      image_bytes = 64ULL * 1024ULL;
+      pmap_ok = 0;
+    }
+    const uint64_t kImageBase = 0x140000000ULL;
+    const uint64_t kHeapBase = 0x10000000ULL;
+    const uint64_t kStackBase = 0x00100000ULL;
+    if (pmap.map(kImageBase, image_bytes,
+                 static_cast<uint8_t>(shim::kProtRead | shim::kProtExec)) !=
+        shim::kPageOk) {
+      pmap_ok = 0;
+    }
+    if (pmap.map(kHeapBase, 16ULL * 1024ULL * 1024ULL,
+                 static_cast<uint8_t>(shim::kProtRead | shim::kProtWrite)) !=
+        shim::kPageOk) {
+      pmap_ok = 0;
+    }
+    if (pmap.map(kStackBase, 1ULL * 1024ULL * 1024ULL,
+                 static_cast<uint8_t>(shim::kProtRead | shim::kProtWrite)) !=
+        shim::kPageOk) {
+      pmap_ok = 0;
+    }
+    shim::PageMapStats pst = pmap.stats();
+    out->page_map_ok = pmap_ok;
+    out->page_map_host_page_bytes = static_cast<int>(pmap.host_page_bytes());
+    out->page_map_guest_pages = pst.mapped_guest_pages;
+    out->page_map_host_pages = pst.mapped_host_pages;
+    out->page_map_subpage_conflicts = pst.subpage_conflicts;
+  }
+
+  int wow64_block = (out->wow64_is_32bit_x86 && !out->wow64_ready) ? 1 : 0;
+  out->spawn_ready =
+      (cfg.allow_spawn && cfg.is_arm64 && cfg.cpu_gate_ok && !wow64_block &&
+       plan.exe_path[0] && is_regular_file(plan.exe_path))
+          ? 1
+          : 0;
 
   const char* status = "LAUNCH SESSION READY - M3 BLOCKED UNTIL REAL DEVICE STDOUT";
   if (cfg.safe_mode) {
     status = "LAUNCH SESSION READY (SAFE MODE) - M3 BLOCKED UNTIL REAL DEVICE STDOUT";
   } else if (!plan.exe_path[0]) {
     status = "LAUNCH SESSION READY - NO .EXE TARGET (M3 PENDING DEVICE)";
+  } else if (out->wow64_is_32bit_x86 && !out->wow64_ready) {
+    status = "LAUNCH SESSION READY - WOW64 X86 TRANSLATOR MISSING (M3 BLOCKED)";
   } else if (!cfg.is_arm64 || !cfg.cpu_gate_ok) {
     status = "LAUNCH SESSION READY - CPU GATE REQUIRED FOR .EXE (M3 BLOCKED)";
   }
@@ -315,6 +552,10 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     if (cfg.allow_spawn && !out->exe_path[0]) {
       copy_text(out->status, sizeof(out->status),
                 "LAUNCH SESSION READY - NO APP-PRIVATE .EXE TARGET");
+    } else if (cfg.allow_spawn && out->wow64_is_32bit_x86 &&
+               !out->wow64_ready) {
+      copy_text(out->status, sizeof(out->status),
+                "LAUNCH BLOCKED - WOW64 32-BIT TRANSLATOR MISSING");
     } else if (cfg.allow_spawn && (!cfg.is_arm64 || !cfg.cpu_gate_ok)) {
       copy_text(out->status, sizeof(out->status),
                 "LAUNCH BLOCKED - ARM64 CPU GATE REQUIRED");
@@ -363,6 +604,9 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     }
     if (out->env_vk_icd_filenames[0]) {
       setenv("VK_ICD_FILENAMES", out->env_vk_icd_filenames, 1);
+    }
+    if (out->env_hodll[0]) {
+      setenv("HODLL", out->env_hodll, 1);
     }
     if (out->software_bcn) setenv("POCKETNT_SOFTWARE_BCN", "1", 1);
     if (out->older_vulkan_fallback) {
@@ -420,6 +664,18 @@ void session_record_gamepad_key(LaunchSession* out, int android_keycode,
                                 int down) {
   if (!out) return;
   input::gamepad_apply_android_key(&out->gamepad, android_keycode, down);
+  input::gamepad_to_win_gi(&out->gamepad, &out->win_gi);
+  out->gamepad_connected = out->gamepad.connected;
+  out->gamepad_buttons = out->win_gi.buttons;
+}
+
+void session_record_xinput_state(LaunchSession* out,
+                                 const input::XInputGamepad& state) {
+  if (!out) return;
+  int events = input::xinput_route_state(&out->gamepad, out->xinput_state,
+                                         state);
+  if (events > 0) out->xinput_events += events;
+  out->xinput_state = state;
   input::gamepad_to_win_gi(&out->gamepad, &out->win_gi);
   out->gamepad_connected = out->gamepad.connected;
   out->gamepad_buttons = out->win_gi.buttons;

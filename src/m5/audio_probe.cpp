@@ -1,5 +1,7 @@
 #include "audio_probe.h"
 
+#include "xaudio2_aaudio.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -67,6 +69,23 @@ extern "C" void pocketnt_audio_probe_eval(int aaudio, int opensles, int sdl3,
   out->platform_ok = (out->aaudio || out->opensles || out->sdl3) ? 1 : 0;
   copy_str(out->backend, sizeof(out->backend), backend);
   copy_str(out->summary, sizeof(out->summary), summary);
+  /* Item 9 wiring: map the planned XAudio2 mastering format to an AAudio
+   * stream request (low-latency only when the AAudio platform exists). */
+  pocketnt::m5::XAudio2Format xfmt{};
+  xfmt.sample_rate_hz = static_cast<uint32_t>(out->sample_rate);
+  xfmt.channels = 2;
+  xfmt.format = pocketnt::m5::XAudio2SampleFormat::kPcm32Float;
+  xfmt.buffer_frames = static_cast<uint32_t>(out->buffer_frames);
+  pocketnt::m5::AAudioStreamRequest req =
+      pocketnt::m5::map_xaudio2_to_aaudio(xfmt, out->aaudio != 0);
+  if (req.valid) {
+    out->aaudio_request_valid = 1;
+    out->aaudio_encoding = static_cast<int>(req.encoding);
+    out->aaudio_channel_mask = static_cast<int>(req.channel_mask);
+    out->aaudio_performance_mode = static_cast<int>(req.performance_mode);
+    out->aaudio_frames_per_burst = static_cast<int>(req.frames_per_burst);
+    out->aaudio_buffer_frames = static_cast<int>(req.buffer_frames);
+  }
 }
 
 extern "C" int pocketnt_audio_probe_run(PocketntAudioProbe* out) {

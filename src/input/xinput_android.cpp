@@ -82,4 +82,25 @@ GamepadState xinput_to_gamepad_state(const XInputGamepad& in) {
   return state;
 }
 
+int xinput_route_state(GamepadState* state, const XInputGamepad& prev,
+                       const XInputGamepad& cur) {
+  if (!state) return -1;
+  AndroidGamepadKeyEvent events[16];
+  int count = xinput_to_android_key_events(prev, cur, events, 16);
+  if (count > 0) {
+    for (int i = 0; i < count; ++i) {
+      gamepad_apply_android_key(state, events[i].keycode, events[i].down);
+    }
+  }
+  GamepadState canonical = xinput_to_gamepad_state(cur);
+  state->left_x = canonical.left_x;
+  state->left_y = canonical.left_y;
+  state->right_x = canonical.right_x;
+  state->right_y = canonical.right_y;
+  state->left_trigger = canonical.left_trigger;
+  state->right_trigger = canonical.right_trigger;
+  state->connected = 1;
+  return count < 0 ? 0 : count;
+}
+
 }  // namespace pocketnt::input
