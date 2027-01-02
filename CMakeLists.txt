@@ -110,10 +110,12 @@ add_library(pocketnt_gpu_vk SHARED
   src/gpu-vk/vk_icd_loader.cpp
   src/gpu-vk/elf_check.cpp
   src/gpu-vk/turnip_zip.cpp
-  src/gpu-vk/vk_report.cpp)
+  src/gpu-vk/vk_report.cpp
+  src/gpu-vk/hwnd_bridge.cpp)
 target_include_directories(pocketnt_gpu_vk PUBLIC src/gpu-vk PRIVATE src/cpu-gate)
 target_link_libraries(pocketnt_gpu_vk PRIVATE pocketnt_kernel_shim)
 if(ANDROID)
+  target_sources(pocketnt_gpu_vk PRIVATE src/gpu-vk/hwnd_bridge_android.cpp)
   target_compile_definitions(pocketnt_gpu_vk PRIVATE POCKETNT_HAVE_VULKAN=1)
   find_library(log-lib log)
   find_library(z-lib z)
@@ -234,6 +236,10 @@ else()
   add_executable(pocketnt_page_map_check tests/host_page_map_check.cpp)
   target_link_libraries(pocketnt_page_map_check PRIVATE pocketnt_kernel_shim)
   add_test(NAME page_map_check COMMAND pocketnt_page_map_check)
+  add_executable(pocketnt_hwnd_bridge_check tests/host_hwnd_bridge_check.cpp)
+  target_link_libraries(pocketnt_hwnd_bridge_check PRIVATE pocketnt_gpu_vk)
+  add_test(NAME hwnd_bridge_check
+    COMMAND pocketnt_hwnd_bridge_check ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
   add_test(NAME runtime_manifest_check
     COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})
