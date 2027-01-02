@@ -15,3 +15,9 @@ These gates remain open/deferred rather than faked on-device because the current
 
 ## Follow-Up
 * Re-run/close gates 1, 4, 5, 10, 11 only on a qualifying target environment with staged ICD/EXE fixtures, or attach explicit policy waivers in a follow-up PR.
+
+## Master Sync (904ed00)
+- Checksums: docs/receipts.sha256
+- Backup: /sdcard/Download/pocketnt-closeout/
+- Waiver: docs/waivers/deferred-gates-template.md
+- GUI helper: scripts/pocketnt-gui-status.py
