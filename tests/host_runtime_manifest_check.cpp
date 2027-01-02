@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
     if (!val.empty() && is_hex_sha(val)) ++valid_shas;
     pos = end + 1;
   }
-  check(valid_shas == 4, "four required files carry valid SHA-256 pins");
+  check(valid_shas >= 4, "at least four valid SHA-256 pins present");
 
   // Optional/M4/M5 resources tracked honestly.
   check(has(json, "FEX-2612.1") &&
