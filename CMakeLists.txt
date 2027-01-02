@@ -50,6 +50,10 @@ add_library(pocketnt_m4 STATIC
   src/m4/shader_cache.cpp)
 target_include_directories(pocketnt_m4 PUBLIC src/m4)
 target_link_libraries(pocketnt_m4 PRIVATE pocketnt_path_gate)
+add_library(pocketnt_win32_compat STATIC
+  src/win32-compat/case_path.cpp
+  src/win32-compat/registry_stub.cpp)
+target_include_directories(pocketnt_win32_compat PUBLIC src/win32-compat)
 if(ANDROID)
   add_library(pocketnt_ui SHARED
     src/app-ui/ui_model.cpp
@@ -222,6 +226,9 @@ else()
   add_executable(pocketnt_shader_cache_check tests/host_shader_cache_check.cpp)
   target_link_libraries(pocketnt_shader_cache_check PRIVATE pocketnt_m4)
   add_test(NAME shader_cache_check COMMAND pocketnt_shader_cache_check)
+  add_executable(pocketnt_win32_compat_check tests/host_win32_compat_check.cpp)
+  target_link_libraries(pocketnt_win32_compat_check PRIVATE pocketnt_win32_compat)
+  add_test(NAME win32_compat_check COMMAND pocketnt_win32_compat_check)
   add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
   add_test(NAME runtime_manifest_check
     COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})
