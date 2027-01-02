@@ -7,9 +7,12 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
+#include "gfx_runtime.h"
 #include "gpu_compat.h"
 #include "m3_launch.h"
 #include "net_probe.h"
@@ -244,35 +247,38 @@ int session_prepare(const LaunchSessionConfig& cfg, LaunchSession* out) {
 
   std::string sys32 = join_path(
       plan.prefix_dir, "drive_c/windows/system32");
-  bool has_dxgi = is_regular_file(join_path(sys32, "dxgi.dll"));
-  bool has_d3d11 = is_regular_file(join_path(sys32, "d3d11.dll"));
-  bool has_d3d9 = is_regular_file(join_path(sys32, "d3d9.dll"));
-  bool has_d3d12 = is_regular_file(join_path(sys32, "d3d12.dll"));
-  out->dxvk_dlls_present = (has_dxgi && (has_d3d11 || has_d3d9)) ? 1 : 0;
-  out->vkd3d_dlls_present = has_d3d12 ? 1 : 0;
-  std::string overrides;
-  if (!cfg.safe_mode) {
-    if (out->dxvk_dlls_present) {
-      out->dxvk_hook = 1;
-      overrides = "d3d8,d3d9,d3d10core,d3d11,dxgi=n,b";
-    }
-    if (out->vkd3d_dlls_present) {
-      out->vkd3d_hook = 1;
-      if (!overrides.empty()) overrides += ";";
-      overrides += "d3d12=n,b";
-    }
-  }
+  m4::GfxDllSet dlls = m4::scan_gfx_dlls(sys32);
+  m4::GfxRuntimeConfig gfx = m4::build_gfx_runtime(
+      dlls, cfg.safe_mode, out->vram_cap_mb, out->d3d9_frame_pacing_fps);
+  out->dxvk_dlls_present = gfx.dlls.dxvk_present;
+  out->vkd3d_dlls_present = gfx.dlls.vkd3d_present;
+  out->dxvk_hook = gfx.dxvk_hook;
+  out->vkd3d_hook = gfx.vkd3d_hook;
   copy_text(out->env_winedlloverrides, sizeof(out->env_winedlloverrides),
-            overrides.c_str());
-
-  if (out->vram_cap_mb > 0) {
-    std::snprintf(out->env_dxvk_config, sizeof(out->env_dxvk_config),
-                  "dxgi.maxDeviceMemory = %llu; d3d9.maxFrameRate = %d",
-                  static_cast<unsigned long long>(out->vram_cap_mb),
-                  out->d3d9_frame_pacing_fps > 0
-                      ? out->d3d9_frame_pacing_fps
-                      : 60);
+            gfx.dll_overrides.c_str());
+  if (!gfx.dxvk_config.empty()) {
+    copy_text(out->env_dxvk_config, sizeof(out->env_dxvk_config),
+              gfx.dxvk_config.c_str());
   }
+
+  /* Item 4: discover a usable Vulkan ICD JSON for the child environment. */
+  std::vector<std::string> icd_dirs;
+  if (cfg.vk_icd_dir && cfg.vk_icd_dir[0]) {
+    icd_dirs.push_back(cfg.vk_icd_dir);
+  } else {
+    icd_dirs.push_back("/vendor/etc/vulkan/icd.d");
+    const char* prefix = std::getenv("PREFIX");
+    std::string termux_prefix =
+        (prefix && prefix[0]) ? prefix : "/data/data/com.termux/files/usr";
+    icd_dirs.push_back(termux_prefix + "/share/vulkan/icd.d");
+    icd_dirs.push_back("/usr/share/vulkan/icd.d");
+  }
+  m4::IcdProbeResult icd = m4::discover_vulkan_icd(
+      icd_dirs, std::getenv("VK_ICD_FILENAMES"),
+      std::getenv("VK_DRIVER_FILES"));
+  out->icd_found = icd.found;
+  copy_text(out->env_vk_icd_filenames, sizeof(out->env_vk_icd_filenames),
+            icd.env_value.c_str());
 
   out->spawn_ready = (cfg.allow_spawn && cfg.is_arm64 && cfg.cpu_gate_ok &&
                       plan.exe_path[0] && is_regular_file(plan.exe_path))
@@ -354,6 +360,9 @@ int session_launch(const LaunchSessionConfig& cfg, LaunchSession* out) {
     }
     if (out->env_dxvk_config[0]) {
       setenv("DXVK_CONFIG", out->env_dxvk_config, 1);
+    }
+    if (out->env_vk_icd_filenames[0]) {
+      setenv("VK_ICD_FILENAMES", out->env_vk_icd_filenames, 1);
     }
     if (out->software_bcn) setenv("POCKETNT_SOFTWARE_BCN", "1", 1);
     if (out->older_vulkan_fallback) {

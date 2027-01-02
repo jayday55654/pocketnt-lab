@@ -59,6 +59,7 @@ struct LaunchSessionConfig {
   int software = 0;
   uint64_t total_ram_mb = 0;
   uint64_t available_ram_mb = 0;
+  const char* vk_icd_dir = nullptr; /* optional Vulkan ICD search dir override */
 };
 
 struct LaunchSession {
@@ -147,6 +148,8 @@ struct LaunchSession {
   char env_winedlloverrides[192] = {};
   char env_dxvk_state_cache[POCKETNT_SESSION_PATH_MAX] = {};
   char env_dxvk_config[192] = {};
+  int icd_found = 0;
+  char env_vk_icd_filenames[POCKETNT_SESSION_PATH_MAX] = {};
   char env_pipe_flags[32] = {};
   char env_socket_dir_mode[16] = {};
   char prefix_reg_path[POCKETNT_SESSION_PATH_MAX] = {};

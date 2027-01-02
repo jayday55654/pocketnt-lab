@@ -45,6 +45,7 @@ add_library(pocketnt_path_gate STATIC src/path-gate/path_gate.cpp)
 target_include_directories(pocketnt_path_gate PUBLIC src/path-gate)
 add_library(pocketnt_m4 STATIC
   src/m4/bcn_decode.cpp
+  src/m4/gfx_runtime.cpp
   src/m4/gpu_compat.cpp
   src/m4/mem_budget.cpp
   src/m4/shader_cache.cpp)
@@ -240,6 +241,9 @@ else()
   target_link_libraries(pocketnt_hwnd_bridge_check PRIVATE pocketnt_gpu_vk)
   add_test(NAME hwnd_bridge_check
     COMMAND pocketnt_hwnd_bridge_check ${CMAKE_CURRENT_SOURCE_DIR})
+  add_executable(pocketnt_gfx_runtime_check tests/host_gfx_runtime_check.cpp)
+  target_link_libraries(pocketnt_gfx_runtime_check PRIVATE pocketnt_m4)
+  add_test(NAME gfx_runtime_check COMMAND pocketnt_gfx_runtime_check)
   add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
   add_test(NAME runtime_manifest_check
     COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})

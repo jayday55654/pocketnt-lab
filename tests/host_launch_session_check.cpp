@@ -393,6 +393,31 @@ int main() {
                      "setup required"),
         "session result text");
 
+  // Item 4: ICD discovery hook and child env value.
+  std::string icd_dir = root + "/icd.d";
+  fs::create_directories(icd_dir);
+  LaunchSessionConfig icd_cfg = cfg;
+  icd_cfg.vk_icd_dir = icd_dir.c_str();
+  rc = pocketnt::m5::session_prepare(icd_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.icd_found == 0 &&
+            s.env_vk_icd_filenames[0] == '\0',
+        "empty ICD dir leaves VK_ICD_FILENAMES unset");
+  pocketnt::m5::session_audio_teardown(&s);
+  write_file(icd_dir + "/fake.json", "{}");
+  rc = pocketnt::m5::session_prepare(icd_cfg, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.icd_found == 1 &&
+            std::strcmp(s.env_vk_icd_filenames,
+                        (icd_dir + "/fake.json").c_str()) == 0,
+        "ICD discovery fills VK_ICD_FILENAMES from a readable ICD JSON");
+  pocketnt::m5::session_audio_teardown(&s);
+  LaunchSessionConfig icd_safe = icd_cfg;
+  icd_safe.safe_mode = 1;
+  rc = pocketnt::m5::session_prepare(icd_safe, &s);
+  check(rc == pocketnt::m5::POCKETNT_SESSION_OK && s.icd_found == 1 &&
+            s.dxvk_hook == 0 && s.vkd3d_hook == 0 &&
+            s.env_winedlloverrides[0] == '\0',
+        "Safe Mode keeps ICD discovery but disables DXVK/VKD3D hooks");
+
   pocketnt::m5::session_audio_teardown(&s);
   std::error_code ec;
   fs::remove_all(root, ec);
