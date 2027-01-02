@@ -69,9 +69,14 @@ else()
 endif()
 target_include_directories(pocketnt_ui PUBLIC src/app-ui)
 target_link_libraries(pocketnt_ui PRIVATE pocketnt_path_gate pocketnt_m4)
-add_library(pocketnt_input STATIC src/input/input_layer.cpp)
+add_library(pocketnt_input STATIC
+  src/input/input_layer.cpp
+  src/input/xinput_android.cpp)
 target_include_directories(pocketnt_input PUBLIC src/input)
-add_library(pocketnt_m5 STATIC src/m5/audio_probe.cpp src/m5/net_probe.cpp)
+add_library(pocketnt_m5 STATIC
+  src/m5/audio_probe.cpp
+  src/m5/net_probe.cpp
+  src/m5/xaudio2_aaudio.cpp)
 target_include_directories(pocketnt_m5 PUBLIC src/m5)
 target_link_libraries(pocketnt_m5 PUBLIC ${CMAKE_DL_LIBS})
 if(ANDROID)
@@ -250,6 +255,10 @@ else()
   target_link_libraries(pocketnt_wow64_config_check PRIVATE
     pocketnt_m3_bootstrap pocketnt_path_gate libzstd_static)
   add_test(NAME wow64_config_check COMMAND pocketnt_wow64_config_check)
+  add_executable(pocketnt_xinput_xaudio_check tests/host_xinput_xaudio_check.cpp)
+  target_link_libraries(pocketnt_xinput_xaudio_check PRIVATE
+    pocketnt_m5 pocketnt_input)
+  add_test(NAME xinput_xaudio_check COMMAND pocketnt_xinput_xaudio_check)
   add_executable(pocketnt_runtime_manifest_check tests/host_runtime_manifest_check.cpp)
   add_test(NAME runtime_manifest_check
     COMMAND pocketnt_runtime_manifest_check ${CMAKE_CURRENT_SOURCE_DIR})
