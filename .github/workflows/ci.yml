@@ -31,6 +31,8 @@ jobs:
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
           fi
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27c" >> "$GITHUB_ENV"
+      - name: Check NDK r27+ and 16 KB flags config
+        run: ./tests/host_toolchain_check.sh .
       - name: Build arm64-v8a library
         run: ./scripts/build-pocketnt-lab.sh build/android
       - name: Check 16KB LOAD alignment

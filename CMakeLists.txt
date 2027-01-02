@@ -4,6 +4,19 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(ANDROID)
+  # Item 2: require Android NDK r27+ and 16 KB ELF LOAD alignment flags.
+  set(POCKETNT_NDK_MAJOR "${ANDROID_NDK_MAJOR}")
+  if(NOT POCKETNT_NDK_MAJOR AND DEFINED CMAKE_ANDROID_NDK)
+    file(STRINGS "${CMAKE_ANDROID_NDK}/source.properties" _pocketnt_ndk_rev
+      REGEX "^Pkg\\.Revision")
+    if(_pocketnt_ndk_rev MATCHES "([0-9]+)\\.")
+      set(POCKETNT_NDK_MAJOR "${CMAKE_MATCH_1}")
+    endif()
+  endif()
+  if(NOT POCKETNT_NDK_MAJOR OR POCKETNT_NDK_MAJOR LESS 27)
+    message(FATAL_ERROR
+      "PocketNT Lab needs Android NDK r27 or newer (found '${POCKETNT_NDK_MAJOR}'). Set ANDROID_NDK_HOME to NDK r27+.")
+  endif()
   add_link_options("-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
 endif()
 include(FetchContent)
@@ -144,6 +157,11 @@ else()
   add_library(pocketnt_bad_icd SHARED tests/bad_icd.c)
   target_link_options(pocketnt_bad_icd PRIVATE
     "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+  add_test(NAME toolchain_check
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_toolchain_check.sh
+      ${CMAKE_CURRENT_SOURCE_DIR}
+      $<TARGET_FILE:pocketnt_stub_icd>
+      $<TARGET_FILE:pocketnt_bad_icd>)
   add_executable(pocketnt_vk_host_check tests/host_vk_check.cpp)
   add_dependencies(pocketnt_vk_host_check pocketnt_gpu_vk pocketnt_stub_icd
     pocketnt_stub_icd_4k pocketnt_bad_icd)
