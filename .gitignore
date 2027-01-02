@@ -20,3 +20,5 @@ prefixes/
 *rootfs*
 *.log
 .tmp/
+
+.ci-bundle/
