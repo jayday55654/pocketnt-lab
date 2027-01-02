@@ -1,0 +1,70 @@
+{
+  "schema_version": 2,
+  "app": "pocketnt-lab",
+  "target": "pocket-desktop-pc",
+  "strict_ci": true,
+  "graphics": {
+    "renderer_backend": "vulkan",
+    "android_ui_compositor": "skiavk",
+    "gl_translation": "angle",
+    "dx_translation": {
+      "dx9_11": "dxvk",
+      "dx12": "vkd3d-proton",
+      "ddraw_d3d8": "dgvoodoo-or-wined3d"
+    },
+    "driver_stack": [
+      "mesa-turnip",
+      "adreno-custom",
+      "vulkan-icd-loader"
+    ],
+    "display": {
+      "vrr_freesync_gsync": true,
+      "hdr10_passthrough": "auto",
+      "low_latency_reflex_mode": "on-plus-boost-if-supported",
+      "shader_cache": {
+        "prewarm": true,
+        "fossilize_db": true,
+        "shared_disk_cache": true
+      }
+    }
+  },
+  "container_and_virtualization": {
+    "cpu_translation": "box64",
+    "runtime_layers": [
+      "wine",
+      "proton",
+      "avf-pkvm"
+    ],
+    "esync": true,
+    "fsync": true,
+    "ntsync": "auto",
+    "dll_overrides": {
+      "dxgi": "native,builtin",
+      "d3d11": "native,builtin",
+      "nvapi64": "disabled"
+    }
+  },
+  "frame_pacing_and_power": {
+    "fps_cap": 0,
+    "frame_queue_depth": 1,
+    "cpu_affinity_pinning": "p-cores-first",
+    "thermal_governor": {
+      "mode": "balanced-sustained",
+      "target_temp_c": 82,
+      "throttle_step_fps": 15
+    }
+  },
+  "overlay_and_telemetry": {
+    "enabled": true,
+    "metrics": [
+      "fps",
+      "p1_low",
+      "p0_1_low",
+      "frametime_ms",
+      "gpu_util",
+      "vram_mb",
+      "cpu_util",
+      "temp_c"
+    ]
+  }
+}

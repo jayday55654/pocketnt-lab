@@ -19,3 +19,4 @@ prefixes/
 *.wcp.xz
 *rootfs*
 *.log
+.tmp/
