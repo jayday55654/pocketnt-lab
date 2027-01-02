@@ -557,6 +557,22 @@ MARS_AUTO_STAGE=1 bash ./scripts/mars-pocketnt-all.sh
 MARS_RUN_M3=0 MARS_M3_NO_GUI=1 bash ./scripts/mars-pocketnt-all.sh
 ```
 
+`scripts/mars-pocketnt-everything.sh` is the combined runner. It does the
+same git, APK, hygiene, smoke, JSON, page-size, ICD, router, M3, and gate
+checks, then runs an optional coding-agent pass only for unchecked checklist
+items 2-4 and 6-10 (`MARS_AGENT_CMD`; the prompt forbids faking S22 logs and
+forbids touching items 1, 5, and 11). It updates checklist items 1, 5, and 11
+and adds the APK note to item 12 only when the checks pass. When a hardware
+gate passes, it also writes a dated `mars-status` snapshot block into
+`docs/STATUS.md`. `MARS_AUTO_STAGE=1` stages only the changed checklist/status
+files; `MARS_AUTO_COMMIT=1` commits only those files. It never pushes, tags,
+or releases.
+
+```sh
+MARS_RUN_M3=0 MARS_M3_NO_GUI=1 MARS_AUTO_STAGE=1 bash ./scripts/mars-pocketnt-everything.sh
+MARS_AGENT_CMD='codex exec' bash ./scripts/mars-pocketnt-everything.sh
+```
+
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
 git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
