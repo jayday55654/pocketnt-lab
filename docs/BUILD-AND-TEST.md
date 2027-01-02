@@ -573,6 +573,30 @@ MARS_RUN_M3=0 MARS_M3_NO_GUI=1 MARS_AUTO_STAGE=1 bash ./scripts/mars-pocketnt-ev
 MARS_AGENT_CMD='codex exec' bash ./scripts/mars-pocketnt-everything.sh
 ```
 
+`scripts/mars-pocketnt-agent-master.sh` is the complete master controller
+(`logs/mars-agent-master-<timestamp>.log`). Its eight sections: (1) git sync,
+hygiene, file presence and the APK SHA-256; (2) script modes, syntax, smoke
+and JSON checks; (3) page size and Vulkan ICD probe (a freedreno ICD is picked
+automatically when `VK_ICD_FILENAMES` and `VK_DRIVER_FILES` are unset); (4)
+router guard, optional stdout-only capture of `MARS_TEST_ARM64_EXPECT`, and
+ARM64/x64/i386 EXE checks (stdout only is matched, stderr does not count);
+(5) the M3 runner and marker check (runner exit 0 plus `POCKETNT_M3_OK_X64` /
+`POCKETNT_M3_OK_I386` in the run's `hello_x64.log` / `hello_i386.log`, found
+through its `Logs:` line or the newest dir under `~/pocketnt-m3/logs`, also
+set with `POCKETNT_M3_DIR`); (6) the optional coding-agent pass for unchecked
+items 2-4 and 6-10 (`MARS_AGENT_CMD`); (7) gates and atomic updates: items 1,
+5, and 11 are set only when their gates pass, item 12 is not changed, the APK
+checksum is reported only, a 12-item audit prints
+`CHECKLIST_AUDIT checked=X/12 open=...`, and a dated `mars-status` snapshot
+is written to `docs/STATUS.md` when a hardware gate passes; (8) selective
+diff and safe git gates. `MARS_AUTO_STAGE=1` stages and `MARS_AUTO_COMMIT=1`
+commits only the changed checklist/status files. `MARS_AUTO_PUSH=1` pushes
+`origin main` only on branch `main` and only when no checklist/status change
+is left uncommitted. `MARS_RELEASE_TAG=<tag>` creates an annotated tag only
+when all 12 items are checked (or `MARS_ALLOW_PARTIAL_TAG=1`), no
+checklist/status change is uncommitted, and `HEAD` equals `origin/main`; the
+tag is pushed only when the push gate succeeded. It never fakes device logs.
+
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
 git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
