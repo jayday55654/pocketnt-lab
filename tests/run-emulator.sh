@@ -956,9 +956,12 @@ run_shell_multitasking_smoke() {
       sleep 1
       continue
     fi
-    mx=$((rx + rw - $(px_dp 46 "$d")))
+    nudge_dp=$(( (restore_attempt - 1) * 6 ))
+    mx=$((rx + rw - $(px_dp 46 "$d") - $(px_dp "$nudge_dp" "$d")))
     my=$((ry + $(px_dp 15 "$d")))
-    adb shell input tap "$mx" "$my" >/dev/null 2>&1 || true
+    if ! adb shell input tap "$mx" "$my" >/dev/null 2>&1; then
+        ui_log "warn: $label restore tap failed attempt=$restore_attempt xy=${mx},${my}"
+    fi
     for _ in $(seq 1 8); do
       cur="$(rect_line browser)"
       parse_rect "$cur"
