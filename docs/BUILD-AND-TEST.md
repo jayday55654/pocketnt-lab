@@ -510,6 +510,22 @@ runner's `hello_x64.log` and `hello_i386.log` files. Set `POCKETNT_APK_PATH`,
 `POCKETNT_LOG_DIR`, and `POCKETNT_CHECKLIST_FILE` to override the defaults.
 The script never commits or stages changes.
 
+`scripts/mars-agent-complete.sh` wraps the finish run: repo and script hygiene
+(`tests/ci-check.sh modes`, `bash -n scripts/mars-finish.sh`), the v0.3.2-alpha
+APK checksum, `scripts/mars-finish.sh` with the same log dir, checklist, and
+APK path, an optional external coding-agent pass for unchecked items
+(`MARS_AGENT_CMD`, for example `codex exec`; skipped by default), an M3 marker
+grep under `~/pocketnt-m3/logs`, and an optional commit of the checklist
+(`MARS_AUTO_COMMIT_CHECKLIST=1`; commits only the checklist change and skips
+it when the checklist is outside the repo). The script never fakes device
+logs: items 1, 5, and 11 stay unchecked until the S22 gates pass.
+
+```sh
+POCKETNT_APK_PATH="$HOME/pocketnt-lab-v0.3.2-alpha-arm64-v8a-prerelease.apk" \
+  MARS_AUTO_COMMIT_CHECKLIST=1 bash ./scripts/mars-agent-complete.sh
+MARS_AGENT_CMD='codex exec' bash ./scripts/mars-agent-complete.sh
+```
+
 ```sh
 pkg install -y git python vulkan-loader-generic vulkan-tools mesa-vulkan-icd-freedreno
 git clone https://github.com/jayday55654/pocketnt-lab.git "$HOME/pocketnt-lab-main"
